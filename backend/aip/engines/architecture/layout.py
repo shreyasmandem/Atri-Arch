@@ -3180,7 +3180,7 @@ class LayoutGenerator:
                 needs_daylight=kind.is_habitable, needs_external_wall=kind is not RoomType.COURTYARD,
                 notes="Added to fill a generous plot.",
             )]
-            if kind is RoomType.GUEST_BEDROOM:
+            if kind is RoomType.GUEST_BEDROOM and plot_area >= 240.0:
                 new.append(RoomRequirement(
                     type=RoomType.BATHROOM, preferred_area=7.0, level=pin, priority=0.8,
                     needs_daylight=False, notes="Added to fill a generous plot.",

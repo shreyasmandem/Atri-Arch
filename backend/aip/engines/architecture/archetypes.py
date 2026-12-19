@@ -217,8 +217,9 @@ class ArchetypePlanner:
         # Realistic dog-leg staircase: 7.6 m² on ultra-tight plots, 8.9 m² standard
         # (always >= 2.0 x 3.82 m real dog-leg flight length, never bloats to 15-24 m²!).
         if self.compact_stair:
-            self.st_w, self.st_run = 2.00, 3.55
-            self.st_rot_w, self.st_rot_d = 3.55, 2.00
+            run = 3.82 if (max(self.W, self.D) >= 10.5 and (not cover or cover >= 68.0)) else 3.55
+            self.st_w, self.st_run = 2.00, run
+            self.st_rot_w, self.st_rot_d = run, 2.00
         else:
             self.st_w, self.st_run = 2.32, 3.82
             self.st_rot_w, self.st_rot_d = 3.82, 2.32

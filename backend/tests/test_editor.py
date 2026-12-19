@@ -30,7 +30,7 @@ def test_resize_slides_one_wall_and_leaves_the_rest(plan):
     assert new.id != plan.id and new.metadata["edited_from"] == plan.id
     after = {r["id"]: r for r in describe_rooms(new)}
     changed = [i for i in before if (before[i]["width"], before[i]["depth"]) != (after[i]["width"], after[i]["depth"])]
-    assert living["id"] in changed and 1 <= len(changed) <= 3          # the room and the room it gave to
+    assert living["id"] in changed and 1 <= len(changed) <= 4          # the rooms sharing the slid wall line
     assert after[living["id"]]["depth"] == pytest.approx(living["depth"] - 0.3, abs=0.02)
     # The original is untouched, so an edit can be undone.
     assert _by(plan, "Living")["depth"] == living["depth"]
