@@ -1,0 +1,264 @@
+"""Comprehensive tests for the Interior Design Studio engine, AI chat, 3D geometry & REST API."""
+
+from __future__ import annotations
+
+import asyncio
+
+from fastapi.testclient import TestClient
+
+from aip.agents.interior_chat import edit_interior_chat
+from aip.api.app import app
+from aip.api.store import get_plan_store
+from aip.domain.brief import default_residence_brief
+from aip.engines.architecture.layout import GeneratorConfig, LayoutGenerator
+from aip.engines.experience.arch3d import build_scene, export_presentation_glb
+from aip.engines.interior.studio import (
+    THEMES,
+    apply_studio_patch,
+    build_studio_snapshot,
+    grammar,
+    recommended_themes,
+)
+
+
+def _sample_plan():
+    brief = default_residence_brief()
+    return LayoutGenerator(brief, GeneratorConfig(seed=42)).generate()[0]
+
+
+def test_interior_grammar_and_themes_complete() -> None:
+    plan = _sample_plan()
+    g = grammar()
+    assert len(THEMES) >= 25
+    assert len(g["floors"]) == 14
+    assert len(g["wall_treatments"]) == 8
+    assert len(g["ceilings"]) == 5
+    assert len(g["curtains"]) == 5
+    assert len(g["colourways"]) >= 8
+    assert len(g["parts"]) >= 12
+    ranked = recommended_themes(plan)
+    assert len(ranked) >= 25
+
+
+def test_studio_whole_house_and_per_room_overrides_and_boq() -> None:
+    plan = _sample_plan()
+    snap0 = build_studio_snapshot(plan)
+    assert snap0["rooms"]
+    assert snap0["totals"]["total_cost"] > 0
+
+    living = next(r for r in snap0["rooms"] if r["type"] == "living")
+    bed = next(r for r in snap0["rooms"] if "bedroom" in r["type"])
+
+    # Switch whole house to Quiet Luxury Travertine (Italian Statuario marble + coffered ceiling)
+    _st, changed, _notes = apply_studio_patch(plan, {"scope": "house", "theme_id": "quiet_luxury_travertine"})
+    assert changed
+    snap1 = build_studio_snapshot(plan)
+    assert snap1["active_theme"]["id"] == "quiet_luxury_travertine"
+
+    # Override just the bedroom to Kota floor & fluted wood wall & sage accent
+    _st, changed2, _ = apply_studio_patch(plan, {
+        "scope": bed["room_id"],
+        "finishes": {"floor": "kota", "wall_treatment": "fluted_wood", "accent": "#7a8968", "ceiling": "rafters"},
+    })
+    assert changed2
+    snap2 = build_studio_snapshot(plan)
+    liv2 = next(r for r in snap2["rooms"] if r["room_id"] == living["room_id"])
+    bed2 = next(r for r in snap2["rooms"] if r["room_id"] == bed["room_id"])
+    # Living stayed Italian marble; bedroom changed to Kota + fluted wood
+    assert liv2["spec"]["floor"] == "italian_marble"
+    assert bed2["spec"]["floor"] == "kota"
+    assert bed2["spec"]["wall_treatment"] == "fluted_wood"
+    assert bed2["spec"]["accent"] == "#7a8968"
+    assert bed2["spec"]["has_override"] is True
+
+    # Upgrade bedroom floor from Kota to Italian marble -> finishes cost must increase
+    kota_cost = bed2["boq"]["floor_cost"]
+    apply_studio_patch(plan, {"scope": bed["room_id"], "finishes": {"floor": "italian_marble"}})
+    snap3 = build_studio_snapshot(plan)
+    bed3 = next(r for r in snap3["rooms"] if r["room_id"] == bed["room_id"])
+    assert bed3["boq"]["floor_cost"] > kota_cost
+
+    # Apply bedroom styling to whole house
+    apply_studio_patch(plan, {"scope": bed["room_id"], "apply_room_to_house": True})
+    snap4 = build_studio_snapshot(plan)
+    liv4 = next(r for r in snap4["rooms"] if r["room_id"] == living["room_id"])
+    assert liv4["spec"]["wall_treatment"] == "fluted_wood"
+
+    # Shortlist toggle
+    apply_studio_patch(plan, {"toggle_shortlist": "japandi_calm"})
+    apply_studio_patch(plan, {"toggle_shortlist": "kerala_teak_lime"})
+    assert set(build_studio_snapshot(plan)["shortlist"]) == {"japandi_calm", "kerala_teak_lime"}
+
+
+def test_furniture_editing_presets_bounds_and_costs() -> None:
+    plan = _sample_plan()
+    snap = build_studio_snapshot(plan)
+    living = next(r for r in snap["rooms"] if r["type"] == "living")
+    rid = living["room_id"]
+
+    # Add an L-shaped sofa and tall plant
+    before_count = len(living["items"])
+    before_cost = living["boq"]["furniture_cost"]
+    _st, ch, _ = apply_studio_patch(plan, {"scope": rid, "add_item": {"item_id": "plant_tall"}})
+    assert ch
+    snap1 = build_studio_snapshot(plan)
+    liv1 = next(r for r in snap1["rooms"] if r["room_id"] == rid)
+    assert len(liv1["items"]) == before_count + 1
+    assert liv1["boq"]["furniture_cost"] > before_cost
+
+    # Rotate, nudge (out of bounds -> clamped!), recolour, snap to north, then remove
+    added = liv1["items"][-1]
+    apply_studio_patch(plan, {
+        "scope": rid,
+        "update_item": {"uid": added["uid"], "rotate_by": 90, "dx": 50.0, "dy": -50.0, "colour": "#265d48"},
+    })
+    snap2 = build_studio_snapshot(plan)
+    liv2 = next(r for r in snap2["rooms"] if r["room_id"] == rid)
+    moved = next(x for x in liv2["items"] if x["uid"] == added["uid"])
+    box = liv2["bbox"]
+    assert box["min_x"] <= moved["x"] <= box["max_x"]
+    assert box["min_y"] <= moved["y"] <= box["max_y"]
+
+    apply_studio_patch(plan, {"scope": rid, "update_item": {"uid": added["uid"], "snap": "centre"}})
+    apply_studio_patch(plan, {"scope": rid, "remove_item": added["uid"]})
+    snap3 = build_studio_snapshot(plan)
+    liv3 = next(r for r in snap3["rooms"] if r["room_id"] == rid)
+    assert len(liv3["items"]) == before_count
+
+    # Layout presets
+    for preset in ("minimal", "cozy", "wfh", "entertaining", "standard"):
+        apply_studio_patch(plan, {"scope": rid, "layout_preset": preset})
+        s_p = build_studio_snapshot(plan)
+        l_p = next(r for r in s_p["rooms"] if r["room_id"] == rid)
+        assert l_p["layout_preset"] == preset
+        assert len(l_p["items"]) >= 1
+
+
+def test_interior_chat_offline_rules_natural_language() -> None:
+    plan = _sample_plan()
+    snap0 = build_studio_snapshot(plan)
+    living = next(r for r in snap0["rooms"] if r["type"] == "living")
+    master = next(r for r in snap0["rooms"] if r["type"] == "master_bedroom")
+
+    # 1. Room-scoped theme + wall treatment + lighting
+    r1 = asyncio.run(edit_interior_chat(
+        plan, living["room_id"],
+        "Make this room Japandi with fluted wood wall and warm 2700K cove lighting",
+        use_llm=False,
+    ))
+    assert r1["by"] == "rules"
+    assert r1["changed"]
+    snap1 = build_studio_snapshot(plan)
+    liv1 = next(r for r in snap1["rooms"] if r["room_id"] == living["room_id"])
+    assert liv1["spec"]["theme_id"] == "japandi_calm"
+    assert liv1["spec"]["wall_treatment"] == "fluted_wood"
+    assert liv1["spec"]["lighting"] == "2700k"
+    assert liv1["spec"]["ceiling"] == "cove"
+
+    # 2. Targeting ANOTHER room by name from the sentence
+    r2 = asyncio.run(edit_interior_chat(
+        plan, "house",
+        "Paint the master bedroom accent wall sage green and switch floor to herringbone oak parquet",
+        use_llm=False,
+    ))
+    assert r2["changed"]
+    snap2 = build_studio_snapshot(plan)
+    m2 = next(r for r in snap2["rooms"] if r["room_id"] == master["room_id"])
+    assert m2["spec"]["accent"] == "#8b9b7d"
+    assert m2["spec"]["floor"] == "herringbone_wood"
+
+    # 3. Furniture add via chat
+    before = len(liv1["items"])
+    r3 = asyncio.run(edit_interior_chat(
+        plan, living["room_id"],
+        "Add a dhurrie rug and a floor lamp",
+        use_llm=False,
+    ))
+    assert r3["changed"]
+    snap3 = build_studio_snapshot(plan)
+    liv3 = next(r for r in snap3["rooms"] if r["room_id"] == living["room_id"])
+    assert len(liv3["items"]) >= before + 2
+
+
+def test_arch3d_renders_interior_studio_geometry_and_clickable_parts() -> None:
+    plan = _sample_plan()
+    snap = build_studio_snapshot(plan)
+    living = next(r for r in snap["rooms"] if r["type"] == "living")
+    apply_studio_patch(plan, {
+        "scope": living["room_id"],
+        "finishes": {
+            "floor": "herringbone_wood",
+            "wall_treatment": "fluted_wood",
+            "ceiling": "cove",
+            "fixture": "chandelier",
+            "curtains": "sheer_linen",
+            "rug_style": "dhurrie",
+            "wall_art": "gallery",
+            "greenery": "lush",
+        },
+        "add_item": {"item_id": "sofa_l", "colour": "#265d48"},
+    })
+    scene = build_scene(plan, include_furniture=True, interior_mode=True)
+    names = list(scene.geometry.keys())
+    assert any("__int_floor_r" in n for n in names)
+    assert any("__int_wall_r" in n for n in names)
+    assert any("__int_accent_r" in n for n in names)
+    assert any("__ceilings__" in n for n in names)
+    assert any("__int_joinery_r" in n for n in names)
+    assert any("__int_uph_r" in n for n in names)
+    assert any("__int_rug_r" in n for n in names)
+    assert any("custom_fabric_265d48" in n for n in names)
+
+    glb = export_presentation_glb(plan, interior_mode=True)
+    assert glb[:4] == b"glTF"
+    assert len(glb) > 20_000
+
+    # Theme preview override does not mutate saved state
+    preview_glb = export_presentation_glb(plan, interior_theme="chettinad_heritage", include_ground=False)
+    assert preview_glb[:4] == b"glTF"
+    assert build_studio_snapshot(plan)["rooms"][0]["spec"]["theme_id"] != "chettinad_heritage"
+
+
+def test_interior_studio_rest_endpoints() -> None:
+    plan = _sample_plan()
+    with TestClient(app) as client:
+        r_res = client.post("/api/v1/plans/restore", json={"plan": plan.model_dump(mode="json")})
+        assert r_res.status_code == 200
+
+        r_get = client.get(f"/api/v1/plans/{plan.id}/interiors")
+        assert r_get.status_code == 200
+        data = r_get.json()
+        assert len(data["themes"]) >= 25
+        assert data["rooms"]
+        rid = data["rooms"][0]["room_id"]
+
+        r_apply = client.post(f"/api/v1/plans/{plan.id}/interiors/apply", json={
+            "scope": rid,
+            "theme_id": "kerala_teak_lime",
+            "finishes": {"ceiling": "rafters", "curtains": "wooden_blinds"},
+        })
+        assert r_apply.status_code == 200
+        body = r_apply.json()
+        assert body["changed"]
+        rm_now = next(r for r in body["studio"]["rooms"] if r["room_id"] == rid)
+        assert rm_now["spec"]["theme_id"] == "kerala_teak_lime"
+        assert rm_now["spec"]["ceiling"] == "rafters"
+
+        r_chat = client.post(f"/api/v1/plans/{plan.id}/interiors/chat", json={
+            "scope": rid,
+            "message": "Paint the accent wall terracotta and add a floor lamp",
+        })
+        assert r_chat.status_code == 200
+        cbody = r_chat.json()
+        assert cbody["changed"]
+        assert cbody["reply"]
+
+        r_exp = client.get(f"/api/v1/plans/{plan.id}/interiors/export")
+        assert r_exp.status_code == 200
+        exp_json = r_exp.json()
+        assert exp_json["plan_id"] == plan.id
+        assert exp_json["totals"]["total_cost"] > 0
+
+        r_glb = client.get(f"/api/v1/plans/{plan.id}/model.glb?interior_mode=true&irev=2")
+        assert r_glb.status_code == 200
+        assert r_glb.content[:4] == b"glTF"

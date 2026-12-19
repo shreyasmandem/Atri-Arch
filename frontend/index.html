@@ -9,7 +9,7 @@
 <link rel="preload" href="fonts/Archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
-<link rel="stylesheet" href="rabbit.css?v=r55">
+<link rel="stylesheet" href="rabbit.css?v=r65">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -31,17 +31,17 @@
   <nav class="views" id="views" aria-label="Views">
     <button type="button" class="view-tab is-on" data-view="drawings">Drawings</button>
     <button type="button" class="view-tab" data-view="exterior">Exterior</button>
+    <button type="button" class="view-tab" data-view="interior">Interior</button>
     <button type="button" class="view-tab" data-view="model">3D</button>
     <button type="button" class="view-tab" data-view="air">Air</button>
     <button type="button" class="view-tab" data-view="vastu">Vastu</button>
     <button type="button" class="view-tab" data-view="cost">Cost</button>
-    <button type="button" class="view-tab" data-view="interior">Interior</button>
     <button type="button" class="view-tab" data-view="report">Report</button>
   </nav>
 
   <div class="bar__end">
     <p class="engine" aria-live="polite"><i id="engine-dot" data-tone="running"></i><span id="engine-note">Connecting</span></p>
-    <button type="button" class="btn btn--line bar__back" id="back" hidden>Back</button>
+    <button type="button" class="btn btn--line bar__back" id="back" aria-label="Back to plans" hidden>Back</button>
     <button type="button" class="btn btn--line" id="resume" hidden>Back to your designs</button>
     <button type="button" class="btn btn--line" id="restart" hidden>New brief</button>
   </div>
@@ -94,7 +94,7 @@
   <div class="compose__sheet" id="sheet" role="tabpanel" aria-labelledby="tab-form">
 
     <!-- The brief, as a specification sheet -->
-    <form id="brief" class="spec" novalidate>
+    <form id="brief" class="spec" autocomplete="off" novalidate>
 
       <section class="spec__group" aria-labelledby="g-site">
         <h2 class="spec__h" id="g-site">Site</h2>
@@ -212,7 +212,7 @@
           <label class="row__k" for="inp-lawn">Lawn</label>
           <div class="row__v row__v--stack">
             <input type="range" class="stance" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-describedby="lawn-words">
-            <span class="row__note" id="lawn-words" aria-live="polite">No lawn asked for: the plot's own setbacks stay open</span>
+            <span class="row__note" id="lawn-words" aria-live="polite">0% — No lawn (clean paved setbacks and walks around the house)</span>
           </div>
         </div>
         <div class="row">
@@ -485,6 +485,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r64" type="module"></script>
+<script src="studio.js?v=r75" type="module"></script>
 </body>
 </html>

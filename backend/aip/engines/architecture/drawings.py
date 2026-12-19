@@ -206,10 +206,12 @@ def floor_plan_svg(
 
 def _padded_extent(plan: FloorPlan, level: Level) -> BoundingBox:
     # A floor plan frames the building; the site plan shows the plot.
+    # Extra top headroom keeps the title block and north arrow well clear of
+    # any north-facing entry door swing arc.
     points = [p for r in level.rooms for p in r.polygon]
     box = bounding_box(points)
     pad = 1.6
-    return BoundingBox(box.min_x - pad, box.min_y - pad, box.max_x + pad, box.max_y + pad)
+    return BoundingBox(box.min_x - pad, box.min_y - pad, box.max_x + pad, box.max_y + pad + 1.1)
 
 
 def _draw_wall(canvas: _Canvas, wall: Wall, style: DrawingStyle) -> None:
@@ -265,15 +267,34 @@ def _draw_opening(canvas: _Canvas, wall: Wall, opening: Opening, style: DrawingS
 def _label_room(canvas: _Canvas, room: Room, style: DrawingStyle) -> None:
     centre = room.centre
     box = room.bbox
+    w_px = canvas.m(box.width)
+    h_px = canvas.m(box.height)
     # Skip the label when the room is too small to hold it legibly.
-    if canvas.m(min(box.width, box.height)) < 34:
+    if min(w_px, h_px) < 30:
         return
 
-    name = room.display_name()
-    size = 11.5 if canvas.m(min(box.width, box.height)) > 60 else 9.5
-    canvas.text(centre, name.upper(), size=size, weight="600", dy=-3)
+    name = room.display_name().upper()
+    area_str = f"{room.area:.1f} m²"
+    # Rotate vertical corridors/passages so narrow labels never clip walls.
+    if h_px > w_px * 1.65 and w_px < max(len(name) * 6.4, 58):
+        size = min(10.0, max(7.0, w_px * 0.28))
+        cx, cy = canvas.px(centre)
+        canvas.add(
+            f'<g transform="rotate(-90 {cx:.1f} {cy:.1f})">'
+            f'<text x="{cx:.1f}" y="{cy - 2:.1f}" font-family="{style.font}" '
+            f'font-size="{size:.1f}" fill="{style.text}" text-anchor="middle" font-weight="600">{escape(name)}</text>'
+            f'<text x="{cx:.1f}" y="{cy + size:.1f}" font-family="{style.font}" '
+            f'font-size="{max(6.5, size - 1.5):.1f}" fill="{style.text_muted}" text-anchor="middle">{escape(area_str)}</text>'
+            f'</g>'
+        )
+        return
+
+    base = 11.5 if min(w_px, h_px) > 60 else 9.5
+    fit = (w_px - 8.0) / max(len(name) * 0.62, 1.0)
+    size = max(7.0, min(base, fit))
+    canvas.text(centre, name, size=size, weight="600", dy=-3)
     canvas.text(
-        centre, f"{room.area:.1f} m²", size=size - 1.5,
+        centre, area_str, size=max(6.5, size - 1.5),
         fill=style.text_muted, dy=size + 1,
     )
 
@@ -820,12 +841,18 @@ def site_plan_svg(plan: FloorPlan, *, style: DrawingStyle | None = None) -> str:
         Vec2(extent.min_x + 0.4, extent.max_y - 0.4), "SITE PLAN",
         size=12.5, weight="700", anchor="start",
     )
+    lawn_share_actual = cover["shares"].get("lawn", 0.0)
+    lawn_text = (
+        f"   |   Lawn {lawn_share_actual * site.plot_area:.0f} m² ({lawn_share_actual:.0%}"
+        + (", as asked)" if site.garden_share else ")")
+        if lawn_share_actual >= 0.005 or site.garden_share > 0
+        else "   |   No lawn"
+    )
     canvas.text(
         Vec2(extent.min_x + 0.4, extent.max_y - 0.8),
         f"Plot {site.plot_area:.0f} m²   |   Footprint {plan.footprint_area:.0f} m²   "
         f"|   Coverage {plan.footprint_area / site.plot_area:.0%}   |   FAR {plan.achieved_far:.2f}"
-        f"   |   Lawn {cover['shares'].get('lawn', 0) * site.plot_area:.0f} m² ({cover['shares'].get('lawn', 0):.0%}"
-        + (f", as asked)" if site.garden_share else ")")
+        + lawn_text
         + (f"   |   Terrace and walks {cover['shares']['paved']:.0%}" if cover["shares"].get("paved") else "")
         + ("" if not site.pool else f"   |   {POOL_NAMES[pool[1]].capitalize()}" if pool is not None
            else "   |   The pool asked for does not fit this plot"),

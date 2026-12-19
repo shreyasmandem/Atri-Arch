@@ -184,13 +184,13 @@ def proportion_penalty(room_type: RoomType, aspect: float) -> float:
     return cost
 
 
-#: Corridor and lobby together above this share of a floor is overhead.
+#: Corridor and lobby together above this share of a floor is wasted hall overhead.
 CORRIDOR_SHARE_TARGET = 0.10
 
 
 def corridor_penalty(share: float) -> float:
     """Smooth cost of circulation above 10% of the floor, steep above 12%."""
-    return 1.0 * max(0.0, share - CORRIDOR_SHARE_TARGET) + 3.0 * max(0.0, share - 0.12)
+    return 2.0 * max(0.0, share - CORRIDOR_SHARE_TARGET) + 6.0 * max(0.0, share - 0.12)
 
 
 # ---------------------------------------------------------------------------
@@ -1549,8 +1549,11 @@ _PUBLIC_FOR_PASSAGE = frozenset({
 
 
 #: How much a point of quality severity costs a plan in the ranking.
+#: Hall-centric archetypes & clean parti plans ALWAYS lead hotel-corridor fallbacks.
+_ARCHETYPE_LEAD = 1.12
 _PARTI_LEAD = 1.0
-_QUALITY_WEIGHT = 0.02
+_ROW_LEAD = 0.85
+_QUALITY_WEIGHT = 0.025
 
 
 def _doors_to_hosts(plan: FloorPlan) -> None:
@@ -1732,8 +1735,15 @@ class LayoutGenerator:
                 continue
             signatures.add(signature)
             exact, breakdown = fitness_fn(plan)
-            # The parti is the plan an architect draws; while one is clean it leads.
-            lead = _PARTI_LEAD if plan.metadata.get("planner") == "parti" else 0.0
+            # Hall-centric residential plans (archetype, parti, rowhouse) ALWAYS beat
+            # straight hotel-corridor fallbacks (spine / corridor) when clean.
+            planner_kind = plan.metadata.get("planner")
+            lead = (
+                _ARCHETYPE_LEAD if planner_kind == "archetype"
+                else _PARTI_LEAD if planner_kind == "parti"
+                else _ROW_LEAD if planner_kind == "row"
+                else 0.0
+            )
             plan.metadata["_lead"] = lead
             scored.append((exact + lead - _QUALITY_WEIGHT * min(6.0, _severity(plan.metadata["quality"])), breakdown, plan))
             spine_clean += not plan.metadata["guardrail"]
@@ -1881,20 +1891,30 @@ class LayoutGenerator:
         rows = [RowHousePlanner(box, road, len(levels) > 1, outer=outer, side=k) for box in boxes for k in sides]
         cover = self.brief.site.max_footprint if self.brief.site.plot_area else 0.0
         made = 0
-        # The parti planner first: the plan an architect would draw. Then the
-        # spine and, on a narrow plot, the row house, as the alternatives.
+        # Tier 1: Hall-centric residential planners (ArchetypePlanner + PartiPlanner
+        # + RowHousePlanner on narrow urban plots) — realistic homes, zero hotel corridors.
+        from aip.engines.architecture.archetypes import ArchetypePlanner
         from aip.engines.architecture.corridor import CorridorPlanner, corridor_variants
         from aip.engines.architecture.parti import PartiPlanner
 
         site = self.brief.site
+        plan_cover = (
+            min(cover, self._footprint_area)
+            if (cover and self._footprint_area and (site.pool or site.garden_share))
+            else cover
+        )
         elders = any(getattr(o, "role", "") == "elder" for o in getattr(self.brief, "occupants", []) or [])
+        archetypes = [ArchetypePlanner(outer or self._envelope, road, len(levels) > 1, cover=plan_cover, side=k,
+                                       north_angle=site.north_angle, prefer=self._vastu_direction,
+                                       vastu_weight=self.brief.vastu.tradition_weight, elders=elders,
+                                       seed=(self.config.seed or 0) + 17 * k,
+                                       compact_stair=self._compact_stair) for k in sides]
         partis = [PartiPlanner(outer or self._envelope, road, len(levels) > 1, cover=cover, side=k,
                                north_angle=site.north_angle, prefer=self._vastu_direction,
                                vastu_weight=self.brief.vastu.tradition_weight, elders=elders,
                                seed=(self.config.seed or 0) + 31 * k,
                                compact_stair=self._compact_stair) for k in sides]
-        # A narrow plot also gets the row house: no hall, a short passage between two bands.
-        tries = [(p, None) for p in partis] + [(p, v) for p in planners for v in variants()] \
+        tier1 = [(a, None) for a in archetypes] + [(p, None) for p in partis] \
             + [(r, v) for r in rows if r.fits() for v in row_variants()]
         def build(who, rooms) -> FloorPlan | None:
             if not rooms:
@@ -1913,7 +1933,8 @@ class LayoutGenerator:
             finally:
                 self._envelope = envelope
                 self._open_outline = False
-            plan.metadata["planner"] = ("parti" if isinstance(who, PartiPlanner)
+            plan.metadata["planner"] = ("archetype" if isinstance(who, ArchetypePlanner)
+                                        else "parti" if isinstance(who, PartiPlanner)
                                         else "row" if isinstance(who, RowHousePlanner)
                                         else "corridor" if isinstance(who, CorridorPlanner) else "spine")
             _doors_to_hosts(plan)
@@ -1937,8 +1958,20 @@ class LayoutGenerator:
                     plan.metadata["guardrail"].append(f"the {req.label.lower()} the client asked for is missing")
             # A toilet over the kitchen, the puja or the dining table is a
             # plumbing leak waiting to happen and a Vastu fault: mark it so the
-            # variant without it wins.
+            # variant without it wins. Also prefer schemes where living meets dining.
             from shapely.geometry import Polygon as _P
+            for lv in plan.levels:
+                livs = [r for r in lv.rooms if r.type is RoomType.LIVING]
+                dins = [r for r in lv.rooms if r.type is RoomType.DINING]
+                if livs and dins:
+                    touches = any(
+                        _P([(q.x, q.y) for q in a.polygon]).buffer(0.08).intersection(
+                            _P([(q.x, q.y) for q in b.polygon]).buffer(0.08)
+                        ).length > 1.8
+                        for a in livs for b in dins
+                    )
+                    if not touches:
+                        plan.metadata["quality"].append(f"level {lv.index}: Living separated from Dining")
             for lo, hi in zip(plan.levels, plan.levels[1:]):
                 below = [(r, _P([(q.x, q.y) for q in r.polygon])) for r in lo.rooms
                          if r.type in (RoomType.KITCHEN, RoomType.PUJA, RoomType.DINING)]
@@ -1946,15 +1979,20 @@ class LayoutGenerator:
                     if r.type in (RoomType.BATHROOM, RoomType.TOILET, RoomType.POWDER):
                         pr = _P([(q.x, q.y) for q in r.polygon])
                         for b_room, pb in below:
-                            if pr.intersection(pb).area > 0.3 * pr.area:
+                            if pr.intersection(pb).area > 0.25 * pr.area:
                                 plan.metadata["quality"].append(f"level {hi.index}: {r.display_name()} over the {b_room.display_name()}")
                                 break
             return plan
 
         clean_yielded = 0
-        for who, v in tries:
+        for who, v in tier1:
             try:
-                if isinstance(who, PartiPlanner):
+                if isinstance(who, ArchetypePlanner):
+                    judged = [p for p in (build(who, rooms) for rooms in who.plans(levels, count=14)) if p is not None]
+                    order = {id(p): k for k, p in enumerate(judged)}
+                    judged.sort(key=lambda p: (_weight(p), order[id(p)]))
+                    batch = judged[:6]
+                elif isinstance(who, PartiPlanner):
                     # The parti's own score ranks its sketches; the judge has the
                     # last word on the best of them, and the best few are offered.
                     judged = [p for p in (build(who, rooms) for rooms in who.plans(levels, count=36)) if p is not None]
@@ -1972,8 +2010,23 @@ class LayoutGenerator:
                 made += 1
                 clean_yielded += not plan.metadata.get("guardrail")
                 yield plan
-        # None of the searching planners found a plan that holds: the corridor
-        # planner builds one that does, whatever the plot.
+        # Tier 2 fallback ONLY when hall-centric residential planners yielded fewer
+        # than 3 clean plans (so straight hotel-corridor spine plans NEVER crowd out
+        # real residential plans on standard plots).
+        if clean_yielded < 3:
+            for p_sp in planners:
+                for v in variants():
+                    try:
+                        plan = build(p_sp, p_sp.plan(levels, v))
+                    except Exception as exc:  # noqa: BLE001
+                        log_event(logger, "layout.spine_failed", error=str(exc))
+                        continue
+                    if plan is None:
+                        continue
+                    made += 1
+                    clean_yielded += not plan.metadata.get("guardrail")
+                    yield plan
+        # Tier 3 emergency fallback: corridor planner only if nothing else held.
         if clean_yielded < 2:
             corridors = []
             for k in sides:
@@ -2287,7 +2340,11 @@ class LayoutGenerator:
                     quality.append(f"{tag}: {room.display_name()} is a {aspect:.1f}:1 slot")
                 if (cap := self._cap(room.type)) is not None and room.area > 1.08 * cap:
                     quality.append(f"{tag}: {room.display_name()} is {room.area:.0f} m², over the {cap:.0f} m² a room of its kind needs")
-                if (need := FURNISH_MIN.get(room.type)) is not None and (
+                if room.type is RoomType.STAIRCASE and self._compact_stair:
+                    need = (STAIR_WIDTH_COMPACT, STAIR_LENGTH_COMPACT)
+                else:
+                    need = FURNISH_MIN.get(room.type)
+                if need is not None and (
                     short < need[0] - 0.05 or max(room.bbox.width, room.bbox.height) < need[1] - 0.05
                 ) and short >= floor - 0.05:
                     quality.append(
@@ -2298,11 +2355,21 @@ class LayoutGenerator:
                 # A landing lobby with doors on both sides is 2.2 m; a passage is a strip.
                 if room.type in (RoomType.CORRIDOR, RoomType.LOBBY) and short > (2.4 if room.type is RoomType.LOBBY else 1.9):
                     quality.append(f"{tag}: {room.display_name()} is {short:.1f} m wide, a room and not a strip")
+                if room.type in (RoomType.CORRIDOR, RoomType.LOBBY) and max(room.bbox.width, room.bbox.height) > 5.5:
+                    quality.append(
+                        f"{tag}: {room.display_name()} is {max(room.bbox.width, room.bbox.height):.1f} m long, hotel-style hallway"
+                    )
+                if room.type is RoomType.STAIRCASE and room.area > 13.5:
+                    quality.append(f"{tag}: Staircase is {room.area:.0f} m², oversized")
             built = sum(r.area for r in level.rooms) or 1.0
             share = sum(r.area for r in level.rooms
                         if r.type in (RoomType.CORRIDOR, RoomType.LOBBY)) / built
-            if share > 0.12:
+            if share > 0.10:
                 quality.append(f"{tag}: passages take {share:.0%} of the floor")
+            if level.index > 0:
+                ter_share = sum(r.area for r in level.rooms if r.type is RoomType.TERRACE) / built
+                if ter_share > 0.32 and sum(1 for r in level.rooms if r.type in _BEDROOMS) >= 2:
+                    quality.append(f"{tag}: empty terrace takes {ter_share:.0%} of the floor")
             if len(level.rooms) > 1:
                 for route in walkability(plan, level.index):
                     if not route.legal:
@@ -2970,9 +3037,12 @@ class LayoutGenerator:
             margin = 2 * (POOL_DECK + 0.9)
             want = max(0.0, want - (pw + margin) * (pl + margin))
         left_open = 1.0 - max(cur.target) * 1.08 / plot_area if plot_area else 0.0
-        too_much_lawn = plot_area >= 300.0 and left_open > lawn + 0.08 + 0.15
+        too_much_lawn = plot_area >= 160.0 and left_open > lawn + 0.08 + 0.12
         if too_much_lawn:
-            self._cap_boost = max(1.0, min(2.2, want / (max(cur.target) * 1.08)))
+            self._cap_boost = max(
+                1.0,
+                min(2.4 if plot_area >= 380.0 else 1.8 if plot_area >= 240.0 else 1.35, want / (max(cur.target) * 1.08)),
+            )
         original = {id(r): r.target_area for r in base}
         fixed: set[int] = set()            # rooms added below keep the size they were added at
         goal = footprint / 1.08
@@ -2981,19 +3051,45 @@ class LayoutGenerator:
             # allows: a 135 m2 plot does not get a 48 m2 master bedroom. The rest is garden.
             goal = min(goal, max(cur.target) * 1.45)
 
+        _service_caps = {
+            RoomType.BATHROOM: 6.5, RoomType.TOILET: 3.5, RoomType.POWDER: 3.8,
+            RoomType.UTILITY: 6.8, RoomType.LAUNDRY: 6.8, RoomType.PANTRY: 6.0,
+            RoomType.STORE: 6.0, RoomType.PUJA: 5.5, RoomType.FOYER: 7.2,
+        }
+        # Phase 1 keeps every room within sensible architectural ratios (<= 1.54x asked)
+        # so generous plots fill first via dedicated EXTRA_ROOMS rather than bloating
+        # bathrooms to 12 m² or kitchens to 21 m².
+        _stretch_living = False
+
+        def _target_cap(r: RoomRequirement) -> float | None:
+            orig = original[id(r)]
+            cap_area = self._cap(r.type)
+            if r.type in _service_caps:
+                svc_lim = min(_service_caps[r.type], 1.44 * orig)
+                return min(cap_area, svc_lim) if cap_area is not None else svc_lim
+            if r.type is RoomType.KITCHEN:
+                k_lim = min(16.8, 1.48 * orig)
+                return min(cap_area, k_lim) if cap_area is not None else k_lim
+            if r.type is RoomType.DINING:
+                d_lim = min(21.0, 1.48 * orig)
+                return min(cap_area, d_lim) if cap_area is not None else d_lim
+            if cap_area is not None:
+                lim = 1.52 * self._cap_boost * orig if _stretch_living else min(cap_area, 1.52 * orig)
+                return min(cap_area, lim)
+            return None
+
         def apply(f: float) -> _Assessment:
             self._stair_scale = 1.0              # a stair is a stair: never grown with the plot
             self._passage_scale = min(2.2, math.sqrt(f))
             for r in base:
                 if r.notes == FILL_NOTE or id(r) in fixed:
                     continue
-                cap_area = self._cap(r.type)
-                if cap_area is not None:
-                    cap_area = min(cap_area, 1.5 * self._cap_boost * original[id(r)])
-                scaled = original[id(r)] * f
+                orig = original[id(r)]
+                cap_area = _target_cap(r)
+                scaled = orig * f
                 if cap_area is not None and r.type is not RoomType.STAIRCASE:
                     scaled = min(scaled, CAP_HEADROOM * cap_area)
-                r.preferred_area = round(max(original[id(r)], scaled), 2)
+                r.preferred_area = round(max(orig, scaled), 2)
             return self._assess(levels, base)
 
         def solve() -> tuple[float, _Assessment, bool]:
@@ -3028,7 +3124,7 @@ class LayoutGenerator:
                     scalable = [a.reqs[i] for i in bucket
                                 if id(a.reqs[i]) in original and id(a.reqs[i]) not in fixed
                                 and a.reqs[i].notes != FILL_NOTE and a.reqs[i].type is not RoomType.STAIRCASE
-                                and self._cap(a.reqs[i].type) is not None]
+                                and _target_cap(a.reqs[i]) is not None]
                     mass = sum(r.target_area for r in scalable)
                     if mass <= 0:
                         continue
@@ -3037,7 +3133,8 @@ class LayoutGenerator:
                         continue
                     for r in scalable:
                         grown_area = r.target_area * ratio
-                        r.preferred_area = round(min(grown_area, CAP_HEADROOM * (self._cap(r.type) or grown_area)), 2)
+                        tcap = _target_cap(r)
+                        r.preferred_area = round(min(grown_area, CAP_HEADROOM * (tcap or grown_area)), 2)
                     moved = True
                 if not moved:
                     break
@@ -3058,11 +3155,24 @@ class LayoutGenerator:
             pending.sort(key=lambda e: e[0] is not RoomType.GUEST_BEDROOM)
         # Where each addition belongs: the living and sleeping extras downstairs,
         # where a household uses them every day; the study and the theatre above.
-        home_level = {RoomType.STUDY: 1, RoomType.HOME_THEATRE: 1}
-        fill_to = 0.92 * want if too_much_lawn else FILL_TARGET * footprint
+        home_level = (
+            {RoomType.HOME_THEATRE: 1} if bedrooms_in(base) >= 4
+            else {RoomType.STUDY: 1, RoomType.HOME_THEATRE: 1, RoomType.LIBRARY: 1}
+        )
+        # Never over-stuff extras past what the lawn & pool leave open!
+        plate_budget = want if (lawn > 0.0 or self.brief.site.pool) else footprint
+        fill_to = 0.92 * plate_budget if too_much_lawn else FILL_TARGET * footprint
         while not filled and max(grown.target) * 1.08 < fill_to and pending:
             kind, area, label, why = pending.pop(0)
+            # When the client asked for no lawn ("full house inside plot"), skip punching an
+            # open-air courtyard hole out of the footprint — keep the ground plate full house.
+            if lawn <= 0.08 and kind is RoomType.COURTYARD:
+                continue
             if any(r.type is kind for r in base):
+                continue
+            # Do not let an optional extra push the busiest floor past the pool/lawn budget.
+            extra_cost = area + (7.0 if kind is RoomType.GUEST_BEDROOM else 0.0)
+            if (lawn > 0.0 or self.brief.site.pool) and (max(grown.target) + extra_cost * 0.6) * 1.08 > plate_budget:
                 continue
             pin = min(home_level.get(kind, 0), levels - 1) if levels > 1 else None
             new = [RoomRequirement(
@@ -3083,6 +3193,13 @@ class LayoutGenerator:
             factor, grown, filled = solve()
             grown = rebalance(grown)
 
+        # Only on giant estates where all sensible extra rooms are already placed, allow
+        # primary living/sleeping spaces (never service/wet rooms) to stretch gently.
+        if not filled and too_much_lawn and max(grown.target) * 1.08 < 0.86 * plate_budget:
+            _stretch_living = True
+            factor, grown, filled = solve()
+            grown = rebalance(grown)
+
         # The extras are small beside a large plot, and a house that uses a third
         # of what it may build on has wasted the rest. What remains is given to
         # the two rooms that can be any size without becoming a worse room: the
@@ -3090,13 +3207,13 @@ class LayoutGenerator:
         # plan. Both are open to the sky, so neither adds to the built-up area.
         coverage = self._footprint_cap() or footprint
         goal_fill = min(0.95 * coverage, 0.97 * footprint, 0.97 * want)
-        # Both are ground-floor rooms, so it is the ground floor's shortfall they
-        # make up; the floors above fill with terrace.
         gap = goal_fill / 1.08 - grown.target[0]
-        if gap > 8.0 and auto:
+        if gap > 8.0 and auto and lawn > 0.08:
+            # Only allocate modest verandah / courtyard past enclosed rooms when a garden exists;
+            # on 0% lawn plots keep the full plate enclosed indoors!
             pin = 0 if levels > 1 else None
             plate = goal_fill
-            for kind, share, label in ((RoomType.COURTYARD, 0.6, "courtyard"), (RoomType.VERANDAH, 0.4, "verandah")):
+            for kind, cap_sz, label in ((RoomType.COURTYARD, 18.0, "courtyard"), (RoomType.VERANDAH, 18.0, "verandah")):
                 room = next((r for r in base if r.type is kind and id(r) in fixed), None)
                 if room is None and any(r.type is kind for r in base):
                     continue                      # the client asked for one of their own
@@ -3109,13 +3226,12 @@ class LayoutGenerator:
                     base.append(room)
                     fixed.add(id(room))
                     added.append(f"a larger {label}, to use the rest of the plot")
-                room.preferred_area = round(min(0.4 * plate, max(room.preferred_area or 0.0, 0.0) + share * gap), 1)
+                room.preferred_area = round(min(cap_sz, 0.25 * plate, max(room.preferred_area or 0.0, 0.0) + 0.5 * gap), 1)
             grown = self._assess(levels, base)
 
-        # The plate is what the rooms fill. When even the extras cannot fill the
-        # allowance, drawing the plate larger would stretch every room past its
-        # cap, so the house stops where the programme does and says so.
-        env_area = min(footprint, max(grown.target) * 1.08)
+        # When 0% (or small) lawn leaves buildable footprint unused, keep the floor plate at
+        # the plot's true buildable target (`goal_fill`) so ArchetypePlanner draws a full house!
+        env_area = min(footprint, max(max(grown.target) * 1.08, goal_fill if too_much_lawn else 0.0))
         self._footprint_area = env_area
         grown = self._assess(levels, base)      # the terraces depend on the plate just chosen
         fill = env_area / footprint
@@ -4236,9 +4352,16 @@ class LayoutGenerator:
             passage += corridor_penalty(sum(
                 r.area for r in level.rooms if r.type in (RoomType.CORRIDOR, RoomType.LOBBY)
             ) / built)
+            for r in level.rooms:
+                if r.type in (RoomType.CORRIDOR, RoomType.LOBBY):
+                    run = max(r.bbox.width, r.bbox.height)
+                    if run > 5.0:
+                        passage += 0.08 * (run - 5.0)
+                elif r.type is RoomType.STAIRCASE and r.area > 13.0:
+                    slots += 0.04 * (r.area - 13.0)
         breakdown["proportion"] = max(0.0, 1.0 - slots)
         breakdown["passage"] = max(0.0, 1.0 - passage)
-        score -= min(0.40, 0.5 * slots + 0.5 * passage)
+        score -= min(0.45, 0.5 * slots + 0.55 * passage)
 
         if self.brief.vastu.is_constraining:
             try:

@@ -61,21 +61,28 @@ export async function mountHero(host, caption) {
   viewer.controls.autoRotateSpeed = 0.35;
   viewer.controls.enableZoom = false;
   let k = 0;
+  let busy = false;
   const show = async (first) => {
+    if (busy || !document.body.contains(host)) return false;
+    if (!first && (document.hidden || document.body.dataset.phase !== "compose")) return false;
+    busy = true;
     const [url, label] = HOUSES[k % HOUSES.length];
     try {
-      await viewer.load(url, { keepView: !first, front: [0, 1], zoom: 0.95, lift: 0.5 });
-    } catch { return false; }
-    if (caption) caption.textContent = label;
-    if (!reduced()) await build(viewer);
-    return true;
+      // Aim the camera slightly above roof height (`lift: 0.96`) so the house
+      // sits cleanly in the lower portion of the hero, clear of the top headline.
+      await viewer.load(url, { keepView: !first, front: [0, 1], zoom: 1.16, lift: 0.96 });
+      if (caption) caption.textContent = label;
+      if (!reduced() && document.body.dataset.phase === "compose") await build(viewer);
+      return true;
+    } catch { return false; } finally { busy = false; }
   };
   if (!(await show(true))) return;
   if (reduced()) return;
   // Keep building: every few seconds the same plan in its next facade.
   for (;;) {
-    await wait(6500);
-    if (!document.body.contains(host) || document.body.dataset.phase !== "compose") { await wait(3000); continue; }
+    await wait(7500);
+    if (!document.body.contains(host)) return;
+    if (document.hidden || document.body.dataset.phase !== "compose") continue;
     k++;
     await show(false);
   }

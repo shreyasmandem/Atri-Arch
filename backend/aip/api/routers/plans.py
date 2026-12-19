@@ -457,18 +457,25 @@ async def get_model_glb(
     palette: str | None = Query(default=None, description="Colour scheme id; the recommended one if omitted"),
     colours: str | None = Query(default=None, max_length=600, description="The client's colour preferences, in words"),
     design: str | None = Query(default=None, description="Facade design language; the recommended one if omitted"),
+    interior_theme: str | None = Query(default=None, max_length=60, description="Preview a specific interior theme without saving"),
+    interior_mode: bool = Query(default=False, description="Render full Interior Studio room materials, ceilings & drapery"),
+    irev: str | None = Query(default=None, max_length=32, description="Interior studio revision cache-buster"),
 ) -> Response:
     """Binary glTF for the 3D viewer, VR walkthrough and AR placement."""
     import asyncio
 
     plan = _load(plan_id, principal)
-    data = await asyncio.to_thread(export_glb, plan, include_furniture=furniture, include_ground=ground,
-                                   palette_id=palette, colour_text=colours, design_id=design)
+    data = await asyncio.to_thread(
+        export_glb, plan, include_furniture=furniture, include_ground=ground,
+        palette_id=palette, colour_text=colours, design_id=design,
+        interior_theme=interior_theme, interior_mode=interior_mode,
+    )
+    cache = SVG_CACHE if (interior_theme and not irev) else "no-cache"
     return Response(
         content=data,
         media_type="model/gltf-binary",
         headers={
-            "Cache-Control": SVG_CACHE,
+            "Cache-Control": cache,
             "Content-Disposition": f'inline; filename="{plan_id}.glb"',
         },
     )
@@ -635,6 +642,117 @@ async def run_interior(
     return json.loads(scheme.model_dump_json())
 
 
+class InteriorApplyRequest(BaseModel):
+    """Whole-house or per-room Interior Studio mutation."""
+
+    scope: str = Field(default="house", max_length=80)
+    theme_id: str | None = Field(default=None, max_length=80)
+    colourway_id: str | None = Field(default=None, max_length=80)
+    finishes: dict[str, Any] | None = None
+    clear_finishes: list[str] | None = None
+    apply_room_to_house: bool = False
+    reset_room: bool = False
+    reset_house: bool = False
+    layout_preset: str | None = Field(default=None, max_length=40)
+    items: list[dict[str, Any]] | None = None
+    add_item: dict[str, Any] | None = None
+    update_item: dict[str, Any] | None = None
+    remove_item: str | None = Field(default=None, max_length=80)
+    toggle_shortlist: str | None = Field(default=None, max_length=80)
+
+
+class InteriorChatRequest(BaseModel):
+    """Natural-language edit request for the Interior Designer AI."""
+
+    scope: str = Field(default="house", max_length=80)
+    message: str = Field(..., min_length=1, max_length=800)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=12)
+
+
+@router.get("/{plan_id}/interiors")
+async def get_interior_studio(
+    plan_id: str,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Full Interior Studio state: 24 themes, vocabulary, rooms, furniture, finishes & live BOQ."""
+    from aip.engines.interior.studio import build_studio_snapshot
+
+    plan = _load(plan_id, principal)
+    return await asyncio.to_thread(build_studio_snapshot, plan)
+
+
+@router.post("/{plan_id}/interiors/apply")
+async def apply_interior_studio(
+    plan_id: str,
+    req: InteriorApplyRequest,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Apply whole-house or per-room theme, finish, colour, lighting, or furniture edits."""
+    from aip.engines.interior.studio import apply_studio_patch, build_studio_snapshot
+
+    plan = _load(plan_id, principal)
+    patch = req.model_dump(exclude_none=True)
+    _st, changed, notes = await asyncio.to_thread(apply_studio_patch, plan, patch)
+    get_plan_store().put(principal.firm.id, plan)
+    studio = await asyncio.to_thread(build_studio_snapshot, plan)
+    return {"changed": changed, "notes": notes, "studio": studio}
+
+
+@router.post("/{plan_id}/interiors/chat")
+async def interior_studio_chat(
+    plan_id: str,
+    req: InteriorChatRequest,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Edit whole-house or room interiors by describing changes in plain language."""
+    from aip.agents.interior_chat import edit_interior_chat
+    from aip.engines.interior.studio import build_studio_snapshot
+
+    plan = _load(plan_id, principal)
+    res = await edit_interior_chat(plan, req.scope, req.message, req.history)
+    get_plan_store().put(principal.firm.id, plan)
+    studio = await asyncio.to_thread(build_studio_snapshot, plan)
+    return {**res, "studio": studio}
+
+
+@router.get("/{plan_id}/interiors/export", response_class=Response)
+async def export_interior_spec(
+    plan_id: str,
+    principal: Principal = Depends(get_principal),
+) -> Response:
+    """Downloadable JSON interior specification sheet & itemised BOQ."""
+    from aip.engines.interior.studio import build_studio_snapshot
+
+    plan = _load(plan_id, principal)
+    snap = await asyncio.to_thread(build_studio_snapshot, plan)
+    payload = {
+        "plan_id": snap["plan_id"],
+        "plan_name": plan.name,
+        "active_theme": snap["active_theme"]["name"],
+        "whole_house_spec": snap["global_spec"],
+        "totals": snap["totals"],
+        "rooms": [
+            {
+                "room": r["label"],
+                "floor": r["level_name"],
+                "area_m2": r["area_m2"],
+                "direction": r["direction"],
+                "spec": r["spec"],
+                "furniture": r["items"],
+                "boq": r["boq"],
+            }
+            for r in snap["rooms"]
+        ],
+    }
+    return Response(
+        content=json.dumps(payload, indent=2),
+        media_type="application/json",
+        headers={
+            "Content-Disposition": f'attachment; filename="{plan_id}_interior_spec.json"',
+        },
+    )
+
+
 @router.post("/vastu")
 async def run_vastu(
     payload: VastuRequest,
@@ -667,16 +785,22 @@ async def run_cost(
     plan = _plan_from_payload(payload.plan, payload.plan_id, principal)
 
     from aip.domain.brief import Budget, ClientBrief
+    from aip.engines.cost.estimator import _infer_region
 
     brief = ClientBrief(budget=Budget(amount=payload.budget, currency=payload.currency))
-    if payload.finish_tier:
-        brief.metadata["finish_tier"] = payload.finish_tier
-    region = payload.region or principal.firm.region
+    if plan.site.locality:
+        brief.site.locality = plan.site.locality
+    tier_raw = payload.finish_tier or (plan.metadata or {}).get("finish_tier")
+    if tier_raw:
+        brief.metadata["finish_tier"] = str(tier_raw)
+    region = payload.region or (_infer_region(brief) if plan.site.locality else principal.firm.region)
 
-    schedule = default_schedule(
-        region=region,
-        finish_tier=FinishTier(payload.finish_tier) if payload.finish_tier else FinishTier.STANDARD,
-    )
+    try:
+        tier = FinishTier(str(tier_raw).lower()) if tier_raw else FinishTier.STANDARD
+    except ValueError:
+        tier = FinishTier.STANDARD
+
+    schedule = default_schedule(region=region, finish_tier=tier)
     # A firm's own tendered rates always beat the indicative schedule.
     if principal.firm.rate_overrides:
         for code, value in principal.firm.rate_overrides.items():

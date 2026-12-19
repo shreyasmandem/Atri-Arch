@@ -54,26 +54,30 @@ async function schemes(host) {
     const g = svg("g", {}, s);
     const k = Math.min(84 / sc.w, 96 / sc.d);
     const ox = 12 + i * 98 + (84 - sc.w * k) / 2, oy = 12 + (96 - sc.d * k) / 2;
+    // Faint blueprint underlay so all three schemes are immediately legible at all times.
+    svg("rect", { x: ox, y: oy, width: sc.w * k, height: sc.d * k, fill: "rgba(237,230,220,0.03)",
+      stroke: "rgba(237,230,220,0.22)", "stroke-width": 0.7, "stroke-dasharray": "2 2" }, g);
     const rects = sc.rooms.map(([t, x, y, w, d]) => {
       const r = svg("rect", { x: ox + x * k, y: oy + y * k, width: w * k, height: d * k, fill: TINT[t] || "#2a2a2a",
-        stroke: "var(--cream-2)", "stroke-width": 0.9, "fill-opacity": 0, "stroke-dasharray": 2 * (w + d) * k, "stroke-dashoffset": 2 * (w + d) * k }, g);
+        stroke: "var(--cream-2)", "stroke-width": 0.9, "fill-opacity": 0.28, "stroke-opacity": 0.45,
+        "stroke-dasharray": 2 * (w + d) * k, "stroke-dashoffset": 0 }, g);
       return r;
     });
     return rects;
   });
-  if (reduced()) { plans.flat().forEach((r) => { r.setAttribute("stroke-dashoffset", 0); r.setAttribute("fill-opacity", 1); }); return; }
+  if (reduced()) { plans.flat().forEach((r) => { r.setAttribute("stroke-opacity", 1); r.setAttribute("fill-opacity", 1); }); return; }
   for (;;) {
-    while (!visible(host)) await wait(800);
+    while (!visible(host)) await wait(250);
     for (const rects of plans) {
       for (const r of rects) {
-        r.style.transition = "stroke-dashoffset .5s linear, fill-opacity .6s .3s";
-        r.setAttribute("stroke-dashoffset", 0); r.setAttribute("fill-opacity", 1);
-        await wait(170);
+        r.style.transition = "stroke-opacity .35s ease, fill-opacity .45s ease";
+        r.setAttribute("stroke-opacity", 1); r.setAttribute("fill-opacity", 1);
+        await wait(95);
       }
     }
-    await wait(3200);
-    plans.flat().forEach((r) => { r.style.transition = "none"; r.setAttribute("stroke-dashoffset", r.getAttribute("stroke-dasharray")); r.setAttribute("fill-opacity", 0); });
-    await wait(400);
+    await wait(2800);
+    plans.flat().forEach((r) => { r.style.transition = "stroke-opacity .4s ease, fill-opacity .4s ease"; r.setAttribute("stroke-opacity", 0.4); r.setAttribute("fill-opacity", 0.22); });
+    await wait(500);
   }
 }
 

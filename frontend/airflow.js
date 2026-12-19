@@ -235,20 +235,32 @@ export class AirflowView {
     for (const r of this.d.rooms) {
       if (r.area < 2.5) continue;
       const xs = r.polygon.map((q) => q[0]);
+      const ys = r.polygon.map((q) => q[1]);
       const roomPx = (Math.max(...xs) - Math.min(...xs)) * this.k;
-      const fs = Math.max(8, Math.min(12, this.k * 0.4, roomPx / 9));
+      const roomPy = (Math.max(...ys) - Math.min(...ys)) * this.k;
+      const rotate = roomPy > roomPx * 1.5 && roomPx < 74;
+      const along = rotate ? roomPy : roomPx;
+      const across = rotate ? roomPx : roomPy;
+      if (across < 24 || along < 44) continue;
+      const fs = Math.max(7.5, Math.min(11.5, this.k * 0.38, across / 3.2, along / 8.5));
       const x = this.sx(r.centre[0]), y = this.sy(r.centre[1]);
+      g.save();
+      g.translate(x, y);
+      if (rotate) g.rotate(-Math.PI / 2);
       g.font = `600 ${fs}px Geist, system-ui, sans-serif`;
       const t1 = r.name.toUpperCase();
-      const t2 = r.verdict === "open" ? "open air" : roomPx < 90 ? `${Math.round(r.ach)} ach` : `${Math.round(r.ach)} ach · ${r.mean_speed.toFixed(2)} m/s`;
-      const w = Math.min(roomPx - 6, Math.max(g.measureText(t1).width, g.measureText(t2).width * 0.92) + 14);
-      g.fillStyle = "rgba(11,10,9,0.72)";
-      g.fillRect(x - w / 2, y - fs * 1.35, w, fs * 2.7);
+      const t2 = r.verdict === "open" ? "open air" : along < 96 ? `${Math.round(r.ach)} ach` : `${Math.round(r.ach)} ach · ${r.mean_speed.toFixed(2)} m/s`;
+      const maxW = Math.max(32, along - 8);
+      const w = Math.min(maxW, Math.max(g.measureText(t1).width, g.measureText(t2).width * 0.92) + 12);
+      const h = Math.min(across - 4, fs * 2.6);
+      g.fillStyle = "rgba(11,10,9,0.78)";
+      g.fillRect(-w / 2, -h / 2, w, h);
       g.fillStyle = r.verdict === "poor" ? "#e2836f" : "#ede6dc";
-      g.fillText(t1, x, y - fs * 0.55);
-      g.font = `500 ${fs * 0.86}px Geist, system-ui, sans-serif`;
-      g.fillStyle = "rgba(237,230,220,0.66)";
-      g.fillText(t2, x, y + fs * 0.65);
+      g.fillText(t1, 0, -fs * 0.5, maxW - 6);
+      g.font = `500 ${fs * 0.85}px Geist, system-ui, sans-serif`;
+      g.fillStyle = "rgba(237,230,220,0.68)";
+      g.fillText(t2, 0, fs * 0.6, maxW - 6);
+      g.restore();
     }
     // Wind arrow in the corner, pointing the way the air travels.
     const [wx, wy] = this.d.wind.vector;

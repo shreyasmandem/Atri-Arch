@@ -81,7 +81,7 @@ async def probe(
 
     try:
         message = response.json()["choices"][0]["message"]
-        text = (message.get("content") or message.get("reasoning_content") or "").strip()
+        text = (message.get("content") or message.get("reasoning_content") or message.get("reasoning") or "").strip()
     except Exception:  # noqa: BLE001
         row |= {"ok": False, "detail": "unparseable response body"}
         return row

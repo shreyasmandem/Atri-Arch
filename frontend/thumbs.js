@@ -7,8 +7,8 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { studioEnvironment } from "./viewer3d.js?v=p10";
-import { dress, skyTexture } from "./materials.js?v=m2";
+import { studioEnvironment } from "./viewer3d.js?v=p11";
+import { dress, skyTexture } from "./materials.js?v=m4";
 
 const W = 480, H = 360;
 // The catalogue's lead design is shot wide, like the photograph on a brochure cover.
@@ -171,14 +171,104 @@ async function renderElevations(url) {
   return out;
 }
 
+async function renderRoom(url, box, level = 0, frame = "card") {
+  if (!R) setup();
+  const [w, h] = SIZES[frame] || SIZES.card;
+  R.setSize(w, h, false);
+  const gltf = await new GLTFLoader().loadAsync(url);
+  const m = gltf.scene;
+  const levels = [];
+  m.traverse((o) => {
+    if (/^level_(\d+)$/.test(o.name)) levels.push([+o.name.split("_")[1], o]);
+    if (!o.isMesh) return;
+    o.castShadow = o.receiveShadow = true;
+    for (const x of [].concat(o.material || [])) { dress(x); if (x.transparent) { o.castShadow = false; x.depthWrite = false; } }
+  });
+  for (const [i, o] of levels) o.visible = i <= level;
+  const roof = m.getObjectByName("roof");
+  if (roof) roof.visible = false;
+  const site = m.getObjectByName("site");
+  if (site) site.visible = false;
+  m.traverse((o) => {
+    if (o.isMesh && (/__ceilings__/.test(o.name) || /__lights__/.test(o.name))) o.visible = false;
+  });
+
+  const fullBox = new THREE.Box3().setFromObject(m);
+  const fullMid = fullBox.getCenter(new THREE.Vector3());
+  m.position.sub(new THREE.Vector3(fullMid.x, fullBox.min.y, fullMid.z));
+  scene.add(m);
+
+  const prevBg = scene.background, prevFog = scene.fog, prevHemi = hemi.intensity, prevSun = sun.intensity;
+  scene.background = new THREE.Color(0x131210);
+  scene.fog = null;
+  hemi.intensity = 1.05;
+  sun.intensity = 2.0;
+
+  let floorY = 0;
+  const lvObj = m.getObjectByName(`level_${level}`);
+  if (lvObj) {
+    const lbb = new THREE.Box3().setFromObject(lvObj);
+    if (!lbb.isEmpty()) floorY = lbb.min.y - m.position.y;
+  }
+  const local = (x, y, elev) => m.localToWorld(new THREE.Vector3(x, elev, -y));
+  const rcam = new THREE.PerspectiveCamera(34, w / h, 0.1, 200);
+  if (box && box.x1 > box.x0 && box.y1 > box.y0) {
+    const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+    const rw = box.x1 - box.x0, rd = box.y1 - box.y0;
+    const fit = (Math.max(rw, rd) + 1.6) / (2 * Math.tan((34 * Math.PI) / 360)) / Math.min(1, w / h);
+    const eye = local(cx - 0.36 * fit, cy - 0.54 * fit, floorY + 0.84 * fit);
+    const at = local(cx, cy, floorY + 0.55);
+    rcam.position.copy(eye);
+    rcam.lookAt(at);
+    sun.position.set(eye.x + 6, eye.y + 10, eye.z + 4);
+  } else {
+    const sz = fullBox.getSize(new THREE.Vector3());
+    const sp = Math.max(sz.x, sz.z) * 1.1;
+    rcam.position.set(sp * 0.6, sp * 0.95, sp * 0.7);
+    rcam.lookAt(0, floorY + 0.6, 0);
+    sun.position.set(sp, sp * 1.5, sp);
+  }
+  const sc = sun.shadow.camera;
+  Object.assign(sc, { left: -14, right: 14, top: 14, bottom: -14, far: 80 });
+  sc.updateProjectionMatrix();
+
+  R.render(scene, rcam);
+  const blob = await develop(w * 1.5, h * 1.5);
+  R.setSize(W, H, false);
+  scene.background = prevBg;
+  scene.fog = prevFog;
+  hemi.intensity = prevHemi;
+  sun.intensity = prevSun;
+  scene.remove(m);
+  m.traverse((o) => { o.geometry?.dispose(); for (const x of [].concat(o.material || [])) x.dispose?.(); });
+  return blob ? URL.createObjectURL(blob) : null;
+}
+
 async function pump() {
   if (running) return;
   running = true;
   while (queue.length) {
     const job = queue.pop();               // latest first
-    try { job.resolve(await (job.run ? job.run() : render(job.url, job.front, job.size))); } catch { job.resolve(job.run ? [] : null); }
+    try { job.resolve(await (job.run ? job.run() : render(job.url, job.front, job.size))); } catch { job.resolve(job.run && !job.single ? [] : null); }
   }
   running = false;
+}
+
+const roomCache = new Map();
+/** A rendered architectural dollhouse photograph of one room in this interior theme. */
+export function roomThumb(url, box, level = 0, size = "card") {
+  const bkey = box ? `${box.x0.toFixed(1)},${box.y0.toFixed(1)},${box.x1.toFixed(1)},${box.y1.toFixed(1)}` : "all";
+  const key = `room|${url}|${level}|${bkey}|${size}`;
+  if (!roomCache.has(key)) {
+    roomCache.set(key, new Promise((resolve) => {
+      queue.push({ url, key, single: true, run: () => renderRoom(url, box, level, size), resolve });
+    }));
+    pump();
+  } else {
+    const i = queue.findIndex((j) => j.key === key);
+    if (i >= 0) queue.push(queue.splice(i, 1)[0]);
+  }
+  return roomCache.get(key);
 }
 
 const elevCache = new Map();

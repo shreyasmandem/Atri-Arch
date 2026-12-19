@@ -121,6 +121,32 @@ REGION_MULTIPLIERS: dict[str, float] = {
     "IN-JK": 1.15,
 }
 
+REGION_NAMES: dict[str, str] = {
+    "IN-TN": "Tamil Nadu",
+    "IN-KA": "Karnataka",
+    "IN-KL": "Kerala",
+    "IN-AP": "Andhra Pradesh",
+    "IN-TG": "Telangana",
+    "IN-MH": "Maharashtra",
+    "IN-DL": "Delhi NCR",
+    "IN-HR": "Haryana",
+    "IN-UP": "Uttar Pradesh",
+    "IN-GJ": "Gujarat",
+    "IN-RJ": "Rajasthan",
+    "IN-MP": "Madhya Pradesh",
+    "IN-WB": "West Bengal",
+    "IN-PB": "Punjab",
+    "IN-OD": "Odisha",
+    "IN-AS": "Assam",
+    "IN-GA": "Goa",
+    "IN-JK": "Jammu & Kashmir",
+}
+
+
+def region_label(region: str) -> str:
+    """Human-readable Indian state/region name for a rate schedule code."""
+    return REGION_NAMES.get(region.upper(), region)
+
 
 def region_multiplier(region: str) -> float:
     return REGION_MULTIPLIERS.get(region.upper(), 1.0)

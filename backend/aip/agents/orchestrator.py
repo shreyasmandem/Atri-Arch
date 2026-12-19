@@ -211,6 +211,12 @@ class DesignPipeline:
                 )
             else:
                 plans = await self._stage_generate(brief, ctx, emit)
+            # Stamp brief pricing spec onto every candidate so non-winning schemes
+            # re-price at the exact same specification when inspected later.
+            finish_tier = (brief.metadata or {}).get("finish_tier")
+            if finish_tier:
+                for p in plans:
+                    p.metadata.setdefault("finish_tier", finish_tier)
             result.plans = plans
 
             candidates = await self._stage_critique(plans, ctx, emit)

@@ -418,7 +418,8 @@ def _dxf_from_linework(
         return None
 
     # About a metre in the drawing's own units, when it says what they are.
-    door_gap = 1.2 / units[0] if units else None
+    # Bridge doors (0.8-1.1 m) and cased archways between living/dining/kitchen (up to ~1.8 m).
+    door_gap = 1.8 / units[0] if units else None
     rooms, warnings = rooms_from_linework(segments, texts, door_gap=door_gap)
     if len(rooms) < 2:
         return None
@@ -778,7 +779,7 @@ async def parse_image(data: bytes, mime: str) -> tuple[list[ParsedRoom], list[st
     """Ask a vision model for the rooms, then treat its answer like any parser's."""
     import base64
 
-    from aip.core.llm import get_router, user
+    from aip.core.llm import extract_json, get_router, user
     from aip.core.providers import Capability
 
     uri = f"data:{mime};base64," + base64.b64encode(data).decode("ascii")
@@ -798,14 +799,12 @@ async def parse_image(data: bytes, mime: str) -> tuple[list[ParsedRoom], list[st
             "under load). Try again in a minute, or upload the DXF or SVG of this "
             "plan, which needs no model at all."
         )
-    text = response.text.strip()
-    match = re.search(r"\{.*\}", text, re.S)
-    if not match:
-        raise ImportError_("The vision model did not return a room list for this image.")
     try:
-        payload = json.loads(match.group(0))
-    except json.JSONDecodeError as exc:
-        raise ImportError_(f"The vision model's answer was not valid JSON: {exc}") from exc
+        payload = extract_json(response.text)
+    except ValueError as exc:
+        raise ImportError_("The vision model did not return a valid room list for this image.") from exc
+    if not isinstance(payload, dict):
+        raise ImportError_("The vision model did not return a room list for this image.")
 
     rooms: list[ParsedRoom] = []
     for item in payload.get("rooms", []):

@@ -368,27 +368,62 @@ def _try_place(
         parent = next((p for p in placed if p.item_id == item.parent), None)
         if parent is None:
             return None
-        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            pf = parent.footprint
-            x = parent.x + dx * (pf.width / 2 + item.width / 2 + 0.05)
-            y = parent.y + dy * (pf.height / 2 + item.depth / 2 + 0.05)
-            candidate = BoundingBox(
-                x - item.width / 2, y - item.depth / 2,
-                x + item.width / 2, y + item.depth / 2,
-            )
-            clearance = BoundingBox(
-                candidate.min_x, candidate.min_y - item.front_clearance,
-                candidate.max_x, candidate.max_y,
-            )
+        pr = round(parent.rotation) % 360
+        # Facing vector for rotation: 0->(0,+1), 90->(-1,0), 180->(0,-1), 270->(+1,0)
+        fx, fy = (0, 1) if pr == 0 else (-1, 0) if pr == 90 else (0, -1) if pr == 180 else (1, 0)
+        pf = parent.footprint
+        if "chair" in item.id:
+            # Place task chair directly in front of the desk, facing the desk.
+            x = parent.x + fx * (pf.width / 2 if abs(fx) > 0.5 else pf.height / 2) + fx * (item.depth / 2 + 0.06)
+            y = parent.y + fy * (pf.height / 2 if abs(fy) > 0.5 else pf.width / 2) + fy * (item.depth / 2 + 0.06)
+            c_rot = (pr + 180.0) % 360.0
+            swapped = abs(math.sin(math.radians(c_rot))) > 0.5
+            cw = item.depth if swapped else item.width
+            cd = item.width if swapped else item.depth
+            candidate = BoundingBox(x - cw / 2, y - cd / 2, x + cw / 2, y + cd / 2)
+            if not collides(candidate, candidate):
+                return PlacedFurniture(
+                    item_id=item.id, name=item.name, x=round(x, 3), y=round(y, 3),
+                    rotation=c_rot, width=item.width, depth=item.depth, height=item.height,
+                    cost=item.cost, notes=item.notes,
+                )
+            return None
+        # Nightstands: place on left/right sides of bed, flush to the headboard wall!
+        sx, sy = (-fy, fx)
+        swapped = abs(math.sin(math.radians(pr))) > 0.5
+        iw = item.depth if swapped else item.width
+        id_ = item.width if swapped else item.depth
+        for sign in (1, -1):
+            x = parent.x + sign * sx * (pf.width / 2 + iw / 2 + 0.05) - fx * ((pf.height / 2 - id_ / 2) if abs(fy) > 0.5 else 0.0)
+            y = parent.y + sign * sy * (pf.height / 2 + id_ / 2 + 0.05) - fy * ((pf.width / 2 - iw / 2) if abs(fx) > 0.5 else 0.0)
+            candidate = BoundingBox(x - iw / 2, y - id_ / 2, x + iw / 2, y + id_ / 2)
+            clearance = _clearance_zone(candidate, Vec2(fx, fy), item.front_clearance, 0.0)
             if not collides(candidate, clearance):
                 return PlacedFurniture(
                     item_id=item.id, name=item.name, x=round(x, 3), y=round(y, 3),
-                    width=item.width, depth=item.depth, height=item.height,
+                    rotation=float(pr), width=item.width, depth=item.depth, height=item.height,
                     cost=item.cost, notes=item.notes,
                 )
         return None
 
     if item.placement is Placement.CENTRE:
+        if item.id in ("coffee_table", "centre_table"):
+            sofa = next((p for p in placed if "sofa" in p.item_id), None)
+            if sofa is not None:
+                sr = round(sofa.rotation) % 360
+                fx, fy = (0, 1) if sr == 0 else (-1, 0) if sr == 90 else (0, -1) if sr == 180 else (1, 0)
+                sf = sofa.footprint
+                sw = item.depth if sr in (90, 270) else item.width
+                sd = item.width if sr in (90, 270) else item.depth
+                cx = sofa.x + fx * ((sf.width if abs(fx) > 0.5 else sf.height) / 2 + (sw if abs(fx) > 0.5 else sd) / 2 + 0.45)
+                cy = sofa.y + fy * ((sf.height if abs(fy) > 0.5 else sf.width) / 2 + (sd if abs(fy) > 0.5 else sw) / 2 + 0.45)
+                cand = BoundingBox(cx - sw / 2, cy - sd / 2, cx + sw / 2, cy + sd / 2)
+                if _inside(cand, box) and not collides(cand, cand):
+                    return PlacedFurniture(
+                        item_id=item.id, name=item.name, x=round(cx, 3), y=round(cy, 3),
+                        rotation=float(sr), width=item.width, depth=item.depth, height=item.height,
+                        cost=item.cost, notes=item.notes,
+                    )
         # Search a grid rather than only the exact centroid. A dining table
         # nudged half a metre off centre to clear a door swing is completely
         # normal; refusing to move it means reporting that a 14 m2 dining room
@@ -534,6 +569,11 @@ def _score_position(
         if seating:
             distance = min(centre.distance_to(Vec2(s.x, s.y)) for s in seating)
             score += 0.9 if 2.2 <= distance <= 4.5 else -0.5
+            tv_rot = _rotation_for(normal)
+            if abs(((tv_rot - seating[0].rotation) % 360.0) - 180.0) < 10.0:
+                score += 1.2
+            else:
+                score -= 1.0
         else:
             # Placed before the seating: favour the wall opposite the longest run.
             score += 0.2

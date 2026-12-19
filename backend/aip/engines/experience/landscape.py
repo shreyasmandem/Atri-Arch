@@ -279,13 +279,17 @@ def ground_cover(plan: FloorPlan) -> dict:
     pool, lawn and paving, with each share of the plot.
 
     Open ground is the plot less the house (its plinth), the drive and the pool
-    with its deck. When the client set a lawn share and there is more open
-    ground than that, the lawn is exactly what they asked for: the rest becomes
-    a paved terrace and walks round the house and along the drive - grown out
-    from them evenly, the way a garden is laid - and the lawn is what remains
-    towards the boundary. With no lawn asked for, all the open ground is lawn.
+    with its deck.
+    - When `garden_share == 0` (no lawn asked for), the open setbacks are laid
+      as clean paved terrace and walkways around the house (`lawn` is empty) so
+      selecting 0% lawn never floods 40% of the plot with grass.
+    - When `garden_share > 0` (e.g. 5%, 10%, 25%), the lawn is placed as a
+      single, clean contiguous garden patch of the exact area requested —
+      anchored at the rear/garden side away from the road (with a tidy walkway
+      apron hugging the house and drive) — and the remaining open ground is
+      paved terrace and walks.
     """
-    from shapely.geometry import Polygon
+    from shapely.geometry import Polygon, box as sbox
     from shapely.ops import unary_union
 
     empty = Polygon()
@@ -300,21 +304,86 @@ def ground_cover(plan: FloorPlan) -> dict:
              if foot is not None and gate is not None else empty)
     placed = pool_rect(plan)
     pool = placed[0].buffer(POOL_DECK, join_style=2).intersection(plot) if placed is not None else empty
-    open_ = plot.difference(unary_union([house, drive, pool]))
-    lawn, paved = open_, empty
+    open_ = plot.difference(unary_union([house, drive, pool])).buffer(0)
     want = float(plan.site.garden_share or 0.0) * plot.area
-    if want > 0 and open_.area > want + 1.0:
-        # Grow the apron round the house and the drive until the lawn left is what was asked.
+
+    if want <= 0.05:
+        # No lawn asked for: clean paved setbacks & courtyard apron, zero grass overflow.
+        lawn, paved = empty, open_
+    elif open_.area <= want + 0.5:
+        lawn, paved = open_, empty
+    else:
+        # Place the requested lawn as one clean, usable garden zone (rear/garden
+        # yard first, away from the street) rather than thin fragmented slivers.
         core = unary_union([house, drive])
-        lo, hi = 0.0, max(plot.bounds[2] - plot.bounds[0], plot.bounds[3] - plot.bounds[1])
-        for _ in range(28):
-            mid = (lo + hi) / 2
-            if open_.difference(core.buffer(mid, join_style=2)).area > want:
-                lo = mid
-            else:
-                hi = mid
-        lawn = open_.difference(core.buffer(lo, join_style=2))
-        paved = open_.difference(lawn)
+        # Keep a tidy paved walkway apron around the house & drive when room allows.
+        apron_w = 0.85
+        usable = open_.difference(core.buffer(apron_w, join_style=2)).buffer(0)
+        if usable.area < want:
+            # Shrink the apron smoothly so we still honour the requested lawn share.
+            lo_a, hi_a = 0.0, apron_w
+            for _ in range(16):
+                mid_a = (lo_a + hi_a) / 2
+                if open_.difference(core.buffer(mid_a, join_style=2)).area >= want:
+                    lo_a = mid_a
+                else:
+                    hi_a = mid_a
+            usable = open_.difference(core.buffer(lo_a, join_style=2)).buffer(0)
+
+        if usable.area <= want + 0.5:
+            lawn = usable
+        else:
+            # Sweep a clean straight cut inward from the garden side (opposite road).
+            road = road_vector(plan)
+            bx, by = (-road.x, -road.y) if road is not None else (0.0, -1.0)
+            bnorm = math.hypot(bx, by) or 1.0
+            bx, by = bx / bnorm, by / bnorm
+            px, py = -by, bx
+            minx, miny, maxx, maxy = plot.bounds
+            diag = math.hypot(maxx - minx, maxy - miny) + 2.0
+            cx, cy = (minx + maxx) / 2.0, (miny + maxy) / 2.0
+            verts = list(plot.exterior.coords)
+            projs = [x * bx + y * by for x, y in verts]
+            p_min, p_max = min(projs), max(projs)
+
+            def _halfplane(cut: float):
+                # Half-plane where (x*bx + y*by) >= cut, as a large bounding quad.
+                # Origin on cut line closest to plot centre:
+                c0 = cx * bx + cy * by
+                ox = cx + (cut - c0) * bx
+                oy = cy + (cut - c0) * by
+                fx = ox + diag * bx
+                fy = oy + diag * by
+                return Polygon([
+                    (ox - diag * px, oy - diag * py),
+                    (ox + diag * px, oy + diag * py),
+                    (fx + diag * px, fy + diag * py),
+                    (fx - diag * px, fy - diag * py),
+                ])
+
+            # Pick the side (rear first, else largest yard) that yields the cleanest contiguous patch.
+            lo_c, hi_c = p_min, p_max
+            for _ in range(28):
+                mid_c = (lo_c + hi_c) / 2.0
+                cand = usable.intersection(_halfplane(mid_c))
+                if cand.area > want:
+                    lo_c = mid_c
+                else:
+                    hi_c = mid_c
+            lawn = usable.intersection(_halfplane(lo_c)).buffer(0)
+            # If the rear strip ended up split into tiny fragments while a uniform
+            # apron cut is cleaner, verify area accuracy.
+            if abs(lawn.area - want) > max(1.5, 0.08 * want):
+                lo_b, hi_b = 0.0, diag
+                for _ in range(28):
+                    mid_b = (lo_b + hi_b) / 2.0
+                    if open_.difference(core.buffer(mid_b, join_style=2)).area > want:
+                        lo_b = mid_b
+                    else:
+                        hi_b = mid_b
+                lawn = open_.difference(core.buffer(lo_b, join_style=2)).buffer(0)
+        paved = open_.difference(lawn).buffer(0)
+
     a = plot.area or 1.0
     out.update(lawn=lawn, paved=paved, drive=drive, pool=pool, house=house, plot=plot)
     out["shares"] = {"house": house.intersection(plot).area / a, "drive": drive.area / a, "pool": pool.area / a,

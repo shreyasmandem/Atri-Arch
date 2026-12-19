@@ -441,44 +441,69 @@ def _stagnant_outline(canvas: _Canvas, room: Room, normal: Vec2, reach: float, c
 def _draw_room_badge(canvas: _Canvas, room: Room, mode: str, detail: dict) -> None:
     """Architectural classification badge with ACH readout over the fluid field."""
     cx, cy = canvas.px(room.centre)
+    box = room.bbox
+    w_px = canvas.m(box.width)
+    h_px = canvas.m(box.height)
     name = room.display_name().upper()
     ach = detail.get("estimated_ach", 0.0) if isinstance(detail, dict) else 0.0
     stagnant_pct = detail.get("stagnant_fraction", 0.0) if isinstance(detail, dict) else 0.0
 
+    # Compact copy for tight rooms (bathrooms, utilities, narrow corridors) so
+    # pills stay comfortably inside the walls instead of overflowing them.
+    compact = w_px < 105 or h_px < 52
     if mode == "cross":
-        badge_text = "CROSS-FLOW · ACTIVE"
+        badge_text = "CROSS" if compact else "CROSS-FLOW · ACTIVE"
         badge_color = "#ede6dc"
         dot_color = "#ede6dc"
     elif mode == "none" or not detail:
-        badge_text = "no external opening"
+        badge_text = "SEALED" if compact else "no external opening"
         badge_color = STAGNANT
         dot_color = "#c4553f"
     else:
-        badge_text = "SINGLE-SIDED · RECIRCULATING"
+        badge_text = "SINGLE" if compact else "SINGLE-SIDED · RECIRC"
         badge_color = "#c9b497"
         dot_color = "#b09a7a"
 
-    # Third line: ACH and stagnant %
     if mode == "none" or not detail:
-        ach_text = "UNVENTILATED"
+        ach_text = "0 ACH" if compact else "UNVENTILATED"
     else:
         ach_text = f"{ach:.1f} ACH"
-        if stagnant_pct > 0.05:
+        if stagnant_pct > 0.05 and not compact:
             ach_text += f" · {stagnant_pct:.0%} STAGNANT"
 
-    pill_w = max(len(name) * 6.5, len(badge_text) * 5.0, len(ach_text) * 5.2) + 18.0
-    pill_h = 32.0
+    if w_px < 56:
+        # Very narrow vertical corridor: tiny 2-line pill
+        short = name[:7]
+        pill_w = min(w_px - 4.0, max(len(short) * 5.0, len(ach_text) * 4.4) + 10.0)
+        pill_w = max(36.0, pill_w)
+        pill_h = 22.0
+        px = cx - pill_w / 2
+        py = cy - pill_h / 2
+        canvas.add(
+            f'<rect x="{px:.1f}" y="{py:.1f}" width="{pill_w:.1f}" height="{pill_h:.1f}" '
+            f'rx="3" fill="#141312" stroke="rgba(255,255,255,0.14)" stroke-width="0.7" opacity="0.88"/>'
+        )
+        canvas.text(room.centre, short, size=5.6, fill="#ede6dc", weight="700", dy=-2)
+        canvas.text(room.centre, ach_text, size=5.0, fill=badge_color, weight="600", dy=7)
+        return
+
+    name_sz = 6.2 if compact else 7.2
+    sub_sz = 5.2 if compact else 5.8
+    ach_sz = 5.0 if compact else 5.5
+    pill_w = max(len(name) * (name_sz * 0.85), len(badge_text) * (sub_sz * 0.78), len(ach_text) * (ach_sz * 0.82)) + 16.0
+    pill_w = min(pill_w, max(62.0, w_px - 6.0))
+    pill_h = 28.0 if compact else 32.0
     px = cx - pill_w / 2
     py = cy - pill_h / 2
 
     canvas.add(
         f'<rect x="{px:.1f}" y="{py:.1f}" width="{pill_w:.1f}" height="{pill_h:.1f}" '
         f'rx="3" fill="#141312" stroke="rgba(255,255,255,0.12)" stroke-width="0.8" opacity="0.86"/>'
-        f'<circle cx="{px + 7:.1f}" cy="{py + 7:.1f}" r="2" fill="{dot_color}"/>'
+        f'<circle cx="{px + 6:.1f}" cy="{py + 6.5:.1f}" r="1.8" fill="{dot_color}"/>'
     )
-    canvas.text(room.centre, name, size=7.2, fill="#ede6dc", weight="700", dy=-7)
-    canvas.text(room.centre, badge_text, size=5.8, fill=badge_color, weight="600", dy=2)
-    canvas.text(room.centre, ach_text, size=5.5, fill="#9a948b", weight="600", dy=11)
+    canvas.text(room.centre, name[:14] if compact else name, size=name_sz, fill="#ede6dc", weight="700", dy=-6 if compact else -7)
+    canvas.text(room.centre, badge_text, size=sub_sz, fill=badge_color, weight="600", dy=2)
+    canvas.text(room.centre, ach_text, size=ach_sz, fill="#9a948b", weight="600", dy=10 if compact else 11)
 
 
 def _draw_contours(canvas: _Canvas, room: Room, field, clip_id: str | None = None) -> None:
@@ -593,7 +618,11 @@ def airflow_svg(
         return _empty(style)
 
     report = ventilation_analysis(plan)
-    extent = _padded_extent(plan, level)
+    base_ext = _padded_extent(plan, level)
+    # `_padded_extent` already reserves 2.7 m at top; add 0.8 m more so the
+    # airflow title, speed scale, wind compass, and schedule sit cleanly above
+    # the rooms without leaving excessive blank headroom at 100% zoom.
+    extent = BoundingBox(base_ext.min_x, base_ext.min_y, base_ext.max_x, base_ext.max_y + 0.8)
     canvas = _Canvas(extent, style, f"{plan.name} - airflow, {level.display_name()}")
 
     # Import the wind model for the direction indicator
@@ -695,26 +724,27 @@ def _legend(
     """Title, calibrated aerodynamic velocity scale, wind indicator, and room schedule."""
     import math
 
-    # Top-left anchor in pixel space
-    base_x, base_y = canvas.px(Vec2(extent.min_x + 0.3, extent.max_y - 0.2))
+    # Top-left anchor in pixel space (inside the reserved top header band)
+    base_x = canvas.style.margin
+    base_y = 24.0
 
     # 1. Main title
     canvas.add(
         f'<text x="{base_x:.1f}" y="{base_y:.1f}" font-family="{canvas.style.font}" '
         f'font-size="12" fill="#ede6dc" font-weight="700">Airflow — ventilation index {score:.2f}</text>'
     )
-    # 2. Subtitles
+    # 2. Subtitles (kept narrow enough never to meet the top-right schedule panel)
     canvas.add(
-        f'<text x="{base_x:.1f}" y="{base_y + 16:.1f}" font-family="{canvas.style.font}" '
-        f'font-size="8.0" fill="#9a948b">Cross flow sweeps the room; a single opening recirculates and leaves the far end still.</text>'
-        f'<text x="{base_x:.1f}" y="{base_y + 30:.1f}" font-family="{canvas.style.font}" '
-        f'font-size="6.2" fill="#77716a" font-weight="600">AERODYNAMIC DISPLACEMENT &amp; CFD STREAMLINES · BS 5925 / CIBSE AM10</text>'
+        f'<text x="{base_x:.1f}" y="{base_y + 15:.1f}" font-family="{canvas.style.font}" '
+        f'font-size="7.5" fill="#9a948b">Cross flow sweeps the room; single openings leave stagnant zones.</text>'
+        f'<text x="{base_x:.1f}" y="{base_y + 27:.1f}" font-family="{canvas.style.font}" '
+        f'font-size="6.0" fill="#77716a" font-weight="600">CFD STREAMLINES · BS 5925 / CIBSE AM10</text>'
     )
 
-    # 3. Colour bar
+    # 3. Colour bar (spaced cleanly so labels never collide)
     bar_x = base_x
-    bar_y = base_y + 42.0
-    width, height = 145.0, 6.5
+    bar_y = base_y + 40.0
+    width, height = 165.0, 6.5
     stops = "".join(
         f'<stop offset="{t * 100:.0f}%" stop-color="rgb{_ramp(t)}"/>'
         for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0)
@@ -723,57 +753,59 @@ def _legend(
         f'<defs><linearGradient id="speedkey" x1="0" x2="1">{stops}</linearGradient></defs>'
         f'<rect x="{bar_x:.1f}" y="{bar_y:.1f}" width="{width}" height="{height}" '
         f'fill="url(#speedkey)" rx="1.5" stroke="rgba(255,255,255,0.15)" stroke-width="0.5"/>'
-        f'<text x="{bar_x:.1f}" y="{bar_y + height + 9:.1f}" font-size="6.8" '
-        f'fill="#9a948b" font-family="{canvas.style.font}">0.0 m/s [STILL]</text>'
-        f'<text x="{bar_x + width * 0.45:.1f}" y="{bar_y + height + 9:.1f}" font-size="6.8" '
-        f'fill="#9a948b" text-anchor="middle" font-family="{canvas.style.font}">1.0 m/s [COMFORT]</text>'
-        f'<text x="{bar_x + width:.1f}" y="{bar_y + height + 9:.1f}" font-size="6.8" '
-        f'fill="#9a948b" text-anchor="end" font-family="{canvas.style.font}">2.5+ m/s [FAST]</text>'
+        f'<text x="{bar_x:.1f}" y="{bar_y + height + 10:.1f}" font-size="6.4" '
+        f'fill="#9a948b" font-family="{canvas.style.font}">0.0 STILL</text>'
+        f'<text x="{bar_x + width * 0.5:.1f}" y="{bar_y + height + 10:.1f}" font-size="6.4" '
+        f'fill="#9a948b" text-anchor="middle" font-family="{canvas.style.font}">1.0 COMFORT</text>'
+        f'<text x="{bar_x + width:.1f}" y="{bar_y + height + 10:.1f}" font-size="6.4" '
+        f'fill="#9a948b" text-anchor="end" font-family="{canvas.style.font}">2.5+ m/s</text>'
     )
 
-    # 4. Prevailing wind indicator
+    # 4. Prevailing wind indicator (placed below bar on narrow canvases, beside it on wide ones)
     if summer_wind is not None:
-        compass_cx = bar_x + width + 38.0
-        compass_cy = bar_y + 3.0
+        wide_enough = canvas.width >= 560
+        compass_cx = (bar_x + width + 24.0) if wide_enough else (bar_x + 12.0)
+        compass_cy = (bar_y + 4.0) if wide_enough else (bar_y + 34.0)
         screen_bearing = (summer_wind.bearing - north_angle) % 360
         rad = math.radians(screen_bearing)
-        arr_from_x = compass_cx - math.sin(rad) * 11.0
-        arr_from_y = compass_cy + math.cos(rad) * 11.0
-        arr_to_x = compass_cx + math.sin(rad) * 7.0
-        arr_to_y = compass_cy - math.cos(rad) * 7.0
+        arr_from_x = compass_cx - math.sin(rad) * 10.0
+        arr_from_y = compass_cy + math.cos(rad) * 10.0
+        arr_to_x = compass_cx + math.sin(rad) * 6.5
+        arr_to_y = compass_cy - math.cos(rad) * 6.5
 
         canvas.add(
             f'<g>'
-            f'<circle cx="{compass_cx:.1f}" cy="{compass_cy:.1f}" r="11" fill="#141312" '
+            f'<circle cx="{compass_cx:.1f}" cy="{compass_cy:.1f}" r="10.5" fill="#141312" '
             f'stroke="rgba(255,255,255,0.14)" stroke-width="0.8"/>'
             f'<line x1="{arr_from_x:.1f}" y1="{arr_from_y:.1f}" x2="{arr_to_x:.1f}" y2="{arr_to_y:.1f}" '
             f'stroke="#ede6dc" stroke-width="1.3" stroke-linecap="round"/>'
             f'<circle cx="{arr_to_x:.1f}" cy="{arr_to_y:.1f}" r="1.5" fill="#ede6dc"/>'
-            f'<text x="{compass_cx + 17:.1f}" y="{compass_cy - 1:.1f}" font-size="6.0" '
-            f'fill="#ede6dc" font-weight="700" font-family="{canvas.style.font}">PREVAILING WIND</text>'
-            f'<text x="{compass_cx + 17:.1f}" y="{compass_cy + 8:.1f}" font-size="5.6" '
-            f'fill="#ede6dc" font-weight="600" font-family="{canvas.style.font}">{summer_wind.value} ({int(summer_wind.bearing)}°)</text>'
+            f'<text x="{compass_cx + 15:.1f}" y="{compass_cy - 1:.1f}" font-size="5.8" '
+            f'fill="#ede6dc" font-weight="700" font-family="{canvas.style.font}">WIND</text>'
+            f'<text x="{compass_cx + 15:.1f}" y="{compass_cy + 8:.1f}" font-size="5.6" '
+            f'fill="#c9b497" font-weight="600" font-family="{canvas.style.font}">{summer_wind.value} ({int(summer_wind.bearing)}°)</text>'
             f'</g>'
         )
 
-    # 5. Diagnostic schedule summary HUD card (top-right of canvas)
-    if summary:
-        panel_w = 210.0
-        row_h = 13.0
-        panel_h = 20.0 + len(summary[:6]) * row_h
+    # 5. Diagnostic schedule summary HUD card (top-right inside the reserved header band)
+    if summary and canvas.width >= 480:
+        panel_w = 205.0
+        row_h = 12.0
+        shown = summary[:6]
+        panel_h = 18.0 + len(shown) * row_h
         px_r = canvas.width - canvas.style.margin
         px_l = px_r - panel_w
-        py_t = base_y - 12.0
+        py_t = 12.0
 
         items_svg = [
             f'<rect x="{px_l:.1f}" y="{py_t:.1f}" width="{panel_w:.1f}" height="{panel_h:.1f}" '
-            f'rx="3" fill="#141312" stroke="rgba(255,255,255,0.10)" stroke-width="0.8" opacity="0.88"/>',
-            f'<text x="{px_l + 10:.1f}" y="{py_t + 12:.1f}" font-size="5.8" fill="#77716a" '
+            f'rx="3" fill="#141312" stroke="rgba(255,255,255,0.10)" stroke-width="0.8" opacity="0.92"/>',
+            f'<text x="{px_l + 9:.1f}" y="{py_t + 11:.1f}" font-size="5.6" fill="#77716a" '
             f'font-weight="700" letter-spacing="0.5" font-family="{canvas.style.font}">VENTILATION SCHEDULE · CIBSE AM10</text>',
         ]
 
-        for idx, (name, mode_str, ach, stagnant) in enumerate(summary[:6]):
-            row_y = py_t + 24.0 + idx * row_h
+        for idx, (name, mode_str, ach, stagnant) in enumerate(shown):
+            row_y = py_t + 22.0 + idx * row_h
             if "cross" in mode_str:
                 dot = "#ede6dc"
                 mode_lbl = "CROSS"
@@ -789,14 +821,14 @@ def _legend(
             dead_col = "#c4553f" if stagnant > 0.05 else "#e8dcc6"
 
             items_svg.append(
-                f'<circle cx="{px_l + 12:.1f}" cy="{row_y - 2.5:.1f}" r="1.8" fill="{dot}"/>'
-                f'<text x="{px_l + 20:.1f}" y="{row_y:.1f}" font-size="6.0" fill="#e8dcc6" '
+                f'<circle cx="{px_l + 11:.1f}" cy="{row_y - 2.3:.1f}" r="1.7" fill="{dot}"/>'
+                f'<text x="{px_l + 18:.1f}" y="{row_y:.1f}" font-size="5.8" fill="#e8dcc6" '
                 f'font-weight="600" font-family="{canvas.style.font}">{name[:11].upper()}</text>'
-                f'<text x="{px_l + 95:.1f}" y="{row_y:.1f}" font-size="5.5" fill="#9a948b" '
+                f'<text x="{px_l + 90:.1f}" y="{row_y:.1f}" font-size="5.4" fill="#9a948b" '
                 f'font-family="{canvas.style.font}">{mode_lbl}</text>'
-                f'<text x="{px_l + 140:.1f}" y="{row_y:.1f}" font-size="5.5" fill="#ede6dc" '
+                f'<text x="{px_l + 132:.1f}" y="{row_y:.1f}" font-size="5.4" fill="#ede6dc" '
                 f'font-family="{canvas.style.font}">{ach_str}</text>'
-                f'<text x="{px_l + 175:.1f}" y="{row_y:.1f}" font-size="5.5" fill="{dead_col}" '
+                f'<text x="{px_l + 168:.1f}" y="{row_y:.1f}" font-size="5.4" fill="{dead_col}" '
                 f'font-weight="600" font-family="{canvas.style.font}">{dead_str}</text>'
             )
         canvas.add("".join(items_svg))

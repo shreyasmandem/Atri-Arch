@@ -587,11 +587,23 @@ class LLMRouter:
             pass
         # A committee fans out dozens of calls at once; a free tier says "not
         # this second", not "never". Wait and go round again before falling
-        # back to the offline narrative.
-        rounds = list(models) if interactive else [m for _ in range(4) for m in (models + [None])]
+        # back to the offline narrative - but never sleep when no models exist
+        # or after the final attempt.
+        if not models:
+            rounds: list[ModelSpec | None] = []
+        elif interactive:
+            rounds = list(models)
+        else:
+            rounds = []
+            for r in range(4):
+                rounds.extend(models)
+                if r < 3:
+                    rounds.append(None)
         wait = 1.5
         for model in rounds:
             if model is None:
+                if all(self.dead.is_dead(m) or self.breaker.is_open(m.provider) for m in models):
+                    break
                 await asyncio.sleep(wait + random.random())
                 wait *= 1.8
                 continue

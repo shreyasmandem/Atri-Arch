@@ -64,7 +64,7 @@ async def design_exteriors(plan: FloorPlan, preferences: str = "", *, use_llm: b
     seen: set[str] = set()
     if use_llm:
         try:
-            from aip.core.llm import LLMRouter, system, user
+            from aip.core.llm import LLMRouter, extract_json, system, user
             from aip.core.providers import Capability
 
             context = {
@@ -80,8 +80,8 @@ async def design_exteriors(plan: FloorPlan, preferences: str = "", *, use_llm: b
             finally:
                 await router.aclose()
             if getattr(resp, "provider", "") != "offline":
-                raw = resp.text[resp.text.find("{"): resp.text.rfind("}") + 1]
-                for d in (json.loads(raw).get("designs") or [])[:10]:
+                parsed = extract_json(resp.text)
+                for d in ((parsed.get("designs") if isinstance(parsed, dict) else []) or [])[:10]:
                     try:
                         ex = Exterior(
                             roof=d["roof"] if d.get("roof") in ROOFS else "flat",

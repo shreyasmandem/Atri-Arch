@@ -234,14 +234,18 @@ FILL_TARGET = 0.75
 EXTRA_ROOMS: tuple[tuple[RoomType, float, str, str], ...] = (
     (RoomType.FAMILY, 20.0, "a family lounge",
      "a second sitting space so the household is not all in the formal living room"),
-    (RoomType.STUDY, 11.0, "a study", "a quiet room to work from home"),
-    (RoomType.GUEST_BEDROOM, 14.0, "a guest bedroom suite",
+    (RoomType.STUDY, 12.0, "a study", "a quiet room to work from home"),
+    (RoomType.GUEST_BEDROOM, 16.0, "a guest bedroom suite",
      "guests and elders are best kept off the stairs"),
-    (RoomType.HOME_THEATRE, 18.0, "a home theatre", "somewhere to watch together"),
+    (RoomType.HOME_THEATRE, 20.0, "a home theatre", "somewhere to watch together"),
+    (RoomType.DRAWING, 22.0, "a formal drawing room",
+     "an independent reception parlour facing the street"),
+    (RoomType.GARAGE, 20.0, "an integrated garage",
+     "covered vehicle parking inside the house footprint"),
+    (RoomType.GYM, 18.0, "a home gym", "a private exercise studio overlooking the setback"),
+    (RoomType.LIBRARY, 16.0, "a library lounge", "a quiet reading studio off the hall"),
     (RoomType.VERANDAH, 12.0, "a covered verandah / sit-out",
      "a shaded outdoor room at the front of the house"),
-    (RoomType.COURTYARD, 16.0, "an internal courtyard open to the sky",
-     "light, air and a cool centre for a deep plan"),
 )
 
 

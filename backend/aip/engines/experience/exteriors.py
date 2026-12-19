@@ -187,6 +187,10 @@ STYLE_BIAS: dict[str, dict[str, tuple[str, ...]]] = {
                   "feature": ("greenwall", "pergolaframe", "planterbands", "wavescreen"), "accent": ("forest", "sage", "teak")},
     "mid_century_modern": {"roof": ("butterfly", "mono", "slab", "vault"), "base": ("brick", "stone"), "screen": ("frame", "fins"),
                            "feature": ("breeze", "none", "bay", "featurewall", "floatbox", "brisesoleil", "brickcurtain"), "accent": ("ochre", "teak", "sage", "navy")},
+    "dubai_hills": {"roof": ("slab", "flat"), "base": ("stone", "plaster"), "upper": ("stone", "timber", "glass"),
+                    "screen": ("fins", "slats", "frame", "none"), "windows": ("band",),
+                    "feature": ("cantilever", "cornerglass", "floatbox", "pergolaframe", "flutedbands", "rooftopframe"),
+                    "accent": ("bronze", "charcoal", "sand", "brass")},
 }
 
 NAMES = {
@@ -248,6 +252,7 @@ EXTERIOR_SCHEMES: tuple[dict[str, str], ...] = (
     {"id": "mustard_clay", "name": "Mustard & Clay", "wall": "#d9a93f", "clad": "#9c5a34", "roof": "#6a3a24", "metal": "#3a2c24", "door": "#2b3a52"},
     {"id": "slate_modern", "name": "Slate Modern", "wall": "#3f454b", "clad": "#d9d6cf", "roof": "#2a2d31", "metal": "#b08a3e", "frame": "#1c1b1a"},
     {"id": "seaside_white", "name": "Seaside White", "wall": "#f6f4f0", "clad": "#9fb3bb", "roof": "#2b3a52", "metal": "#2b3a52", "frame": "#2b3a52", "door": "#1f5a5e"},
+    {"id": "dubai_travertine", "name": "Dubai Travertine & Bronze", "wall": "#eee6d8", "clad": "#cfc3ae", "roof": "#302a25", "metal": "#8a6a4c", "frame": "#25201b", "door": "#4f3422"},
 )
 #: The rest of each style's identity: how its windows are shaded, how it is
 #: entered, what bounds its plot and how it is planted, how often it carries
@@ -258,7 +263,12 @@ STYLE_DNA: dict[str, dict[str, Any]] = {
     "contemporary": {"windows": ("band", "punched"), "shade": ("slim", "box", "deep"), "canopy": ("slab", "glass"),
                      "railing": ("glass", "metal"), "boundary": ("plaster", "grille", "stone"), "gate": ("sliding",),
                      "paving": ("stone", "concrete"), "garden": ("standard", "minimal"), "planters": 0.35, "solar": 0.3,
-                     "schemes": ("monsoon_grey", "charcoal_brass", "grey_oak", "warm_minimal", "white_black", "basalt_brass", "greige", "slate_modern")},
+                     "schemes": ("dubai_travertine", "monsoon_grey", "charcoal_brass", "grey_oak", "warm_minimal", "white_black", "basalt_brass", "greige", "slate_modern")},
+    "dubai_hills": {"windows": ("band",), "shade": ("box", "deep"), "canopy": ("slab", "pergola"),
+                    "railing": ("glass",), "boundary": ("stone", "grille"), "gate": ("sliding", "timber"),
+                    "paving": ("stone", "concrete"), "garden": ("standard", "lush"), "planters": 0.45, "solar": 0.25,
+                    "lights": ("strips", "washers"),
+                    "schemes": ("dubai_travertine", "warm_minimal", "charcoal_brass", "greige", "beige_espresso")},
     "modern_minimal": {"windows": ("band",), "shade": ("none", "box"), "canopy": ("glass", "slab"), "railing": ("glass",),
                        "boundary": ("plaster", "grille"), "gate": ("sliding",), "paving": ("concrete", "gravel"),
                        "garden": ("minimal",), "planters": 0.15, "solar": 0.3,
@@ -692,7 +702,7 @@ def grammar() -> dict[str, Any]:
 STYLE_NAMES = {"contemporary": "Contemporary", "modern_minimal": "Minimal", "tropical_modern": "Tropical", "kerala_vernacular": "Kerala",
                "traditional_indian": "Traditional", "chettinad": "Chettinad", "rajasthani_haveli": "Haveli",
                "indo_saracenic": "Indo-Saracenic", "scandinavian": "Scandinavian", "japandi": "Japandi", "industrial": "Industrial",
-               "biophilic": "Biophilic", "mid_century_modern": "Mid-century"}
+               "biophilic": "Biophilic", "mid_century_modern": "Mid-century", "dubai_hills": "Dubai Hills Villa"}
 
 
 def generate(plan: FloorPlan, n: int = 10, prefer: dict[str, Any] | None = None,
@@ -720,6 +730,19 @@ def generate(plan: FloorPlan, n: int = 10, prefer: dict[str, Any] | None = None,
     for k, v in (prefer or {}).items():
         if v:
             bias[k] = v if isinstance(v, float) else tuple(v)
+    has_lawn = float(getattr(plan.site, "garden_share", 0.0) or 0.0) > 0.005
+    if not (prefer and prefer.get("garden")):
+        # Match Exterior garden defaults to what the plot's brief actually asked for:
+        # never show "Standard lawn" on a 0% paved plot, and never randomly wipe out
+        # an explicitly requested Brief lawn with "none" ("Paved").
+        bias["garden"] = tuple(g for g in (bias.get("garden") or ("standard", "lush")) if g != "none") or ("standard",) if has_lawn else ("none", "minimal")
+    if not has_lawn:
+        if not (prefer and prefer.get("paving")):
+            bias["paving"] = tuple(x for x in (bias.get("paving") or ("stone", "concrete")) if x != "grass") or ("stone",)
+        if not (prefer and prefer.get("boundary")):
+            bias["boundary"] = tuple(x for x in (bias.get("boundary") or ("plaster", "stone")) if x != "hedge") or ("plaster",)
+        if not (prefer and prefer.get("yard")):
+            bias["yard"] = ("none",)
     one_floor = len(plan.levels) <= 1
     n = max(1, min(int(n), 60))
     # An asked-for style holds its line; the house's own batch strays more,
@@ -727,10 +750,20 @@ def generate(plan: FloorPlan, n: int = 10, prefer: dict[str, Any] | None = None,
     lead = 0.9 if asked else (0.78 if fresh else 0.85)
 
     def pick(key: str, pool: tuple[str, ...]) -> str:
-        fav = [x for x in bias.get(key, ()) if x in pool]
+        eff_pool = pool
+        if key == "garden" and not (prefer and prefer.get("garden")):
+            eff_pool = ("standard", "lush", "minimal") if has_lawn else ("none", "minimal")
+        elif not has_lawn and not (prefer and prefer.get(key)):
+            if key == "paving":
+                eff_pool = ("stone", "concrete", "gravel")
+            elif key == "boundary":
+                eff_pool = ("plaster", "stone", "brick", "grille")
+            elif key == "yard":
+                eff_pool = ("none",)
+        fav = [x for x in bias.get(key, ()) if x in eff_pool]
         # What the client named holds firmer than what the style leans to.
         hold = 0.97 if prefer and prefer.get(key) else lead
-        return rng.choice(fav) if fav and rng.random() < hold else rng.choice(pool)
+        return rng.choice(fav) if fav and rng.random() < hold else rng.choice(eff_pool)
 
     def option(key: str, vocab: tuple[str, ...]) -> str:
         v = pick(key, vocab)
@@ -1616,33 +1649,83 @@ def roof(b, kind: str, footprint, y: float, road: Vec2 | None, slab_mat: str = "
         pitch_roof(b, footprint, y, road)
         return True
     if kind in ("butterfly", "gable"):
+        fx0, fy0, fx1, fy1 = footprint.bounds
         eave = 0.6
         x0, y0, x1, y1 = x0 - eave, y0 - eave, x1 + eave, y1 + eave
         along_x = (x1 - x0) >= (y1 - y0)
         mid = (y0 + y1) / 2 if along_x else (x0 + x1) / 2
-        rise = (min(x1 - x0, y1 - y0)) * (0.12 if kind == "butterfly" else 0.3)
-        # Ridge (gable) or valley (butterfly) along the long axis.
-        r = rise if kind == "gable" else -rise * 0.6
-        lo = y + 0.2 + (0 if kind == "gable" else rise)
+        rise = (min(x1 - x0, y1 - y0)) * (0.11 if kind == "butterfly" else 0.3)
+        # Ridge (gable) sits above the walls; butterfly valley sits directly on a
+        # low curb while outer wings rise cleanly above perimeter clerestory walls.
         P = lambda px, py, h: (px, h, -py)  # noqa: E731
         mat = "roof_tile" if kind == "gable" else "ex_roof"
-        if along_x:
-            A, B, C, D = P(x0, y0, lo), P(x1, y0, lo), P(x1, y1, lo), P(x0, y1, lo)
-            M0, M1 = P(x0, mid, lo + r), P(x1, mid, lo + r)
-            b.quad_strip("roof", mat, A, B, M1, M0)
-            b.quad_strip("roof", mat, M0, M1, C, D)
-            b.tri("roof", "plaster", A, M0, D) if kind == "gable" else None
-            b.tri("roof", "plaster", B, C, M1) if kind == "gable" else None
+        if kind == "gable":
+            lo = y + 0.2
+            r = rise
+            if along_x:
+                A, B, C, D = P(x0, y0, lo), P(x1, y0, lo), P(x1, y1, lo), P(x0, y1, lo)
+                M0, M1 = P(x0, mid, lo + r), P(x1, mid, lo + r)
+                b.quad_strip("roof", mat, A, B, M1, M0)
+                b.quad_strip("roof", mat, M0, M1, C, D)
+                b.tri("roof", "plaster", A, M0, D)
+                b.tri("roof", "plaster", B, C, M1)
+            else:
+                A, B, C, D = P(x0, y0, lo), P(x1, y0, lo), P(x1, y1, lo), P(x0, y1, lo)
+                M0, M1 = P(mid, y0, lo + r), P(mid, y1, lo + r)
+                b.quad_strip("roof", mat, A, M0, M1, D)
+                b.quad_strip("roof", mat, M0, B, C, M1)
+                b.tri("roof", "plaster", A, B, M0)
+                b.tri("roof", "plaster", D, C, M1)
         else:
-            A, B, C, D = P(x0, y0, lo), P(x1, y0, lo), P(x1, y1, lo), P(x0, y1, lo)
-            M0, M1 = P(mid, y0, lo + r), P(mid, y1, lo + r)
-            b.quad_strip("roof", mat, A, M0, M1, D)
-            b.quad_strip("roof", mat, M0, B, C, M1)
-            b.tri("roof", "plaster", A, B, M0) if kind == "gable" else None
-            b.tri("roof", "plaster", D, C, M1) if kind == "gable" else None
-        if kind == "butterfly":
-            # Walls carried up to meet the raised outer edges.
-            fx0, fy0, fx1, fy1 = footprint.bounds
-            b.slab("roof", "plaster", [Vec2(fx0, fy0), Vec2(fx1, fy0), Vec2(fx1, fy1), Vec2(fx0, fy1)], y, y + 0.2)
+            # Grounded butterfly roof: valley rests on a 0.22 m curb on the slab;
+            # perimeter spandrel walls rise continuously from slab `y` to the tilted
+            # roof soffit so the roof never floats above the building mass.
+            val_h = y + 0.22
+            edge_h = val_h + rise
+            thick = 0.16
+            if along_x:
+                # Underside (soffit) sits on the walls; upper surface is +thick.
+                A, B, C, D = P(x0, y0, edge_h), P(x1, y0, edge_h), P(x1, y1, edge_h), P(x0, y1, edge_h)
+                M0, M1 = P(x0, mid, val_h), P(x1, mid, val_h)
+                At, Bt, Ct, Dt = P(x0, y0, edge_h + thick), P(x1, y0, edge_h + thick), P(x1, y1, edge_h + thick), P(x0, y1, edge_h + thick)
+                M0t, M1t = P(x0, mid, val_h + thick), P(x1, mid, val_h + thick)
+                b.quad_strip("roof", mat, At, Bt, M1t, M0t)
+                b.quad_strip("roof", mat, M0t, M1t, Ct, Dt)
+                b.quad_strip("roof", mat, A, M0, M1, B)
+                b.quad_strip("roof", mat, M0, D, C, M1)
+                # Fascia edges
+                b.quad_strip("roof", mat, A, B, Bt, At)
+                b.quad_strip("roof", mat, C, D, Dt, Ct)
+                # Clerestory/spandrel perimeter walls on the building footprint rising to soffit.
+                half_span = max((y1 - y0) / 2, 0.1)
+                h_fy0 = val_h + rise * min(1.0, abs(fy0 - mid) / half_span)
+                h_fy1 = val_h + rise * min(1.0, abs(fy1 - mid) / half_span)
+                b.quad_strip("roof", "plaster", P(fx0, fy0, y), P(fx1, fy0, y), P(fx1, fy0, h_fy0), P(fx0, fy0, h_fy0))
+                b.quad_strip("roof", "plaster", P(fx1, fy1, y), P(fx0, fy1, y), P(fx0, fy1, h_fy1), P(fx1, fy1, h_fy1))
+                # End spandrels (west and east walls up to the V-profile)
+                b.quad_strip("roof", "plaster", P(fx0, fy0, y), P(fx0, mid, y), P(fx0, mid, val_h), P(fx0, fy0, h_fy0))
+                b.quad_strip("roof", "plaster", P(fx0, mid, y), P(fx0, fy1, y), P(fx0, fy1, h_fy1), P(fx0, mid, val_h))
+                b.quad_strip("roof", "plaster", P(fx1, mid, y), P(fx1, fy0, y), P(fx1, fy0, h_fy0), P(fx1, mid, val_h))
+                b.quad_strip("roof", "plaster", P(fx1, fy1, y), P(fx1, mid, y), P(fx1, mid, val_h), P(fx1, fy1, h_fy1))
+            else:
+                A, B, C, D = P(x0, y0, edge_h), P(x1, y0, edge_h), P(x1, y1, edge_h), P(x0, y1, edge_h)
+                M0, M1 = P(mid, y0, val_h), P(mid, y1, val_h)
+                At, Bt, Ct, Dt = P(x0, y0, edge_h + thick), P(x1, y0, edge_h + thick), P(x1, y1, edge_h + thick), P(x0, y1, edge_h + thick)
+                M0t, M1t = P(mid, y0, val_h + thick), P(mid, y1, val_h + thick)
+                b.quad_strip("roof", mat, At, M0t, M1t, Dt)
+                b.quad_strip("roof", mat, M0t, Bt, Ct, M1t)
+                b.quad_strip("roof", mat, A, D, M1, M0)
+                b.quad_strip("roof", mat, M0, M1, C, B)
+                b.quad_strip("roof", mat, A, At, Dt, D)
+                b.quad_strip("roof", mat, B, C, Ct, Bt)
+                half_span = max((x1 - x0) / 2, 0.1)
+                h_fx0 = val_h + rise * min(1.0, abs(fx0 - mid) / half_span)
+                h_fx1 = val_h + rise * min(1.0, abs(fx1 - mid) / half_span)
+                b.quad_strip("roof", "plaster", P(fx0, fy1, y), P(fx0, fy0, y), P(fx0, fy0, h_fx0), P(fx0, fy1, h_fx0))
+                b.quad_strip("roof", "plaster", P(fx1, fy0, y), P(fx1, fy1, y), P(fx1, fy1, h_fx1), P(fx1, fy0, h_fx1))
+                b.quad_strip("roof", "plaster", P(fx0, fy0, y), P(mid, fy0, y), P(mid, fy0, val_h), P(fx0, fy0, h_fx0))
+                b.quad_strip("roof", "plaster", P(mid, fy0, y), P(fx1, fy0, y), P(fx1, fy0, h_fx1), P(mid, fy0, val_h))
+                b.quad_strip("roof", "plaster", P(mid, fy1, y), P(fx0, fy1, y), P(fx0, fy1, h_fx0), P(mid, fy1, val_h))
+                b.quad_strip("roof", "plaster", P(fx1, fy1, y), P(mid, fy1, y), P(mid, fy1, val_h), P(fx1, fy1, h_fx1))
         return True
     return False

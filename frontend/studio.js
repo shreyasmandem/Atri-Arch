@@ -81,6 +81,17 @@ const inr = (n) => n >= 1e7 ? `₹${(n / 1e7).toFixed(2)} Cr`
 
 const cap = (s) => String(s).replace(/_/g, " ").replace(/\b\w/g, (m) => m.toUpperCase());
 
+const REGION_NAMES = {
+  "IN-TN": "Tamil Nadu", "IN-KA": "Karnataka", "IN-KL": "Kerala", "IN-AP": "Andhra Pradesh",
+  "IN-TG": "Telangana", "IN-MH": "Maharashtra", "IN-DL": "Delhi NCR", "IN-HR": "Haryana",
+  "IN-UP": "Uttar Pradesh", "IN-GJ": "Gujarat", "IN-RJ": "Rajasthan", "IN-MP": "Madhya Pradesh",
+  "IN-WB": "West Bengal", "IN-PB": "Punjab", "IN-OD": "Odisha", "IN-AS": "Assam",
+  "IN-GA": "Goa", "IN-JK": "Jammu & Kashmir",
+};
+const regionLabel = (code) => REGION_NAMES[String(code || "").toUpperCase()] || code || "";
+const fmtUnit = (u) => String(u || "").replace(/\bm2\b/g, "m²").replace(/\bm3\b/g, "m³");
+const STANCE_WEIGHT = { ignore: 0.0, advisory: 0.25, balanced: 0.5, strict: 0.85, orthodox: 1.0 };
+
 /* ── plans survive a server restart ───────────────────────────────── */
 
 // The server keeps schemes in memory. When it has restarted (a deploy, a free
@@ -200,9 +211,14 @@ function renderBrief() {
   setText("budget-words", budget ? lakh(budget) : "no budget set");
   // The lawn asked for, in the plot's own unit.
   const lawn = (+v("lawn_share") || 0) / 100;
-  setText("lawn-words", lawn
-    ? `${Math.round(lawn * 100)}% of the plot kept as lawn, about ${Math.round(rw * rd * lawn).toLocaleString()} ${unit === "ft" ? "sq ft" : "m²"}`
-    : "No lawn asked for: the plot's own setbacks stay open");
+  const lawnPct = Math.round(lawn * 100);
+  const lawnSize = Math.round(rw * rd * lawn).toLocaleString();
+  const lawnUnit = unit === "ft" ? "sq ft" : "m²";
+  setText("lawn-words", !lawn
+    ? "0% — No lawn (clean paved setbacks and walks around the house)"
+    : lawn <= 0.12
+      ? `${lawnPct}% — Small lawn (about ${lawnSize} ${lawnUnit}) at the back, paved apron around the house`
+      : `${lawnPct}% of the plot kept as lawn, about ${lawnSize} ${lawnUnit}`);
   setText("stance-note", stance[2]);
   setText("sum-line", `${unit === "ft" ? `${Math.round(rw * rd)} sq ft` : `${Math.round(w * d)} m²`} plot · ${beds} bed · ${budget ? `₹${lakh(budget)}` : "no set budget"} · Vastu ${stance[0].toLowerCase()}`);
   drawPlot({ w, d, rw, rd, unit, road, levels, lawn,
@@ -410,12 +426,12 @@ async function initHome() {
   if (!host) return;
   const { mountHome } = await import("./home.js");
   // The live hero, the airflow tile and the committee: the page's own proof.
-  import("./home-hero.js?v=h5").then(({ mountHero, mountAirShowcase }) => {
+  import("./home-hero.js?v=h7").then(({ mountHero, mountAirShowcase }) => {
     mountHero($("hero3d"), $("hero-cap"));
     const air = $("show-air");
     if (air) new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { mountAirShowcase(air); o.disconnect(); } }).observe(air);
   });
-  import("./steps.js").then(({ mountSteps }) => mountSteps()).catch(() => {});
+  import("./steps.js?v=st2").then(({ mountSteps }) => mountSteps()).catch(() => {});
   const grid = $("board-grid");
   if (grid) {
     const { PEOPLE, glyph } = await import("./atelier.js?v=s2");
@@ -445,9 +461,27 @@ async function initHome() {
       S.chatWords = words;
       if (brief?.colours) S.palette = { ...(S.palette || {}), text: brief.colours };
       const form = readBrief();
-      // Said in the chat: "a pool", "a big lawn". The form's own choice wins.
-      if (!form.pool && /\b(swimming )?pool\b/i.test(words)) form.pool = /\blap\b/i.test(words) ? "lap" : /\bplunge|small pool/i.test(words) ? "plunge" : "family";
-      if (!form.lawn_share && /\b(lawn|garden|green space|open space)\b/i.test(words)) form.lawn_share = /\b(big|large|huge|lots of|spacious)\b/i.test(words) ? 0.35 : 0.2;
+      // Said in the chat: "a pool", "a little lawn", "a big lawn", "10% lawn". The brief/form choice wins.
+      if (!form.pool && !request?.pool && /\b(swimming )?pool\b/i.test(words) && !/\bno\s+(swimming\s+)?pool\b/i.test(words)) {
+        form.pool = /\blap\b/i.test(words) ? "lap" : /\bplunge|small pool/i.test(words) ? "plunge" : "family";
+      }
+      if (!form.lawn_share && request?.lawn_share == null && request?.lawn_area == null) {
+        if (/\b(no|without|zero)\s+(a\s+|any\s+)?(lawn|garden)\b/i.test(words)) {
+          form.lawn_share = 0;
+        } else {
+          const pctM = words.match(/(\d{1,2})\s*%\s*(?:of\s+(?:the\s+)?plot\s+)?(?:as\s+)?(?:lawn|garden)\b/i)
+            || words.match(/\b(?:lawn|garden)\s+(?:of\s+|around\s+|about\s+)?(\d{1,2})\s*%/i);
+          if (pctM) {
+            form.lawn_share = Math.min(0.5, Math.max(0, +pctM[1] / 100));
+          } else if (/\b(little|small|tiny|compact|minimal|modest|slight|bit of)\s+(?:front\s+|back\s+|rear\s+)?(lawn|garden)\b/i.test(words)) {
+            form.lawn_share = 0.08;
+          } else if (/\b(big|large|huge|lots of|spacious|vast|generous)\s+(?:front\s+|back\s+|rear\s+)?(lawn|garden)\b/i.test(words)) {
+            form.lawn_share = 0.30;
+          } else if (/\b(lawn|green space)\b/i.test(words)) {
+            form.lawn_share = 0.15;
+          }
+        }
+      }
       const amenities = [...new Set([...(form.amenities || []), ...(request?.amenities || [])])];
       onSubmit(null, { ...form, ...request, amenities, must_haves: amenities });
     },
@@ -482,6 +516,14 @@ async function initHome() {
     S.isGenerating = false;
     const btn = $("convene");
     if (btn) { btn.classList.remove("is-loading"); btn.disabled = false; }
+    const bf = $("brief");
+    if (bf) {
+      bf.reset();
+      bf.querySelectorAll('.amenity-chip input[type="checkbox"]').forEach((chk) => {
+        chk.closest(".amenity-chip")?.classList.toggle("is-checked", chk.checked);
+      });
+      renderBrief();
+    }
     phase("compose");
   });
   $("why-close").addEventListener("click", () => { $("why").hidden = true; });
@@ -636,8 +678,8 @@ function readBrief() {
     kitchen_type: String(d.get("kitchen_type") || "open_modular"),
     amenities: amenities,
     must_haves: amenities,
-    // Outdoors: the plan leaves this much lawn, and room for the pool.
-    ...(n("lawn_share", 0) > 0 ? { lawn_share: Math.min(0.5, n("lawn_share", 0) / 100) } : {}),
+    // Outdoors: always send the exact lawn share (0% = paved setbacks, 5-50% = exact lawn share).
+    lawn_share: Math.min(0.5, Math.max(0, n("lawn_share", 0)) / 100),
     ...(d.get("pool") ? { pool: String(d.get("pool")) } : {}),
   };
 }
@@ -1080,12 +1122,20 @@ async function selectScheme(id) {
   if (!S.plans[id]) {
     S.plans[id] = {};
     try {
+      const winnerCost = S.plans[S.winnerId]?.cost;
+      const costBody = {
+        plan_id: id,
+        budget: S.briefSent?.budget || 0,
+        ...pricedAs(winnerCost),
+      };
+      if (!costBody.finish_tier && S.briefSent?.finish_tier) costBody.finish_tier = S.briefSent.finish_tier;
+      const tw = STANCE_WEIGHT[S.briefSent?.vastu] ?? 0.5;
       const [plan, vastu, cost] = await Promise.all([
         fetch(`${API}/plans/${id}`).then((r) => r.json()),
         fetch(`${API}/plans/vastu`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ plan_id: id, tradition_weight: 0.5 }) }).then((r) => r.json()),
+          body: JSON.stringify({ plan_id: id, tradition_weight: tw }) }).then((r) => r.json()),
         fetch(`${API}/plans/cost`, { method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ plan_id: id, budget: S.briefSent?.budget || 0 }) }).then((r) => r.json()),
+          body: JSON.stringify(costBody) }).then((r) => r.json()),
       ]);
       S.plans[id] = { plan, vastu, cost };
       rememberPlan(plan);
@@ -1356,19 +1406,30 @@ function paintFindingCounts() {
 
   let total = 0;
   let critical = 0;
+  let building = 0;
+  let vastuCount = 0;
   const tally = (list) => {
     for (const f of list || []) {
       total += 1;
+      building += 1;
       if (f.severity === "critical") critical += 1;
     }
   };
   for (const report of Object.values(analysis.metrics || {})) tally(report.findings);
   tally(analysis.compliance?.findings);
+  // Include Vastu shortfalls so the sidebar matches Report -> Findings 1:1.
+  const v = cur().vastu;
+  for (const x of (v?.verdicts || []).filter((x) => x.assessable && x.compliance < 0.6)) {
+    total += 1;
+    vastuCount += 1;
+  }
 
   $("v-find").textContent = total;
   $("v-find-note").textContent = critical
     ? `${critical} critical · blocks delivery`
-    : total ? "none critical" : "nothing outstanding";
+    : total
+      ? (vastuCount ? `${building} plan · ${vastuCount} Vastu` : "none critical")
+      : "nothing outstanding";
 }
 
 async function loadAnalysis() {
@@ -1406,6 +1467,7 @@ function showView(v, { fromHistory = false } = {}) {
   S.exitRoom = null;
   if (v !== "model" && S.viewer) { S.viewer.dispose(); S.viewer = null; window.speechSynthesis?.cancel(); }
   if (v !== "exterior" && S.exViewer) { S.exViewer.dispose(); S.exViewer = null; }
+  if (v !== "interior" && S.inStudio) { S.inStudio.dispose(); S.inStudio = null; }
   if (v !== "air" && S.air) { S.air.dispose(); S.air = null; }
   if (v !== "drawings" && S.sheetViewer) { S.sheetViewer.dispose(); S.sheetViewer = null; S.sheetViewerPlan = null; }
   S.view = v;
@@ -2109,13 +2171,13 @@ function renderCost() {
     ["ochre", "Estimate", inr(c.total), `${inr(c.rate_per_m2)} per m²`],
     ["indigo", "80% range", `${inr(c.p10)}`, `to ${inr(c.p90)}${c.total ? ` · ±${Math.round((c.p90 - c.p10) / 2 / c.total * 100)}%` : ""}`],
     ["chalk", "Programme", `${c.duration_months} mo`, c.expected_delay_weeks > 0.5 ? `plan for about ${Math.round(c.expected_delay_weeks)} weeks of slip` : "no material slip expected"],
-    ["hingula", "Line items", `${c.line_items.length}`, `${c.finish_tier} spec · ${c.region}`],
+    ["hingula", "Line items", `${c.line_items.length}`, `${cap(c.finish_tier)} spec · ${regionLabel(c.region)}`],
   ]) {
     const d = el("dl", "stat"); d.dataset.pig = pig;
     d.append(el("dt", null, k), el("dd", null, val), el("small", null, sub)); stats.append(d);
   }
   s.append(stats);
-  s.append(el("p", "lede", c.summary || ""));
+  s.append(el("p", "lede", fmtUnit(c.summary || "")));
 
   s.append(el("h3", "sec", "By work package"));
   const max = Math.max(...Object.values(c.by_trade || { x: 1 }));
@@ -2148,7 +2210,7 @@ function renderCost() {
   const tb = el("tbody");
   for (const it of [...c.line_items].sort((a, b) => b.amount - a.amount)) {
     const r = el("tr"); r.title = it.basis || "";
-    r.append(el("td", null, it.code), el("td", null, it.description), el("td", null, it.unit),
+    r.append(el("td", null, it.code), el("td", null, it.description), el("td", null, fmtUnit(it.unit)),
       el("td", "n", it.quantity.toLocaleString("en-IN", { maximumFractionDigits: 1 })),
       el("td", "n", Math.round(it.rate).toLocaleString("en-IN")),
       el("td", "n", Math.round(it.amount).toLocaleString("en-IN")));
@@ -2184,240 +2246,72 @@ function renderCost() {
   s.append(ul);
 }
 
-/* ── interior ──────────────────────────────────────────────────────── */
+/* ── interior studio ───────────────────────────────────────────────── */
 
 async function renderInterior() {
+  S.inStudio?.dispose();
+  S.inStudio = null;
   const p = pane("interior");
-  p.innerHTML = "";
   const id = S.activeId;
-  const plan = cur().plan;
-  const wrap = el("div", "inx");
-  const side = el("aside", "inx__side");
-  const stage = el("div", "inx__stage model-stage");
-  const info = el("div", "inx__info");
-  wrap.append(side, stage);
-  p.append(wrap);
-
-  // The interior scheme (furniture, finishes, costs), solved once per plan.
-  let sc = cur().interior;
-  const scP = sc ? Promise.resolve(sc) : fetch(`${API}/plans/${id}/interior`, { method: "POST" })
-    .then((r) => (r.ok ? r.json() : null)).then((x) => { if (x) S.plans[id].interior = x; return x; }).catch(() => null);
-
-  // Rooms, floor by floor.
-  const rooms = (plan?.levels || []).flatMap((lv) => lv.rooms
-    .filter((r) => !["corridor", "staircase", "shaft", "lobby"].includes(r.type))
-    .map((r) => ({ r, lv: lv.index })));
-  side.append(el("h3", "inx__h", "Rooms"));
-  const list = el("ol", "inx__rooms");
-  side.append(list);
-
-  const cap = el("p", "model-cap", "Loading the interiors…");
-  stage.append(cap, info);
-  const { Viewer3D } = await import("./viewer3d.js?v=p10");
+  if (!id) return;
+  const initialScope = S.interiorInitialRoom || null;
+  S.interiorInitialRoom = null;
+  const { mountInteriorStudio } = await import("./interior-studio.js?v=in6");
   if (S.view !== "interior" || S.activeId !== id) return;
-  S.viewer?.dispose();
-  const viewer = (S.viewer = new Viewer3D(stage));
   const pal = (S.palette ||= {});
-  const url = () => {
-    const q = new URLSearchParams();
-    if (pal.id) q.set("palette", pal.id);
-    if (pal.text) q.set("colours", pal.text);
-    if (pal.design) q.set("design", pal.design);
-    return `${API}/plans/${id}/model.glb${q.size ? `?${q}` : ""}`;
-  };
-  try { await viewer.load(url()); } catch (e) { cap.textContent = `The model could not be shown (${e.message}).`; return; }
-  cap.textContent = "Pick a room to walk into it · drag to look around";
-
-  // Interior palettes, cycled in place.
-  let schemes = [];
-  fetch(`${API}/plans/${id}/palettes`).then((r) => r.json()).then((d) => { schemes = d.schemes || []; drawStyle(); }).catch(() => {});
-  const style = el("div", "inx__style");
-  side.append(style);
-  const drawStyle = () => {
-    if (!schemes.length) return;
-    const i = Math.max(0, schemes.findIndex((s) => s.id === pal.id));
-    const s = schemes[i];
-    style.innerHTML = "";
-    style.append(el("span", "inx__k", "Interior style"));
-    const row = el("div", "inx__style-row");
-    const name = el("b", null, s.name);
-    const sw = el("span", "inx__sw");
-    for (const hex of Object.values(s.interior || {})) { const c = el("i"); c.style.background = hex; sw.append(c); }
-    const nav = el("div", "inx__nav");
-    for (const [t, step] of [["prev", -1], ["next", 1]]) {
-      const b = el("button", "ghost-btn ghost-btn--ico"); b.type = "button"; b.append(icon(t));
-      b.setAttribute("aria-label", step < 0 ? "Previous style" : "Next style");
-      b.addEventListener("click", async () => {
-        pal.id = schemes[(i + step + schemes.length) % schemes.length].id;
-        drawStyle();
-        await viewer.load(url(), { keepView: true });
-        if (current) viewer.focusRoom(current.box, current.lv, true);
-      });
-      nav.append(b);
-    }
-    row.append(name, nav);
-    style.append(row, sw, el("p", "inx__story", s.story || ""));
-  };
-
-  // Walk into a room: the floors above lift away, the camera stands in a
-  // corner at eye height, and the furniture and its cost come up beside it.
-  let current = null;
-  const open = async (item, li) => {
-    list.querySelectorAll("li").forEach((x) => x.classList.toggle("is-on", x === li));
-    const xs = item.r.polygon.map((q) => q.x ?? q[0]), ys = item.r.polygon.map((q) => q.y ?? q[1]);
-    const box = { x0: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) };
-    current = { box, lv: item.lv };
-    viewer.focusRoom(box, item.lv);
-    // Back (or Esc) leaves the room first, then the view.
-    S.exitRoom = () => {
-      S.exitRoom = null;
-      current = null;
-      list.querySelectorAll("li").forEach((x) => x.classList.remove("is-on"));
-      info.hidden = true;
-      cap.textContent = "Pick a room to walk into it · drag to look around";
-      viewer.load(url()).then(() => viewer.setMode("exterior")).catch(() => {});
-    };
-    const s = await scP;
-    const rs = s?.rooms?.find((x) => x.room_id === item.r.id);
-    info.innerHTML = "";
-    const out = el("button", "ghost-btn inx__out", "Whole house"); out.type = "button";
-    out.setAttribute("aria-label", "Leave the room and see the whole house");
-    out.addEventListener("click", () => S.exitRoom?.());
-    info.append(out);
-    info.append(el("b", "inx__room", item.r.name || item.r.type));
-    info.append(el("span", "inx__meta", `${(item.r.area ?? 0).toFixed?.(1) ?? ""} m² · ${floorName(item.lv)}${rs?.direction ? ` · ${rs.direction}` : ""}`));
-    if (rs?.furniture?.length) {
-      const ul = el("ul", "inx__items");
-      let total = 0;
-      for (const f of rs.furniture) {
-        total += f.cost || 0;
-        const li2 = el("li");
-        li2.append(el("span", null, f.name), el("span", "n", inr(f.cost || 0)));
-        ul.append(li2);
-      }
-      info.append(ul, el("p", "inx__total", `Furniture ${inr(total)}`));
-    } else {
-      info.append(el("p", "inx__meta", "No loose furniture - finishes only."));
-    }
-    if (rs?.lighting) info.append(el("p", "inx__meta", `${rs.lighting.target_lux} lux · ${rs.lighting.colour_temperature_k} K · ${rs.lighting.downlight_count} downlights`));
-    info.hidden = false;
-  };
-  const lis = new Map();
-  for (const item of rooms) {
-    const li = el("li");
-    lis.set(item, li);
-    const b = el("button", "inx__room-btn"); b.type = "button";
-    b.append(el("span", null, item.r.name || item.r.type), el("small", null, `${floorName(item.lv)} · ${(+item.r.area || 0).toFixed(1)} m²`));
-    b.addEventListener("click", () => open(item, li));
-    li.append(b);
-    list.append(li);
-  }
-  info.hidden = true;
-  const first = rooms.find((x) => x.r.type === "living") || rooms[0];
-  if (first) open(first, lis.get(first));
+  S.inStudio = await mountInteriorStudio(p, {
+    api: API,
+    planId: id,
+    plan: cur().plan,
+    palette: pal,
+    initialScope,
+    onToast: toast,
+    onRevChange: (rev) => { S.interiorRev = rev; },
+  });
 }
 
-/* ── 3D ────────────────────────────────────────────────────────────── */
+/* ── 3D Showcase ("Floor Plans Are Dead" Interactive Architectural World) ─ */
 
 async function renderModel() {
   S.viewer?.dispose();
   S.viewer = null;
-  const p = pane("model"); p.innerHTML = "";
-  const bar = el("div", "pane__bar");
-  // Exterior, a cut-away interior per floor, and a night view with the lamps on.
-  const modes = el("div", "sheet-groups");
-  modes.setAttribute("role", "tablist");
-  bar.append(modes);
-  const tools = el("div", "pane__tools");
-  const play = el("button", "ghost-btn", "Play walkthrough"); play.type = "button";
-  // Exterior design has a tab of its own; the 3D view shows what was chosen there.
-  const exterior = el("button", "ghost-btn", "Exterior design"); exterior.type = "button";
-  exterior.addEventListener("click", () => showView("exterior"));
-  tools.append(exterior, play);
-  for (const [label, href, what] of [["GLB", `${API}/plans/${S.activeId}/model.glb`, "for the web, Blender or SketchUp"],
-    ["OBJ", `${API}/plans/${S.activeId}/model.obj`, "for most 3D software"]]) {
-    const a = el("a", "ghost-btn dl-btn"); a.href = href; a.download = "";
-    a.append(icon("download"), document.createTextNode(label));
-    a.title = `Download the 3D model as ${label}, ${what}`; a.setAttribute("aria-label", a.title);
-    tools.append(a);
-  }
-  bar.append(tools);
-  const stage = el("div", "model-stage");
-  const cap = el("p", "model-cap", "Loading the model…");
-  const say = el("p", "model-say"); say.setAttribute("aria-live", "polite");
-  stage.append(cap, say);
-  p.append(bar, stage);
-
+  const p = pane("model");
+  p.innerHTML = "";
   const id = S.activeId;
-  const pal = (S.palette ||= {});
-  const modelUrl = () => {
-    const q = new URLSearchParams();
-    if (pal.id) q.set("palette", pal.id);
-    if (pal.text) q.set("colours", pal.text);
-    if (pal.design) q.set("design", pal.design);
-    return `${API}/plans/${id}/model.glb${q.size ? `?${q}` : ""}`;
-  };
-  try {
-    const { Viewer3D } = await import("./viewer3d.js?v=p10");
-    if (S.view !== "model" || S.activeId !== id) return;
-    S.viewer = new Viewer3D(stage, { daylight: true });
-    const road = { N: [0, 1], NE: [0.7, 0.7], E: [1, 0], SE: [0.7, -0.7], S: [0, -1], SW: [-0.7, -0.7], W: [-1, 0], NW: [-0.7, 0.7] }[(cur().plan?.site?.road_directions || ["N"])[0]];
-    const st = await S.viewer.load(modelUrl(), { front: road });
-    const levels = cur().plan?.levels?.length || 1;
-    const options = [["exterior", 0, "Exterior"], ...Array.from({ length: levels }, (_, i) => ["interior", i, i ? `Level ${i} inside` : "Ground inside"]), ["night", 0, "Night"],
-      ...Array.from({ length: levels }, (_, i) => ["vastu", i, i ? `Vastu L${i}` : "Vastu ground"])];
-    let vastu = null;
-    const pick = async (b, mode, lv) => {
-      modes.querySelectorAll("button").forEach((x) => x.setAttribute("aria-selected", String(x === b)));
-      if (mode !== "vastu") { S.viewer.clearVastu(); S.viewer.pickMode(mode, lv); return; }
-      // Vastu: the floor cut open, its grid laid on it and every room pinned.
-      S.viewer.setMode("interior", lv);
-      try {
-        vastu ||= await fetch(`${API}/plans/${id}/vastu3d`).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); });
-        if (S.viewer && b.getAttribute("aria-selected") === "true") {
-          S.viewer.setVastu(vastu, lv);
-          const here = vastu.rooms.filter((r) => r.level === lv);
-          const off = here.filter((r) => r.target).length;
-          cap.textContent = `Vastu ${vastu.score.toFixed(0)} / 100  ·  ${here.length} rooms placed on this floor`
-            + (off ? `  ·  ${off} could move to a better quarter` : "  ·  every room in a good quarter");
-        }
-      } catch (e) { toast(`Vastu placements could not be loaded (${e.message}).`); }
-    };
-    for (const [mode, lv, label] of options) {
-      const b = el("button", null, label); b.type = "button"; b.setAttribute("role", "tab");
-      b.dataset.mode = mode; b.dataset.level = String(lv);
-      b.addEventListener("click", () => pick(b, mode, lv));
-      modes.append(b);
-    }
-    modes.firstChild?.setAttribute("aria-selected", "true");
-    // Zooming in walks inside: the tab follows, and the caption says how to get back out.
-    const outside = () => cap.textContent;
-    let said = "";
-    S.viewer.autoInterior((mode, lv) => {
-      modes.querySelectorAll("button").forEach((x) => x.setAttribute("aria-selected", String(x.dataset.mode === mode && +x.dataset.level === lv)));
-      if (mode === "interior") {
-        said ||= outside();
-        cap.textContent = `Inside · ${floorName(lv)}  ·  ${lv > 0 ? "zoom in for the floor below, out to go back up" : "zoom out to go back up and outside"}`;
-      } else if (said) { cap.textContent = said; said = ""; }
-    });
-    cap.textContent = `${st.width.toFixed(1)} × ${st.depth.toFixed(1)} m  ·  ${st.height.toFixed(1)} m high  ·  ${st.triangles.toLocaleString()} triangles`;
-  } catch (err) {
-    cap.textContent = `The model could not be shown here (${err.message}). It can still be downloaded.`;
-  }
+  if (!id) return;
 
-  fetch(`${API}/plans/${id}/walkthrough`).then((r) => r.json()).then((d) => {
-    const lines = (d.narration || []).map((l) => l.text);
-    play.disabled = !lines.length;
-    play.addEventListener("click", () => {
-      if (!("speechSynthesis" in window)) return toast("This browser has no speech synthesis.");
-      speechSynthesis.cancel();
-      for (const text of lines) {
-        const u = new SpeechSynthesisUtterance(text);
-        u.onstart = () => { say.textContent = text; };
-        speechSynthesis.speak(u);
-      }
+  const pal = (S.palette ||= {});
+  const q = new URLSearchParams();
+  if (pal.id) q.set("palette", pal.id);
+  if (pal.text) q.set("colours", pal.text);
+  if (pal.design) q.set("design", pal.design);
+  // Always load rich Interior Studio materials, ceilings, cove glow & curtains in 3D Showcase!
+  q.set("interior_mode", "true");
+  if (S.interiorRev) q.set("irev", S.interiorRev);
+  const url = `${API}/plans/${id}/model.glb?${q}`;
+
+  try {
+    const { mountShowcase3D } = await import("./showcase3d.js?v=sc6");
+    if (S.view !== "model" || S.activeId !== id) return;
+    S.viewer = await mountShowcase3D(p, {
+      api: API,
+      planId: id,
+      plan: cur().plan,
+      planStats: {
+        cost: $("v-cost")?.textContent?.trim() || "",
+        vastu: $("v-vastu")?.textContent?.trim() ? `Vastu ${$("v-vastu").textContent.trim()}` : "",
+      },
+      modelUrl: url,
+      toast,
+      onOpenExterior: () => showView("exterior"),
+      onOpenInterior: (roomId) => {
+        S.interiorInitialRoom = roomId || null;
+        showView("interior");
+      },
     });
-  }).catch(() => { play.disabled = true; });
+  } catch (err) {
+    p.append(el("p", "model-cap", `3D Showcase could not be loaded (${err.message}).`));
+  }
 }
 
 /* ── Exterior: a tab of its own ───────────────────────────────────── */
@@ -2455,7 +2349,7 @@ async function renderExterior() {
     return `${API}/plans/${id}/model.glb${q.size ? `?${q}` : ""}`;
   };
   // The four elevations of what the model shows, drawn without the site.
-  const { elevations } = await import("./thumbs.js?v=p4");
+  const { elevations } = await import("./thumbs.js?v=p5");
   let drawn = "";
   const drawElevations = async () => {
     const url = modelUrl();
@@ -2477,7 +2371,7 @@ async function renderExterior() {
     });
   };
   try {
-    const { Viewer3D } = await import("./viewer3d.js?v=p10");
+    const { Viewer3D } = await import("./viewer3d.js?v=p11");
     if (S.view !== "exterior" || S.activeId !== id) return;
     S.exViewer = new Viewer3D(stage, { daylight: true });
     const road = { N: [0, 1], NE: [0.7, 0.7], E: [1, 0], SE: [0.7, -0.7], S: [0, -1], SW: [-0.7, -0.7], W: [-1, 0], NW: [-0.7, 0.7] }[(cur().plan?.site?.road_directions || ["N"])[0]];
@@ -2562,7 +2456,7 @@ function exId(d) {
 // each rebuild (the Exterior tab redraws its elevations).
 async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page = false, onModel = null } = {}) {
   const pal = S.palette;
-  const [{ thumb }, { swatch: texSwatch }] = await Promise.all([import("./thumbs.js?v=p4"), import("./materials.js?v=m2")]);
+  const [{ thumb }, { swatch: texSwatch }] = await Promise.all([import("./thumbs.js?v=p6"), import("./materials.js?v=m4")]);
   const swatch = (hex, label) => {
     const sw = el("span", "pal__sw"); sw.style.background = hex; sw.title = `${label} ${hex}`; return sw;
   };
@@ -3371,25 +3265,28 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
     ["Walls", ["base", "upper", "panel", "accent"]],
     ["Windows and the street face", ["windows", "shade", "screen", "feature"]],
     ["The way in", ["canopy", "railing", "lights", "garage"]],
-    ["Around the house", ["boundary", "gate", "paving", "garden", "yard", "planters", "pool", "poolPlace"]]];
+    ["Around the house", ["boundary", "gate", "paving", "lawn", "garden", "yard", "planters", "pool", "poolPlace"]]];
   const BOUND = { plaster: FINISH.plaster, stone: FINISH.stone, brick: FINISH.brick, hedge: ["lawn", "#56703f"], grille: ["seam", "#3a3b3d"] };
-  const GARDEN = { standard: ["lawn", "#6f8a4f"], lush: ["lawn", "#4f6b3a"], minimal: ["gravel", "#b7aa94"], none: ["paving", "#a29a8c"] };
+  const GARDEN = { standard: ["lawn", "#6f8a4f"], lush: ["lawn", "#4f6b3a"], minimal: ["gravel", "#b7aa94"], none: ["paving", "#9e978e"] };
+  const LAWN_TEX = { lawn: ["lawn", "#6f8a4f"], "0": ["paving", "#9e978e"] };
+  const LAWN_SIZES = [["0", "No lawn (paved)"], ["0.05", "5% — Small rear strip"], ["0.1", "10% — Compact lawn"],
+    ["0.15", "15% — Tidy garden"], ["0.25", "25% — Quarter plot"], ["0.35", "35% — Generous lawn"], ["0.5", "50% — Half plot"]];
   const POOLS_UI = [["none", "No pool"], ["plunge", "Plunge pool, 3 × 6 m"], ["family", "Family pool, 4 × 8 m"], ["lap", "Lap pool, 2.5 × 14 m"]];
   const POOL_PLACES_UI = [["rear", "Behind the house, centred"], ["side", "Beside the house"], ["northeast", "In the north-east, for Vastu"], ["corner", "In the far corner"]];
-  // Move, resize or remove the pool: a change to the plan itself, so the
+  // Move, resize or remove the lawn or pool: a change to the plan itself, so the
   // drawings, the Vastu and the model all see the same garden.
-  const editPool = async (op, row) => {
+  const editYardPlan = async (ops, fallbackMsg, failLabel, row) => {
     row?.classList.add("is-busy");
     try {
       const r = await fetch(`${API}/plans/${id}/edit`, { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ops: [{ op: "pool", ...op }] }) });
+        body: JSON.stringify({ ops }) });
       const x = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(x.detail || `HTTP ${r.status}`);
-      toast(x.applied?.[0] || "Pool changed");
+      toast(x.applied?.[0] || fallbackMsg);
       await adoptEdited(x.plan_id);
     } catch (e) {
       row?.classList.remove("is-busy");
-      toast(`The pool could not be changed: ${e.message}`);
+      toast(`${failLabel}: ${e.message}`);
     }
   };
   const customiser = (panel, di) => {
@@ -3401,8 +3298,15 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
     const flatRoof = now.roof === "flat" || now.roof === "slab";
     const site = plan?.site || {};
     const hasGarage = (plan?.levels || []).some((lv) => (lv.rooms || []).some((r) => r.type === "garage"));
+    const curLawn = +(site.garden_share || 0);
+    const lawnOpts = [...LAWN_SIZES];
+    if (curLawn > 0 && !lawnOpts.some(([k]) => Math.abs(+k - curLawn) < 0.005)) {
+      lawnOpts.push([String(curLawn), `${Math.round(curLawn * 100)}% — Custom`]);
+      lawnOpts.sort((a, b) => +a[0] - +b[0]);
+    }
     const ROWS = {
       ...Object.fromEntries(Object.entries(OPTIONS).map(([k, [name, opts]]) => [k, { name, opts }])),
+      lawn: { name: "Lawn size", opts: lawnOpts },
       pool: { name: "Pool", opts: POOLS_UI },
       poolPlace: { name: "Pool position", opts: POOL_PLACES_UI },
     };
@@ -3411,6 +3315,10 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
         : (grammar[key] || []).map((v) => [v, EX_NICE[v] || v]));
     // An option left out of the id is its first value.
     const value = (key) => {
+      if (key === "lawn") {
+        const hit = choices("lawn").find(([k]) => Math.abs(+k - curLawn) < 0.005);
+        return hit ? hit[0] : "0";
+      }
       // The pool as built: a brief's pool too big for the plot is placed smaller.
       if (key === "pool") return poolNow?.kind || (pools ? "none" : site.pool || "none");
       if (key === "poolPlace") return poolNow?.place || site.pool_place || "rear";
@@ -3434,7 +3342,7 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
     const wallTint = (v) => (v === "plaster" ? (pal.tint?.wall || now.wall) : (pal.tint?.clad || now.clad));
     const PIC = {
       roof: roofPic, base: texPic(FINISH, wallTint), upper: texPic(FINISH, wallTint), panel: texPic(PANEL),
-      paving: texPic(DRIVE), boundary: texPic(BOUND), garden: texPic(GARDEN),
+      paving: texPic(DRIVE), boundary: texPic(BOUND), lawn: texPic(LAWN_TEX), garden: texPic(GARDEN),
       accent: (v) => { const i = el("i", "sp-pic sp-pic--dot"); i.style.background = grammar.accents[v]; return i; },
     };
     // Why a choice is not open to this house, said where it is offered.
@@ -3448,8 +3356,9 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
       poolPlace: (v) => pools && value("pool") !== "none" && !(pools[value("pool")] || []).includes(v) && "No room for this pool there.",
     };
     const pick = (key, v, row) => {
-      if (key === "pool") return editPool({ kind: v }, row);
-      if (key === "poolPlace") return editPool({ place: v }, row);
+      if (key === "lawn") return editYardPlan([{ op: "lawn", share: +v }], "Lawn size changed", "The lawn could not be changed", row);
+      if (key === "pool") return editYardPlan([{ op: "pool", kind: v }], "Pool changed", "The pool could not be changed", row);
+      if (key === "poolPlace") return editYardPlan([{ op: "pool", place: v }], "Pool moved", "The pool could not be changed", row);
       if (key === "accent" && pal.tint?.metal) pal.tint = { ...pal.tint, id: "custom", name: "Custom", metal: "" };
       // The house's own value stays out of the id, keeping it short.
       const first = choices(key)[0][0];
@@ -3915,7 +3824,7 @@ async function renderAir() {
   const rank = el("div", "air-rank"); rank.hidden = true;
   p.append(bar, stage, rank);
 
-  const { AirflowView } = await import("./airflow.js");
+  const { AirflowView } = await import("./airflow.js?v=af2");
   if (S.view !== "air" || S.activeId !== id) return;
   const view = (S.air = new AirflowView(stage));
   stage.append(cap);
@@ -3935,9 +3844,10 @@ async function renderAir() {
     st.wind = d.wind.label;
     rose.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.wind === d.wind.label)));
     const s = d.summary;
-    cap.textContent = `Wind ${d.wind.speed} m/s from ${d.wind.label}  ·  ${s.cross_ventilated} of ${s.habitable} rooms cross-ventilated`
-      + (s.poor.length ? `  ·  stuffy: ${s.poor.join(", ")}` : "  ·  every habitable room gets air")
-      + `  ·  solved in ${s.solve_ms} ms`;
+    const modeNote = st.doors ? "with interior doors open" : "with interior doors shut";
+    cap.textContent = `${floorName(st.level)} · Wind ${d.wind.speed} m/s from ${d.wind.label} (${modeNote})  ·  ${s.cross_ventilated} of ${s.habitable} rooms cross-ventilated`
+      + (s.poor.length ? `  ·  stuffy: ${s.poor.join(", ")}` : "  ·  all rooms ventilated on this floor")
+      + `  ·  ${s.solve_ms} ms`;
     return d;
   };
   for (const w of WINDS) {

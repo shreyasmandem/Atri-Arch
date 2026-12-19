@@ -415,9 +415,9 @@ def rooms_from_linework(
         return [], ["The wall linework has no extent."]
 
     snap = 0.004 * extent
-    # About 9% of the plan: a door runs to roughly 1.05 m on a 12-15 m plan.
-    # Bridging follows the wall's own direction, so a generous gap is safe.
-    gap = door_gap or 0.09 * extent
+    # About 13% of the plan: covers doors (~1.05 m) and cased archways (1.5-1.8 m)
+    # on a 12-15 m plan. Bridging follows the wall's own direction, so it is safe.
+    gap = door_gap or 0.13 * extent
     if wall_thickness is not None and wall_thickness <= 2 * snap:
         wall_thickness = None            # a hairline: the walls are faces, not strokes
 

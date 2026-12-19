@@ -270,7 +270,7 @@ async def edit_exterior(plan: FloorPlan, design_id: str, message: str,
     new, said, reply = ex, [], ""
     if use_llm:
         try:
-            from aip.core.llm import LLMRouter, assistant, system, user
+            from aip.core.llm import LLMRouter, assistant, extract_json, system, user
             from aip.core.providers import Capability
 
             msgs = [system(SYSTEM)]
@@ -288,12 +288,12 @@ async def edit_exterior(plan: FloorPlan, design_id: str, message: str,
             finally:
                 await router.aclose()
             if getattr(resp, "provider", "") != "offline":
-                raw = resp.text[resp.text.find("{"): resp.text.rfind("}") + 1]
-                d = json.loads(raw)
-                new, said = _apply(ex, d.get("form") or {}, d.get("options") or {}, d.get("paint") or {},
-                                   d.get("reset") or [], present)
-                reply = str(d.get("reply") or "")[:400]
-                by = getattr(resp, "provider", "model") or "model"
+                d = extract_json(resp.text)
+                if isinstance(d, dict):
+                    new, said = _apply(ex, d.get("form") or {}, d.get("options") or {}, d.get("paint") or {},
+                                       d.get("reset") or [], present)
+                    reply = str(d.get("reply") or "")[:400]
+                    by = getattr(resp, "provider", "model") or "model"
         except Exception as exc:  # noqa: BLE001 - the rules still edit
             logger.info("design_chat.llm_unavailable %s", exc)
     if by == "rules":

@@ -8,7 +8,7 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { dress, skyTexture } from "./materials.js?v=m2";
+import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m6";
 import { iconHTML } from "./icons.js?v=i2";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
@@ -61,10 +61,11 @@ function fadeMap() {
 export class Viewer3D {
   // `daylight`: the exterior under a sky on open ground, as a house is seen;
   // without it, the dark studio table the drawings and hero use.
-  constructor(host, { daylight = false } = {}) {
+  constructor(host, { daylight = false, showcase = false } = {}) {
     this.host = host;
     this.THREE = THREE;          // for callers that measure the model (part labels)
     this.daylight = daylight;
+    this.showcase = showcase;
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false }));
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.outputColorSpace = THREE.SRGBColorSpace;
@@ -79,7 +80,7 @@ export class Viewer3D {
     // A soft studio environment for reflections: glass, metal and polished
     // stone need something to reflect, or they read as flat colour.
     scene.environment = studioEnvironment(r);
-    this.sky = daylight ? skyTexture() : null;
+    this.sky = showcase ? dynamicSkyTexture(17.25) : daylight ? skyTexture() : null;
     scene.background = this.sky;
     r.toneMappingExposure = 1.0;
     this.hemi = new THREE.HemisphereLight(0xf4ead8, 0x221c16, 0.7);
@@ -89,9 +90,39 @@ export class Viewer3D {
     sun.shadow.mapSize.set(2048, 2048);
     sun.shadow.bias = -0.0005;
     scene.add(sun, sun.target);
-    const fill = new THREE.DirectionalLight(0xbcd0ff, 0.45);
+    const fill = (this.fill = new THREE.DirectionalLight(0xbcd0ff, 0.45));
     fill.position.set(-1, 0.6, -0.8);
     scene.add(fill);
+    // Movable warm interior room light for Evening / Night / Golden moods.
+    this.roomLight = new THREE.PointLight(0xffe4be, 0.0, 14, 1.4);
+    scene.add(this.roomLight);
+    // Multi-room warm architectural lights (populated in Showcase mode).
+    this.roomLights = [];
+    this._roomAnchors = [];
+    this._frameCbs = new Set();
+    this._timeHour = null;
+    this._room360 = null;
+    this._walk = null;
+    this._litLevel = null;
+    this.doorPivots = [];
+    this.lampHalos = [];
+    this.waterMats = [];
+    this.fireMats = [];
+    // Soft golden-hour distant glow sprite (billboards softly toward the horizon)
+    const sunHaloMat = new THREE.SpriteMaterial({
+      map: glowHaloTexture(),
+      color: 0xffc684,
+      transparent: true,
+      opacity: 0.0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    this.sunGlow = new THREE.Sprite(sunHaloMat);
+    scene.add(this.sunGlow);
+    this.ceilingVisible = false;
+    this.lightMood = "daylight";
+    this.lightKelvin = 3000;
 
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.1, 500);
     const c = (this.controls = new OrbitControls(this.camera, r.domElement));
@@ -127,11 +158,28 @@ export class Viewer3D {
     keepView = keepView && !!this.model;
     this.lamps = [];
     this.panes = [];
+    this.doorPivots = [];
+    for (const sp of this.lampHalos || []) sp.removeFromParent();
+    this.lampHalos = [];
+    this.waterMats = [];
+    this.fireMats = [];
     if (this.model) { this.scene.remove(this.model); disposeTree(this.model); }
     const m = (this.model = gltf.scene);
     this._house = 0;
     let tris = 0;
+    const pivotSeen = new Set();
     m.traverse((o) => {
+      // Detect hinged door & front gate pivot nodes exported by arch3d.py
+      const pm = /(doorpivot|gatepivot)_s(-?1)_\d+$/.exec(o.name || "");
+      if (pm && !pivotSeen.has(o)) {
+        pivotSeen.add(o);
+        this.doorPivots.push({
+          node: o,
+          isGate: pm[1] === "gatepivot",
+          swingSign: parseInt(pm[2], 10) || 1,
+          angle: 0,
+        });
+      }
       if (!o.isMesh) return;
       o.castShadow = true;
       o.receiveShadow = true;
@@ -142,7 +190,37 @@ export class Viewer3D {
           o.castShadow = false; mat.depthWrite = false;
           if (mat.name === "glass") this.panes.push(mat);
         }
-        if (mat && mat.emissive && mat.emissive.getHex() !== 0) { o.castShadow = false; mat.emissiveIntensity = 0; this.lamps.push(mat); }
+        if (mat && mat.name === "pool_water") this.waterMats.push(mat);
+        if (mat && mat.name === "fire_glow") this.fireMats.push(mat);
+        if (mat && mat.emissive && mat.emissive.getHex() !== 0) {
+          o.castShadow = false;
+          mat.emissiveIntensity = 0;
+          this.lamps.push(mat);
+          // Attach soft warm radial bloom halo over architectural fixtures & streetlamps
+          if (/(__lights__|facade_light)/.test(o.name || "")) {
+            const box = new THREE.Box3().setFromObject(o);
+            if (!box.isEmpty()) {
+              const c = box.getCenter(new THREE.Vector3());
+              const sz = box.getSize(new THREE.Vector3());
+              if (Math.max(sz.x, sz.z) < 2.2) {
+                const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+                  map: glowHaloTexture(),
+                  color: 0xffd59c,
+                  transparent: true,
+                  opacity: 0.0,
+                  blending: THREE.AdditiveBlending,
+                  depthWrite: false,
+                }));
+                sp.position.copy(c);
+                const rHalo = /facade_light/.test(o.name) ? 1.5 : 0.95;
+                sp.scale.set(rHalo, rHalo, rHalo);
+                sp.userData.lvlMatch = /^level_(\d+)__/.exec(o.name || "")?.[1] ?? null;
+                m.add(sp);
+                this.lampHalos.push(sp);
+              }
+            }
+          }
+        }
         dress(mat);
       }
     });
@@ -175,6 +253,7 @@ export class Viewer3D {
 
     if (keepView) {
       if (this.mode) this.setMode(this.mode, this.modeLevel || 0);
+      if (this.lightMood && this.lightMood !== "daylight") this.setLightMood(this.lightMood, this.lightKelvin, this._lastRoomWorld || null);
       if (this.vastuData) this.setVastu(this.vastuData, this.vastuLevel);
       return { triangles: Math.round(tris), width: size.x, depth: size.z, height: size.y };
     }
@@ -375,7 +454,12 @@ export class Viewer3D {
     for (const [i, o] of levels) o.visible = i <= show;
     const roof = this.model.getObjectByName("roof");
     if (roof) roof.visible = mode !== "interior";
-    this.model.traverse((o) => { if (o.isMesh && /__lights__/.test(o.name)) o.visible = mode !== "interior"; });
+    const showCeil = mode !== "interior" || !!this.ceilingVisible;
+    this.model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (/__ceilings__/.test(o.name)) o.visible = showCeil;
+      if (/__lights__/.test(o.name)) o.visible = showCeil || this.lightMood === "evening" || this.lightMood === "night";
+    });
     const night = mode === "night";
     this.hemi.intensity = night ? 0.05 : 0.7;
     this.sun.intensity = night ? 0.08 : 2.1;
@@ -390,7 +474,14 @@ export class Viewer3D {
     }
     this.renderer.setClearColor(night ? 0x07080c : 0x0b0a09, 1);
     // Daylight outside: the sky, open ground and a sky-tinted fill. Inside,
-    // at night and for Vastu the studio dark reads the rooms better.
+    // at night and for Vastu the studio dark reads the rooms better — except in
+    // Showcase mode where the continuous time-of-day sky stays active.
+    if (this.showcase && this._timeHour != null) {
+      this.mode = mode;
+      this.modeLevel = level;
+      this.setTimeOfDay(this._timeHour);
+      return { levels: top + 1 };
+    }
     const day = this.daylight && mode === "exterior";
     this.scene.background = day ? this.sky : null;
     if (this.ground) this.ground.material.opacity = day || !this.daylight ? 1 : 0;
@@ -399,7 +490,84 @@ export class Viewer3D {
     if (day) this.hemi.intensity = 0.95;
     this.mode = mode;
     this.modeLevel = level;
+    if (mode === "interior" && this.lightMood && this.lightMood !== "daylight") {
+      this.setLightMood(this.lightMood, this.lightKelvin, this._lastRoomWorld || null);
+    }
     return { levels: top + 1 };
+  }
+
+  setCeilingVisible(show) {
+    this.ceilingVisible = !!show;
+    if (!this.model) return;
+    const on = this.mode !== "interior" || this.ceilingVisible;
+    this.model.traverse((o) => {
+      if (!o.isMesh) return;
+      if (/__ceilings__/.test(o.name)) o.visible = on;
+      if (/__lights__/.test(o.name)) o.visible = on || this.lightMood === "evening" || this.lightMood === "night";
+    });
+  }
+
+  // Interior lighting atmosphere: daylight, golden hour, warm evening, or cozy night,
+  // with fixture colour temperature (2700K / 3000K / 4000K / 5000K).
+  setLightMood(mood = "daylight", kelvin = 3000, worldPos = null) {
+    this.lightMood = mood;
+    this.lightKelvin = kelvin;
+    if (worldPos) this._lastRoomWorld = worldPos.clone ? worldPos.clone() : worldPos;
+    const kHex = kelvin <= 2800 ? 0xffcb8c : kelvin <= 3300 ? 0xffe3b8 : kelvin <= 4300 ? 0xfff6e8 : 0xeef5ff;
+    this.roomLight.color.setHex(kHex);
+    if (this._lastRoomWorld) this.roomLight.position.copy(this._lastRoomWorld);
+
+    if (mood === "golden") {
+      this.hemi.color.setHex(0xffe1bd);
+      this.hemi.groundColor.setHex(0x473528);
+      this.hemi.intensity = 0.72;
+      this.sun.color.setHex(0xffb86c);
+      this.sun.intensity = 2.25;
+      this.fill.intensity = 0.35;
+      this.roomLight.intensity = 3.2;
+      this.scene.environmentIntensity = 0.85;
+      this.renderer.toneMappingExposure = 1.04;
+      this.renderer.setClearColor(0x13100d, 1);
+      for (const m of this.lamps) m.emissiveIntensity = 1.1;
+    } else if (mood === "evening") {
+      this.hemi.color.setHex(0x6d7ea0);
+      this.hemi.groundColor.setHex(0x28211b);
+      this.hemi.intensity = 0.34;
+      this.sun.color.setHex(0xffa66b);
+      this.sun.intensity = 0.42;
+      this.fill.intensity = 0.22;
+      this.roomLight.intensity = 7.5;
+      this.scene.environmentIntensity = 0.32;
+      this.renderer.toneMappingExposure = 1.02;
+      this.renderer.setClearColor(0x101117, 1);
+      for (const m of this.lamps) m.emissiveIntensity = 2.3;
+    } else if (mood === "night") {
+      this.hemi.color.setHex(0x3a4660);
+      this.hemi.groundColor.setHex(0x1a1510);
+      this.hemi.intensity = 0.16;
+      this.sun.intensity = 0.08;
+      this.fill.intensity = 0.12;
+      this.roomLight.intensity = 10.5;
+      this.scene.environmentIntensity = 0.14;
+      this.renderer.toneMappingExposure = 0.98;
+      this.renderer.setClearColor(0x08090e, 1);
+      for (const m of this.lamps) m.emissiveIntensity = 3.0;
+    } else {
+      // Daylight
+      const day = this.daylight && this.mode === "exterior";
+      this.hemi.color.setHex(day ? 0xdde6ee : 0xf4ead8);
+      this.hemi.groundColor.setHex(day ? 0x6b5f4f : 0x221c16);
+      this.hemi.intensity = day ? 0.95 : 0.78;
+      this.sun.color.setHex(0xfff1dc);
+      this.sun.intensity = 2.1;
+      this.fill.intensity = 0.45;
+      this.roomLight.intensity = 0.9;
+      this.scene.environmentIntensity = 1.0;
+      this.renderer.toneMappingExposure = 1.0;
+      this.renderer.setClearColor(0x0b0a09, 1);
+      for (const m of this.lamps) m.emissiveIntensity = 0.25;
+    }
+    this.setCeilingVisible(this.ceilingVisible);
   }
 
 
@@ -638,52 +806,737 @@ export class Viewer3D {
   }
 
 
-  // Stand in a room: cut the house open at its floor, put the camera in a
-  // corner at eye height and look across to the far side.
-  focusRoom(box, level = 0, instant = false) {
-    if (!this.model) return;
-    this.setMode("interior", level);
-    let base = 0;
-    const g = this.model.getObjectByName(`level_${level}`);
-    if (g) {
-      const bb = new THREE.Box3().setFromObject(g);
-      if (!bb.isEmpty()) base = bb.min.y;
-    }
-    const local = (x, y, h) => this.model.localToWorld(new THREE.Vector3(x, h, -y));
-    const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
-    const w = box.x1 - box.x0, d = box.y1 - box.y0;
-    const floorY = base - this.model.position.y;
-    // From above and outside the room's corner, looking down into it: a doll's-house view.
-    // Far enough that the whole room, and a little around it, fits the frame.
-    const fov = (this.camera.fov * Math.PI) / 180;
-    const fit = (Math.max(w, d) + 2) / (2 * Math.tan(fov / 2)) / Math.min(1, this.camera.aspect || 1);
-    const eye = local(cx - 0.3 * fit, cy - 0.5 * fit, floorY + 0.8 * fit);
-    const at = local(cx, cy, floorY + 0.4);
+  // Smoothly glide camera & controls to a target pose.
+  _glideCamera(eye, at, instant = false, ms = 750) {
     this.controls.autoRotate = false;
-    if (instant) {
-      this.camera.position.copy(eye); this.controls.target.copy(at); this.controls.update();
+    if (instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.camera.position.copy(eye);
+      this.controls.target.copy(at);
+      this.controls.update();
       return;
     }
     const from = this.camera.position.clone(), t0 = this.controls.target.clone();
     const start = performance.now();
+    const glideId = (this._glideId = (this._glideId || 0) + 1);
     const step = (now) => {
-      const k = Math.min(1, (now - start) / 1000), e = 1 - Math.pow(1 - k, 3);
+      if (glideId !== this._glideId) return;
+      const k = Math.min(1, (now - start) / ms), e = 1 - Math.pow(1 - k, 3);
       this.camera.position.lerpVectors(from, eye, e);
       this.controls.target.lerpVectors(t0, at, e);
+      this.controls.update();
       if (k < 1) requestAnimationFrame(step);
     };
     requestAnimationFrame(step);
   }
 
+  _floorBase(level = 0) {
+    let base = 0;
+    const g = this.model?.getObjectByName(`level_${level}`);
+    if (g) {
+      const bb = new THREE.Box3().setFromObject(g);
+      if (!bb.isEmpty()) base = bb.min.y;
+    }
+    return base - (this.model?.position?.y || 0);
+  }
+
+  // Stand above a room corner looking down into it: a crisp architectural dollhouse view.
+  focusRoom(box, level = 0, instant = false) {
+    if (!this.model) return;
+    this.camera.fov = 34;
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = 1.2;
+    this.controls.maxDistance = Math.max(this.span || 20, 12) * 3;
+    this.controls.maxPolarAngle = Math.PI * 0.49;
+    this.setMode("interior", level);
+    const local = (x, y, h) => this.model.localToWorld(new THREE.Vector3(x, h, -y));
+    const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+    const w = box.x1 - box.x0, d = box.y1 - box.y0;
+    const floorY = this._floorBase(level);
+    this._lastRoomWorld = local(cx, cy, floorY + 2.35);
+    if (this.roomLight) this.roomLight.position.copy(this._lastRoomWorld);
+    const fov = (this.camera.fov * Math.PI) / 180;
+    const fit = (Math.max(w, d) + 2.0) / (2 * Math.tan(fov / 2)) / Math.min(1, this.camera.aspect || 1);
+    const eye = local(cx - 0.34 * fit, cy - 0.52 * fit, floorY + 0.82 * fit);
+    const at = local(cx, cy, floorY + 0.55);
+    this._glideCamera(eye, at, instant, 820);
+  }
+
+  // Step right inside a room at eye height (1.55 m) with a wide architectural lens
+  // so you can inspect wall treatments, curtains, ceilings and furniture up close.
+  // Supports corner = 0..3 (SW, SE, NE, NW) so users can orbit all 4 walls cleanly.
+  focusRoomEyeLevel(box, level = 0, instant = false, corner = 0) {
+    if (!this.model) return;
+    this.camera.fov = 56;
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = 0.25;
+    this.controls.maxDistance = 12;
+    this.controls.maxPolarAngle = Math.PI * 0.82;
+    this.setMode("interior", level);
+    const local = (x, y, h) => this.model.localToWorld(new THREE.Vector3(x, h, -y));
+    const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+    const w = box.x1 - box.x0, d = box.y1 - box.y0;
+    const floorY = this._floorBase(level);
+    this._lastRoomWorld = local(cx, cy, floorY + 2.35);
+    if (this.roomLight) this.roomLight.position.copy(this._lastRoomWorld);
+    const padX = Math.min(0.55, w * 0.18), padY = Math.min(0.55, d * 0.18);
+    const cIdx = ((corner % 4) + 4) % 4;
+    const ex = (cIdx === 0 || cIdx === 3) ? box.x0 + padX : box.x1 - padX;
+    const ey = (cIdx === 0 || cIdx === 1) ? box.y0 + padY : box.y1 - padY;
+    const ax = cx + ((cIdx === 0 || cIdx === 3) ? w * 0.14 : -w * 0.14);
+    const ay = cy + ((cIdx === 0 || cIdx === 1) ? d * 0.14 : -d * 0.14);
+    const eye = local(ex, ey, floorY + 1.55);
+    const at = local(ax, ay, floorY + 1.15);
+    this._glideCamera(eye, at, instant, 750);
+  }
+
+  // Auto-zoom camera inside the room aimed directly at the surface or piece the user opened!
+  focusRoomSurface(box, targetKind = "room", level = 0, itemPos = null) {
+    if (!this.model || !box) return;
+    const isCeiling = /^(ceiling|cove|lighting|light_mood|fixture)/.test(targetKind);
+    const isFloor = /^(floor|rug)/.test(targetKind);
+    const isCurtain = /^(curtain)/.test(targetKind);
+    const isWall = /^(wall|accent|wall_art)/.test(targetKind);
+
+    this.camera.fov = isCeiling || isWall || isCurtain || itemPos ? 54 : 42;
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = 0.25;
+    this.controls.maxDistance = Math.max(this.span || 20, 12) * 2.8;
+    this.controls.maxPolarAngle = isCeiling ? Math.PI * 0.88 : Math.PI * 0.78;
+    this.setMode("interior", level);
+    if (isCeiling) this.setCeilingVisible(true);
+
+    const local = (x, y, h) => this.model.localToWorld(new THREE.Vector3(x, h, -y));
+    const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+    const w = box.x1 - box.x0, d = box.y1 - box.y0;
+    const floorY = this._floorBase(level);
+    this._lastRoomWorld = local(cx, cy, floorY + 2.35);
+    if (this.roomLight) this.roomLight.position.copy(this._lastRoomWorld);
+
+    const padX = Math.min(0.48, w * 0.16), padY = Math.min(0.48, d * 0.16);
+    let eye, at;
+    if (itemPos) {
+      // Frame a specific furniture piece from across the room
+      const sx = itemPos.x < cx ? 1 : -1;
+      const sy = itemPos.y < cy ? 1 : -1;
+      const ex = Math.max(box.x0 + 0.35, Math.min(box.x1 - 0.35, itemPos.x + sx * Math.max(1.5, w * 0.42)));
+      const ey = Math.max(box.y0 + 0.35, Math.min(box.y1 - 0.35, itemPos.y + sy * Math.max(1.5, d * 0.42)));
+      eye = local(ex, ey, floorY + 1.55);
+      at = local(itemPos.x, itemPos.y, floorY + 0.65);
+    } else if (isCeiling) {
+      eye = local(box.x0 + padX, box.y0 + padY, floorY + 1.10);
+      at = local(cx + w * 0.08, cy + d * 0.08, floorY + 2.45);
+    } else if (isFloor) {
+      eye = local(cx - w * 0.28, cy - d * 0.44, floorY + 2.55);
+      at = local(cx, cy, floorY + 0.18);
+    } else if (isCurtain) {
+      eye = local(cx - w * 0.20, box.y0 + padY, floorY + 1.48);
+      at = local(cx + w * 0.10, box.y1 - 0.25, floorY + 1.45);
+    } else {
+      eye = local(box.x0 + padX, box.y0 + padY, floorY + 1.52);
+      at = local(cx + w * 0.12, cy + d * 0.12, floorY + (isWall ? 1.38 : 0.95));
+    }
+    this._glideCamera(eye, at, false, 680);
+  }
+
+  // Full cutaway view of one floor so you see how every room flows together.
+  focusFloor(level = 0, instant = false) {
+    if (!this.model) return;
+    this.camera.fov = 34;
+    this.camera.updateProjectionMatrix();
+    this.controls.minDistance = 2.0;
+    this.controls.maxDistance = Math.max(this.span || 20, 12) * 3.5;
+    this.controls.maxPolarAngle = Math.PI * 0.49;
+    this.setMode("interior", level);
+    const box = this._levelBox(level);
+    if (box.isEmpty()) return;
+    const centre = box.getCenter(new THREE.Vector3());
+    const size = box.getSize(new THREE.Vector3());
+    const span = Math.max(size.x, size.z) * 1.15;
+    this._lastRoomWorld = new THREE.Vector3(centre.x, box.min.y + 2.4, centre.z);
+    if (this.roomLight) this.roomLight.position.copy(this._lastRoomWorld);
+    const fov = (this.camera.fov * Math.PI) / 180;
+    const dist = (span / (2 * Math.tan(fov / 2))) / Math.min(1, this.camera.aspect || 1) * 1.12;
+    const eye = new THREE.Vector3(centre.x + dist * 0.48, box.min.y + dist * 0.84, centre.z + dist * 0.56);
+    const at = new THREE.Vector3(centre.x, box.min.y + 0.6, centre.z);
+    this._glideCamera(eye, at, instant, 750);
+  }
+
+  // ── Luxury Architectural Showcase API (time-of-day, floor hover, 360° room, viewpoints) ──
+
+  onFrame(cb) {
+    this._frameCbs.add(cb);
+    return () => this._frameCbs.delete(cb);
+  }
+
+  snapshotDataUrl() {
+    this.renderer.render(this.scene, this.orthoKind ? this.ortho : this.camera);
+    try { return this.renderer.domElement.toDataURL("image/jpeg", 0.84); } catch { return ""; }
+  }
+
+  // Convert plan-space (x, y) + floor-relative height to host screen pixels.
+  projectPlanPoint(x, y, level = 0, heightOffset = 1.65) {
+    if (!this.model) return null;
+    const floorY = this._floorBase(level);
+    const wv = this.model.localToWorld(new THREE.Vector3(x, floorY + heightOffset, -y));
+    wv.project(this.orthoKind ? this.ortho : this.camera);
+    const W = this.host.clientWidth, H = this.host.clientHeight;
+    return {
+      x: (wv.x * 0.5 + 0.5) * W,
+      y: (-wv.y * 0.5 + 0.5) * H,
+      visible: wv.z >= -1 && wv.z <= 1 && wv.x >= -1.08 && wv.x <= 1.08 && wv.y >= -1.08 && wv.y <= 1.08,
+    };
+  }
+
+  // Provide room centers [{ x, y, level }] so multi-room architectural warm lights
+  // illuminate the active floor as evening/night falls.
+  setRoomLightAnchors(anchors = []) {
+    this._roomAnchors = anchors;
+    while (this.roomLights.length < 8) {
+      const pl = new THREE.PointLight(0xffd29a, 0.0, 12, 1.45);
+      this.scene.add(pl);
+      this.roomLights.push(pl);
+    }
+    if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
+  }
+
+  // Continuous time-of-day lighting (6.0 = 6 AM sunrise, 17.25 = 5:15 PM golden, 20.0 = 8 PM night).
+  setTimeOfDay(hour = 17.25) {
+    const h = Math.max(6.0, Math.min(22.5, Number(hour) || 17.25));
+    this._timeHour = h;
+    if (this.sky?._canvas) {
+      drawSkyForHour(this.sky._canvas, h);
+      this.sky.needsUpdate = true;
+    }
+    const isCutaway = this.mode === "interior" && !this._room360;
+    const isDark = h >= 18.4;
+    const duskT = Math.max(0, Math.min(1, (h - 16.0) / 3.4));   // 0 at 4pm -> 1 at 7:24pm
+    const nightT = Math.max(0, Math.min(1, (h - 18.2) / 1.8));  // 0 at 6:12pm -> 1 at 8pm
+    const goldenT = Math.max(0, 1 - Math.abs(h - 17.25) / 1.85);
+
+    // Sun arc from East (6 AM) through Zenith (12:30 PM) to low West (6:45 PM)
+    const span = this.span || 22;
+    const dayFrac = Math.max(0.03, Math.min(0.97, (h - 6.0) / 13.0));
+    const elev = Math.sin(Math.PI * dayFrac);
+    const azim = Math.PI * (0.12 + 0.78 * dayFrac);
+    if (nightT < 0.9) {
+      this.sun.position.set(
+        Math.cos(azim) * span * 1.4,
+        Math.max(span * 0.22, elev * span * 1.45),
+        Math.sin(azim) * span * 0.95 + span * 0.35,
+      );
+    } else {
+      // Soft architectural moonlight angle
+      this.sun.position.set(-span * 0.7, span * 1.35, span * 0.85);
+    }
+
+    const sunDay = new THREE.Color(0xfff1dc);
+    const sunGold = new THREE.Color(0xffb468);
+    const sunMoon = new THREE.Color(0x7c97c8);
+    const sunCol = sunDay.clone().lerp(sunGold, goldenT * 0.92).lerp(sunMoon, nightT);
+    this.sun.color.copy(sunCol);
+    this.sun.intensity = Math.max(0.22, (2.25 * (0.35 + 0.65 * elev)) * (1 - nightT * 0.86));
+
+    const hemiDay = new THREE.Color(0xdde6ee);
+    const hemiGold = new THREE.Color(0xf6cfa8);
+    const hemiNight = new THREE.Color(0x3a4a6e);
+    this.hemi.color.copy(hemiDay).lerp(hemiGold, goldenT * 0.7).lerp(hemiNight, nightT);
+    const gDay = new THREE.Color(0x6b604e);
+    const gNight = new THREE.Color(0x1a1612);
+    this.hemi.groundColor.copy(gDay).lerp(gNight, duskT);
+    this.hemi.intensity = (isCutaway ? 0.78 : 0.92) * (1 - nightT * 0.76) + 0.16;
+    this.fill.intensity = 0.42 * (1 - nightT * 0.72) + 0.08;
+
+    this.scene.environmentIntensity = Math.max(0.14, 1.0 - nightT * 0.82);
+    this.renderer.toneMappingExposure = 1.04 - nightT * 0.06;
+
+    // Sky, atmospheric sunset haze & surround ground smoothly match the hour
+    if (this.sky) this.scene.background = this.sky;
+    const showFog = this.showcase && !this.orthoKind && !this._room360 && this.mode !== "interior";
+    if (showFog) {
+      const fogDay = new THREE.Color(0xcfc8bc);
+      const fogGold = new THREE.Color(0xe6a874);
+      const fogNight = new THREE.Color(0x0f1524);
+      const fogCol = fogDay.clone().lerp(fogGold, goldenT * 0.85).lerp(fogNight, nightT);
+      const density = 0.0042 + goldenT * 0.0022 + nightT * 0.0026;
+      if (!this.scene.fog) this.scene.fog = new THREE.FogExp2(fogCol.getHex(), density);
+      else { this.scene.fog.color.copy(fogCol); this.scene.fog.density = density; }
+    } else {
+      this.scene.fog = null;
+    }
+
+    // Golden-hour horizon sun halo billboard
+    if (this.sunGlow) {
+      this.sunGlow.position.copy(this.sun.position).multiplyScalar(2.4);
+      const haloSize = span * 1.45;
+      this.sunGlow.scale.set(haloSize, haloSize, 1);
+      this.sunGlow.material.opacity = showFog ? Math.max(0, goldenT * 0.62 * (1 - nightT)) : 0.0;
+    }
+
+    if (this.ground) {
+      this.ground.material.opacity = 1;
+      const grDay = new THREE.Color(0x888172);
+      const grGold = new THREE.Color(0x6b5c49);
+      const grNight = new THREE.Color(0x161922);
+      this.ground.material.color.copy(grDay).lerp(grGold, goldenT * 0.65).lerp(grNight, nightT);
+    }
+
+    // Warm interior fixtures & exterior glowing glass ramp smoothly after 4:30 PM!
+    const lampGlow = 0.25 + duskT * 2.1 + nightT * 2.1;
+    for (const m of this.lamps || []) m.emissiveIntensity = lampGlow;
+    const haloAlpha = Math.min(0.65, 0.14 + duskT * 0.34 + nightT * 0.26);
+    for (const sp of this.lampHalos || []) {
+      const lvStr = sp.userData.lvlMatch;
+      const hiddenLv = lvStr != null && this.mode === "interior" && +lvStr > (this.modeLevel || 0);
+      const ceilingHidden = lvStr != null && this.mode === "interior" && !this.ceilingVisible && !this._walk && !this._room360 && duskT <= 0.25;
+      sp.visible = !hiddenLv && !ceilingHidden;
+      sp.material.opacity = sp.visible ? haloAlpha : 0;
+    }
+    const extGlow = this.mode !== "interior" ? (duskT * 0.45 + nightT * 0.85) : 0;
+    for (const m of this.panes || []) {
+      m.emissive.setHex(extGlow > 0.05 ? 0xffbf73 : 0x000000);
+      m.emissiveIntensity = extGlow;
+      m.opacity = extGlow > 0.05 ? Math.min(0.86, 0.34 + extGlow * 0.42) : 0.32;
+    }
+
+    // Show interior light meshes whenever evening/night OR ceiling is visible
+    if (this.model) {
+      const showL = this.mode !== "interior" || !!this.ceilingVisible || duskT > 0.25;
+      this.model.traverse((o) => {
+        if (o.isMesh && /__lights__/.test(o.name)) o.visible = showL;
+      });
+    }
+
+    // Position warm multi-room architectural lights on the active floor
+    const activeLv = this.mode === "interior" ? (this.modeLevel || 0) : 0;
+    const wantLights = this._room360
+      ? 0
+      : (this.mode === "interior" ? (0.55 + duskT * 2.8 + nightT * 4.4) : (duskT * 0.9 + nightT * 2.2));
+    const onFloor = (this._roomAnchors || []).filter((a) => a.level === activeLv);
+    const list = onFloor.length ? onFloor : (this._roomAnchors || []);
+    const floorY = this.model ? this._floorBase(activeLv) : 0;
+    for (let i = 0; i < this.roomLights.length; i++) {
+      const pl = this.roomLights[i];
+      const a = list[i];
+      if (a && this.model && wantLights > 0.05) {
+        const wp = this.model.localToWorld(new THREE.Vector3(a.x, floorY + 2.35, -a.y));
+        pl.position.copy(wp);
+        pl.intensity = wantLights;
+        pl.distance = 13;
+      } else {
+        pl.intensity = 0;
+      }
+    }
+    if (this._room360) {
+      this.roomLight.intensity = 3.2 + duskT * 3.4 + nightT * 3.8;
+      this.roomLight.distance = 16;
+    } else {
+      this.roomLight.intensity = isDark && this.mode === "interior" && !list.length ? 7.5 : 0;
+    }
+  }
+
+  // Raycast which floor (`level_0`, `level_1`, ...) the pointer hovers on the exterior building.
+  levelAt(clientX, clientY) {
+    if (!this.model) return null;
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    const ray = (this._ray ||= new THREE.Raycaster());
+    ray.setFromCamera(ndc, this.camera);
+    const meshes = [];
+    this.model.traverse((o) => { if (o.isMesh && o.visible && /^level_\d+__/.test(o.name)) meshes.push(o); });
+    for (const hit of ray.intersectObjects(meshes, false)) {
+      const m = /^level_(\d+)__/.exec(hit.object.name);
+      if (m) return +m[1];
+    }
+    return null;
+  }
+
+  // Softly illuminate a hovered floor on the exterior building in warm champagne gold.
+  highlightLevel(levelIndex) {
+    if (this._litLevel === levelIndex) return;
+    this._litLevel = levelIndex;
+    this.model?.traverse((o) => {
+      if (!o.isMesh || !/^level_\d+__/.test(o.name)) return;
+      const m = /^level_(\d+)__/.exec(o.name);
+      const on = levelIndex !== null && levelIndex !== undefined && m && +m[1] === levelIndex;
+      for (const mat of [].concat(o.material)) {
+        if (!mat?.emissive || this.lamps?.includes(mat) || this.panes?.includes(mat)) continue;
+        mat.userData.lvGlow ??= { c: mat.emissive.getHex(), i: mat.emissiveIntensity };
+        if (on) { mat.emissive.setHex(0xd6a65a); mat.emissiveIntensity = 0.24; }
+        else { mat.emissive.setHex(mat.userData.lvGlow.c); mat.emissiveIntensity = mat.userData.lvGlow.i; }
+      }
+    });
+  }
+
+  // Enter live interactive 360° eye-level camera right inside a specific room!
+  enterRoom360(box, level = 0, { onAzimuth } = {}) {
+    if (!this.model) return;
+    if (!this._room360) {
+      this._room360Saved = {
+        pos: this.camera.position.clone(),
+        target: this.controls.target.clone(),
+        fov: this.camera.fov,
+        mode: this.mode || "interior",
+        level: this.modeLevel || 0,
+        ceil: this.ceilingVisible,
+      };
+    } else {
+      this._unbind360?.();
+    }
+    this.highlightLevel(null);
+    this.setMode("interior", level);
+    this.setCeilingVisible(true);
+
+    const floorY = this._floorBase(level);
+    const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
+    const eye = this.model.localToWorld(new THREE.Vector3(cx, floorY + 1.50, -cy));
+    this.roomLight.position.copy(this.model.localToWorld(new THREE.Vector3(cx, floorY + 2.38, -cy)));
+
+    this.controls.enabled = false;
+    this.controls.autoRotate = false;
+    this.camera.fov = 64;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(eye);
+
+    const state = (this._room360 = {
+      eye,
+      yaw: 0.72,
+      pitch: -0.04,
+      targetYaw: 0.72,
+      targetPitch: -0.04,
+      autoPan: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      dragging: false,
+      lastX: 0,
+      lastY: 0,
+      onAzimuth,
+    });
+
+    const dom = this.renderer.domElement;
+    const onDown = (e) => {
+      state.dragging = true;
+      state.autoPan = false;
+      state.lastX = e.clientX;
+      state.lastY = e.clientY;
+      dom.setPointerCapture?.(e.pointerId);
+    };
+    const onMove = (e) => {
+      if (!state.dragging) return;
+      const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+      state.lastX = e.clientX; state.lastY = e.clientY;
+      state.targetYaw += dx * 0.0062;
+      state.targetPitch = Math.max(-0.62, Math.min(0.62, state.targetPitch + dy * 0.0048));
+    };
+    const onUp = (e) => {
+      state.dragging = false;
+      try { dom.releasePointerCapture?.(e.pointerId); } catch {}
+    };
+    const onWheel = (e) => {
+      e.preventDefault();
+      this.camera.fov = Math.max(42, Math.min(78, this.camera.fov + e.deltaY * 0.03));
+      this.camera.updateProjectionMatrix();
+    };
+    dom.addEventListener("pointerdown", onDown);
+    dom.addEventListener("pointermove", onMove);
+    dom.addEventListener("pointerup", onUp);
+    dom.addEventListener("pointercancel", onUp);
+    dom.addEventListener("wheel", onWheel, { passive: false });
+    this._unbind360 = () => {
+      dom.removeEventListener("pointerdown", onDown);
+      dom.removeEventListener("pointermove", onMove);
+      dom.removeEventListener("pointerup", onUp);
+      dom.removeEventListener("pointercancel", onUp);
+      dom.removeEventListener("wheel", onWheel);
+    };
+
+    if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
+    else this.roomLight.intensity = 5.2;
+  }
+
+  exitRoom360() {
+    if (!this._room360) return;
+    this._unbind360?.();
+    this._unbind360 = null;
+    this._room360 = null;
+    const s = this._room360Saved;
+    this._room360Saved = null;
+    this.controls.enabled = true;
+    if (s) {
+      this.camera.fov = s.fov;
+      this.camera.updateProjectionMatrix();
+      this.setCeilingVisible(s.ceil);
+      this.setMode(s.mode, s.level);
+      this._glideCamera(s.pos, s.target, false, 580);
+    }
+    if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
+  }
+
+  // Curated cinematic exterior viewpoints for Exterior & Arrival modes.
+  flyToViewpoint(kind = "hero", road = [0, 1], instant = false) {
+    if (!this.model) return;
+    this.highlightLevel(null);
+    this.camera.fov = kind === "entrance" ? 38 : 32;
+    this.camera.updateProjectionMatrix();
+    this.controls.maxPolarAngle = kind === "entrance" ? Math.PI * 0.51 : Math.PI * 0.49;
+    this.setMode("exterior", 0);
+    const box = new THREE.Box3().setFromObject(this.model);
+    const size = box.getSize(new THREE.Vector3());
+    const span = this.span || Math.max(size.x, size.z, size.y * 1.5);
+    const narrow = Math.max(1, 1 / (this.camera.aspect || 1)) ** 0.85;
+    const baseDist = span / (2 * Math.tan((this.camera.fov * Math.PI) / 360)) * 1.25 * narrow;
+    const a0 = Math.atan2(-(road?.[1] ?? 1), road?.[0] ?? 0);
+    let eye, at;
+    if (kind === "entrance") {
+      // Dramatic low architectural arrival shot looking up at the main entrance
+      const d = Math.max(span * 0.72, baseDist * 0.62);
+      eye = new THREE.Vector3(Math.cos(a0 + 0.22) * d, Math.max(1.8, size.y * 0.24), Math.sin(a0 + 0.22) * d);
+      at = new THREE.Vector3(0, size.y * 0.34, 0);
+    } else if (kind === "garden") {
+      // Three-quarter garden/lawn perspective showing footpaths & greenery
+      const d = baseDist * 0.88;
+      eye = new THREE.Vector3(Math.cos(a0 - 0.85) * d, size.y * 0.55 + d * 0.22, Math.sin(a0 - 0.85) * d);
+      at = new THREE.Vector3(0, size.y * 0.28, 0);
+    } else if (kind === "rear") {
+      const d = baseDist * 0.92;
+      eye = new THREE.Vector3(Math.cos(a0 + Math.PI - 0.42) * d, size.y * 0.65 + d * 0.28, Math.sin(a0 + Math.PI - 0.42) * d);
+      at = new THREE.Vector3(0, size.y * 0.28, 0);
+    } else if (kind === "side") {
+      const d = baseDist * 0.90;
+      eye = new THREE.Vector3(Math.cos(a0 + Math.PI * 0.52) * d, size.y * 0.50 + d * 0.24, Math.sin(a0 + Math.PI * 0.52) * d);
+      at = new THREE.Vector3(0, size.y * 0.30, 0);
+    } else if (kind === "aerial") {
+      const d = baseDist * 1.08;
+      eye = new THREE.Vector3(Math.cos(a0 + 0.62) * d * 0.78, d * 0.92, Math.sin(a0 + 0.62) * d * 0.78);
+      at = new THREE.Vector3(0, size.y * 0.14, 0);
+    } else {
+      // Default hero 3/4 establishing shot
+      const d = baseDist * 1.02;
+      eye = new THREE.Vector3(Math.cos(a0 + 0.58) * d, d * 0.42, Math.sin(a0 + 0.58) * d);
+      at = new THREE.Vector3(0, size.y * 0.30, 0);
+    }
+    this._glideCamera(eye, at, instant, 820);
+  }
+
+  // Continuous scroll-driven architectural walkthrough along a Catmull-Rom spline
+  // (street approach -> front door -> living -> dining -> kitchen -> garden -> hero reveal).
+  startWalkthroughPath(waypoints = [], { onProgress } = {}) {
+    if (!this.model || waypoints.length < 2) return;
+    this.stopWalkthroughPath();
+    if (this._room360) this.exitRoom360();
+    this.highlightLevel(null);
+    this.setMode("exterior", 0);
+    this.setCeilingVisible(true);
+    this.controls.enabled = false;
+    this.controls.autoRotate = false;
+
+    const toWorld = ([x, h, py]) => this.model.localToWorld(new THREE.Vector3(x, h, -py));
+    const eyePts = waypoints.map((w) => toWorld(w.pos));
+    const lookPts = waypoints.map((w) => toWorld(w.look));
+    const eyeCurve = new THREE.CatmullRomCurve3(eyePts, false, "centripetal", 0.5);
+    const lookCurve = new THREE.CatmullRomCurve3(lookPts, false, "centripetal", 0.5);
+
+    const wState = (this._walk = {
+      eyeCurve,
+      lookCurve,
+      waypoints,
+      curT: 0,
+      targetT: 0,
+      auto: false,
+      lastNow: performance.now(),
+      parallaxX: 0,
+      parallaxY: 0,
+      onProgress,
+      lastReportedT: -1,
+    });
+
+    const dom = this.renderer.domElement;
+    let touchY = null;
+    const onWheel = (e) => {
+      e.preventDefault();
+      wState.auto = false;
+      const step = Math.sign(e.deltaY) * Math.min(0.028, Math.max(0.008, Math.abs(e.deltaY) * 0.00022));
+      wState.targetT = Math.max(0, Math.min(1, wState.targetT + step));
+    };
+    const onMove = (e) => {
+      const r = dom.getBoundingClientRect();
+      wState.parallaxX = ((e.clientX - r.left) / Math.max(1, r.width) - 0.5) * 0.14;
+      wState.parallaxY = ((e.clientY - r.top) / Math.max(1, r.height) - 0.5) * -0.07;
+    };
+    const onTouchStart = (e) => { if (e.touches.length === 1) touchY = e.touches[0].clientY; };
+    const onTouchMove = (e) => {
+      if (e.touches.length !== 1 || touchY === null) return;
+      e.preventDefault();
+      wState.auto = false;
+      const dy = touchY - e.touches[0].clientY;
+      touchY = e.touches[0].clientY;
+      wState.targetT = Math.max(0, Math.min(1, wState.targetT + dy * 0.0014));
+    };
+    const onTouchEnd = () => { touchY = null; };
+    dom.addEventListener("wheel", onWheel, { passive: false });
+    dom.addEventListener("pointermove", onMove);
+    dom.addEventListener("touchstart", onTouchStart, { passive: true });
+    dom.addEventListener("touchmove", onTouchMove, { passive: false });
+    dom.addEventListener("touchend", onTouchEnd);
+    this._unbindWalk = () => {
+      dom.removeEventListener("wheel", onWheel);
+      dom.removeEventListener("pointermove", onMove);
+      dom.removeEventListener("touchstart", onTouchStart);
+      dom.removeEventListener("touchmove", onTouchMove);
+      dom.removeEventListener("touchend", onTouchEnd);
+    };
+
+    // Snap initial pose immediately
+    this.camera.fov = 52;
+    this.camera.updateProjectionMatrix();
+    this.camera.position.copy(eyeCurve.getPoint(0));
+    this.camera.lookAt(lookCurve.getPoint(0));
+    if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
+    wState.onProgress?.(0, false);
+  }
+
+  setWalkthroughProgress(t, instant = false) {
+    if (!this._walk) return;
+    const clamped = Math.max(0, Math.min(1, Number(t) || 0));
+    this._walk.targetT = clamped;
+    if (instant) this._walk.curT = clamped;
+  }
+
+  setWalkthroughAuto(on) {
+    if (!this._walk) return;
+    this._walk.auto = !!on;
+    this._walk.lastNow = performance.now();
+    if (on && this._walk.targetT >= 0.98) {
+      this._walk.targetT = 0;
+      this._walk.curT = 0;
+    }
+  }
+
+  setWalkthroughSpeed(mult = 1.0) {
+    if (!this._walk) return;
+    this._walk.speed = Math.max(0.35, Math.min(2.5, Number(mult) || 1.0));
+  }
+
+  stopWalkthroughPath() {
+    if (!this._walk) return;
+    this._unbindWalk?.();
+    this._unbindWalk = null;
+    this._walk = null;
+    this.controls.enabled = true;
+    this.camera.fov = 34;
+    this.camera.updateProjectionMatrix();
+    if (this.renderer) this.renderer.toneMappingExposure = 1.08;
+    if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
+  }
+
+  _updateDoors(camPos, dt = 0.016) {
+    this._doorSwinging = false;
+    if (!this.doorPivots?.length) return;
+    const openActive = !!(this._walk || this._room360 || this.mode === "exterior" || this.mode === "interior");
+    const tmp = this._doorTmp || (this._doorTmp = new THREE.Vector3());
+    for (const dp of this.doorPivots) {
+      dp.node.getWorldPosition(tmp);
+      const dist = tmp.distanceTo(camPos);
+      const reach = dp.isGate ? 8.5 : 4.6;
+      const shouldOpen = openActive && dist < reach && (this._walk || this._room360 || dp.isGate || this.camera.fov >= 50);
+      const target = shouldOpen ? dp.swingSign * 1.48 : 0.0;
+      if (shouldOpen && Math.abs(target - dp.angle) > 0.12 && dist < 4.4) {
+        this._doorSwinging = true;
+      }
+      dp.angle += (target - dp.angle) * Math.min(1, dt * 2.5);
+      dp.node.rotation.y = dp.angle;
+    }
+  }
+
   _tick(now) {
     this.raf = requestAnimationFrame(this._tick);
-    this.controls.update();
+    const ts = now || performance.now();
+    const dt = Math.min(0.05, Math.max(0.001, (ts - (this._lastTickMs || ts)) / 1000));
+    this._lastTickMs = ts;
+
+    // Subtle organic VFX shimmer on pool water & garden fire bowls
+    for (const wm of this.waterMats || []) {
+      wm.roughness = 0.08 + Math.sin(ts * 0.0024) * 0.035;
+    }
+    for (const fm of this.fireMats || []) {
+      fm.emissiveIntensity = 1.65 + Math.sin(ts * 0.017) * 0.35 + Math.cos(ts * 0.029) * 0.22;
+    }
+
+    if (this._walk) {
+      const w = this._walk;
+      w.lastNow = ts;
+      const curIdx = Math.min(w.waypoints.length - 1, Math.floor(w.curT * (w.waypoints.length - 1) + 0.35));
+      const curWp = w.waypoints[curIdx];
+      if (w.auto) {
+        // Deliberate cinematic pacing: slow down smoothly for indoor rooms & active door openings
+        const doorSlow = this._doorSwinging ? 0.62 : 1.0;
+        const paceMul = (curWp?.slow ? 0.54 : curWp?.indoor ? 0.68 : 1.0) * (w.speed || 1.0) * doorSlow;
+        w.targetT = Math.min(1, w.targetT + dt * 0.0155 * paceMul); // ~60–70s deliberate cinematic walkthrough
+        if (w.targetT >= 1) w.auto = false;
+      }
+      w.curT += (w.targetT - w.curT) * Math.min(1, dt * 4.4);
+      const t = Math.max(0, Math.min(1, w.curT));
+      const pos = w.eyeCurve.getPoint(t);
+      const look = w.lookCurve.getPoint(t);
+      // Gentle natural walk cadence
+      pos.y += Math.sin(t * 96.0) * 0.009;
+      // Subtle living parallax when moving cursor
+      const dir = look.clone().sub(pos);
+      const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+      const targetLook = look.clone()
+        .addScaledVector(right, w.parallaxX * dir.length())
+        .add(new THREE.Vector3(0, w.parallaxY * dir.length(), 0));
+      this.camera.position.copy(pos);
+      this.camera.lookAt(targetLook);
+
+      // Smoothly adjust lens FOV, interior warm fill & filmic exposure based on indoor vs street waypoint
+      const wantFov = curWp?.indoor ? 62 : 50;
+      if (Math.abs(this.camera.fov - wantFov) > 0.12) {
+        this.camera.fov += (wantFov - this.camera.fov) * 0.055;
+        this.camera.updateProjectionMatrix();
+      }
+      const wantExp = curWp?.indoor ? 1.18 : 1.06;
+      if (this.renderer && Math.abs((this.renderer.toneMappingExposure || 1.08) - wantExp) > 0.005) {
+        this.renderer.toneMappingExposure += (wantExp - (this.renderer.toneMappingExposure || 1.08)) * 0.06;
+      }
+      if (curWp?.indoor) {
+        this.roomLight.position.set(pos.x, pos.y + 0.85, pos.z);
+        this.roomLight.intensity = 5.4;
+        this.roomLight.distance = 16;
+      } else {
+        this.roomLight.intensity = 0;
+      }
+      if (Math.abs(t - w.lastReportedT) > 0.002 || (!w.auto && w.lastReportedT < 1 && t > 0.99)) {
+        w.lastReportedT = t;
+        w.onProgress?.(t, w.auto);
+      }
+    } else if (this._room360) {
+      const s = this._room360;
+      if (s.autoPan && !s.dragging) s.targetYaw += 0.0011;
+      s.yaw += (s.targetYaw - s.yaw) * 0.14;
+      s.pitch += (s.targetPitch - s.pitch) * 0.14;
+      const look = new THREE.Vector3(
+        s.eye.x + Math.sin(s.yaw) * Math.cos(s.pitch),
+        s.eye.y + Math.sin(s.pitch),
+        s.eye.z + Math.cos(s.yaw) * Math.cos(s.pitch),
+      );
+      this.camera.position.copy(s.eye);
+      this.camera.lookAt(look);
+      if (s.onAzimuth) {
+        const deg = (((s.yaw * 180) / Math.PI) % 360 + 360) % 360;
+        s.onAzimuth(Math.round(deg));
+      }
+    } else {
+      this.controls.update();
+    }
+    this._updateDoors(this.camera.position, dt);
     this.renderer.render(this.scene, this.orthoKind ? this.ortho : this.camera);
-    this._pinsTick(now || performance.now());
+    this._pinsTick(ts);
     this._datumTick();
+    for (const cb of this._frameCbs) cb(ts);
   }
 
   dispose() {
+    this._unbindWalk?.();
+    this._unbind360?.();
+    this._frameCbs.clear();
     this.clearVastu();
     cancelAnimationFrame(this.raf);
     this.ro.disconnect();

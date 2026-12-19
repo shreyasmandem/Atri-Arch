@@ -158,7 +158,6 @@ class Settings(BaseSettings):
             "mistral": self.mistral_api_key,
             "together": self.together_api_key,
             "huggingface": self.huggingface_api_key,
-            "github": self.github_token,
             "nvidia": self.nvidia_api_key,
         }
         active = [name for name, key in mapping.items() if key.strip()]

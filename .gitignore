@@ -18,3 +18,6 @@ spans_raw_optimized.log
 
 # Exteriors claimed by houses at runtime (see aip/engines/experience/registry.py)
 backend/data/claimed_exteriors.json
+# Local runtime SQLite database
+backend/aip.db
+

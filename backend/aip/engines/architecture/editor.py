@@ -364,6 +364,21 @@ def apply_edits(plan: FloorPlan, ops: list[dict[str, Any]]) -> tuple[FloorPlan, 
                     # Where it went is where the plan says it is, so the controls show the truth.
                     new.site.pool_place = "" if got_place == "rear" else got_place
                     msg = f"{POOL_NAMES[got_kind].capitalize()} {POOL_PLACES[got_place][0].lower()}{POOL_PLACES[got_place][1:]}"
+            elif kind == "lawn":
+                from aip.engines.experience.landscape import ground_cover
+
+                share = round(float(op.get("share", 0.0)), 3)
+                if not 0.0 <= share <= 0.7:
+                    raise EditError("Lawn share must be between 0% and 70%.")
+                new.site.garden_share = share
+                cover = ground_cover(new)
+                actual = float(cover["shares"].get("lawn", 0.0))
+                if share <= 0.005:
+                    msg = "Lawn removed (clean paved setbacks)"
+                elif actual + 0.02 < share:
+                    msg = f"Lawn set to {round(actual * 100)}% (all open ground available round the house)"
+                else:
+                    msg = f"Lawn set to {round(share * 100)}%"
             else:
                 raise EditError(f"Unknown edit {kind!r}.")
             applied.append(msg)
@@ -399,14 +414,25 @@ def _ceiling_cap(plan: FloorPlan, level) -> float:
 
 
 def describe_rooms(plan: FloorPlan) -> list[dict[str, Any]]:
-    """What the editor lets a client pick from, floor by floor."""
+    """What the editor lets a client pick from, floor by floor.
+
+    Duplicate room names on the same level (two Bedrooms, two Stores, two
+    Bathrooms) are numbered sequentially so every option in the UI is distinct.
+    """
+    from collections import Counter
+
     out = []
     for lv in plan.levels:
         cap = round(_ceiling_cap(plan, lv), 2)
+        totals = Counter(r.display_name() for r in lv.rooms)
+        seen: Counter[str] = Counter()
         for r in lv.rooms:
+            base = r.display_name()
+            seen[base] += 1
+            label = f"{base} {seen[base]}" if totals[base] > 1 else base
             b = r.bbox
             out.append({
-                "id": r.id, "name": r.display_name(), "type": r.type.value, "level": lv.index,
+                "id": r.id, "name": label, "type": r.type.value, "level": lv.index,
                 "width": round(b.width, 2), "depth": round(b.height, 2), "area": round(r.area, 1),
                 "ceiling": round(r.ceiling_height, 2), "ceiling_max": cap, "fixed": r.type in FROZEN,
             })

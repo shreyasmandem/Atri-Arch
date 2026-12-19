@@ -203,10 +203,135 @@ const PATTERNS = {
     const n = noise(16, 8), f = noise(17, 120), g = noise(18, 400);
     return (u, v) => 0.5 + (n(u, v) - 0.5) * 0.3 + (f(u, v) - 0.5) * 0.16 + (g(u, v) - 0.5) * 0.14;
   } },
+  // Interior veined marble: crisp organic veins across large honed slabs.
+  marble: { size: 1.8, fn: () => {
+    const n = noise(41, 6), f = noise(42, 24), g = noise(43, 80);
+    return (u, v) => {
+      const warp = n(u, v) * 2.2 + f(u, v) * 0.65;
+      const vein = Math.pow(1 - Math.abs(Math.sin((u * 2.5 + v * 1.8 + warp) * Math.PI)), 9);
+      const fine = Math.pow(1 - Math.abs(Math.sin((u * 5 - v * 3 + warp * 1.4) * Math.PI)), 12) * 0.5;
+      const seam = (u * 2) % 1 < 0.008 || (v * 2) % 1 < 0.008 ? -0.10 : 0;
+      return 0.54 - vein * 0.24 - fine * 0.14 + (g(u, v) - 0.5) * 0.05 + seam;
+    };
+  } },
+  // Herringbone oak parquet: alternating 45° timber planks with warm grain.
+  herringbone: { size: 1.0, fn: () => {
+    const g = noise(44, 160);
+    return (u, v) => {
+      const a = (u + v) * 6, b = (u - v + 4) * 6;
+      const ia = Math.floor(a), ib = Math.floor(b);
+      const fa = a - ia, fb = b - ib;
+      const dir = (ia + ib) % 2 === 0;
+      const edge = dir ? (fa < 0.05 || fb < 0.025) : (fb < 0.05 || fa < 0.025);
+      if (edge) return 0.24;
+      const grain = Math.sin(((dir ? b : a) * 14 + hash(ia, ib) * 8) * Math.PI) * 0.05;
+      return 0.46 + hash(ia, ib) * 0.16 + grain + (g(u, v) - 0.5) * 0.08;
+    };
+  } },
+  // Artisan terrazzo: cast marble & stone aggregate chips over neutral cement.
+  terrazzo: { size: 0.9, fn: () => {
+    const n = noise(45, 16), f = noise(46, 54), g = noise(47, 140);
+    return (u, v) => {
+      const k1 = f(u, v), k2 = g(u, v);
+      if (k1 > 0.78) return 0.28;
+      if (k1 < 0.20) return 0.74;
+      if (k2 > 0.82) return 0.36;
+      return 0.52 + (n(u, v) - 0.5) * 0.10;
+    };
+  } },
+  // Heritage Athangudi / Moroccan geometric cement tile.
+  athangudi: { size: 0.6, fn: () => {
+    const n = noise(48, 40);
+    return (u, v) => {
+      const x = (u * 2) % 1, y = (v * 2) % 1;
+      if (x < 0.025 || y < 0.025) return 0.30;
+      const dx = Math.abs(x - 0.5), dy = Math.abs(y - 0.5);
+      const diamond = Math.abs(dx + dy - 0.36) < 0.045;
+      const centre = Math.hypot(dx, dy) < 0.12;
+      const corner = Math.hypot(Math.min(x, 1 - x), Math.min(y, 1 - y)) < 0.15;
+      const base = (diamond || centre || corner) ? 0.72 : 0.42;
+      return base + (n(u, v) - 0.5) * 0.08;
+    };
+  } },
+  // Vertical fluted timber panelling: rhythmic half-round flutes with deep shadow grooves.
+  fluted: { size: 0.8, fn: () => {
+    const g = noise(49, 140);
+    return (u, v) => {
+      const f = (u * 14) % 1;
+      const rib = Math.sin(f * Math.PI);
+      return 0.24 + rib * 0.46 + (g(u * 0.2, v) - 0.5) * 0.08;
+    };
+  } },
+  // Hand-brushed mineral limewash: broad organic tonal clouding.
+  limewash: { size: 2.2, fn: () => {
+    const a = noise(50, 5), b = noise(51, 14), c = noise(52, 64);
+    return (u, v) => 0.50 + (a(u, v) - 0.5) * 0.24 + (b(u, v) - 0.5) * 0.12 + (c(u, v) - 0.5) * 0.06;
+  } },
+  // Woven upholstery linen / bouclé textile.
+  fabric: { size: 0.45, fn: () => {
+    const n = noise(53, 80);
+    return (u, v) => {
+      const wx = Math.sin(u * 120 * Math.PI) * 0.06;
+      const wy = Math.sin(v * 120 * Math.PI) * 0.06;
+      return 0.50 + wx + wy + (n(u, v) - 0.5) * 0.12;
+    };
+  } },
+  // Woven dhurrie / braided jute rug texture.
+  rug_weave: { size: 0.7, fn: () => {
+    const n = noise(54, 60);
+    return (u, v) => {
+      const stripe = Math.sin(v * 32 * Math.PI) * 0.09;
+      const cross = Math.sin(u * 64 * Math.PI) * 0.04;
+      const band = (v * 3) % 1 < 0.08 ? 0.14 : 0;
+      return 0.48 + stripe + cross + band + (n(u, v) - 0.5) * 0.10;
+    };
+  } },
+  // Classic architectural wainscoting panel seams.
+  wainscot: { size: 1.4, fn: () => {
+    const n = noise(55, 24);
+    return (u, v) => {
+      const fu = (u * 2) % 1, fv = (v * 2) % 1;
+      const mould = (fu > 0.08 && fu < 0.11) || (fu > 0.89 && fu < 0.92) || (fv > 0.08 && fv < 0.11) || (fv > 0.89 && fv < 0.92);
+      return (mould ? 0.34 : 0.52) + (n(u, v) - 0.5) * 0.07;
+    };
+  } },
+  // Large-format matte interior vitrified tile grid.
+  tile_grid: { size: 1.2, fn: () => {
+    const n = noise(56, 36);
+    return (u, v) => {
+      const fu = (u * 2) % 1, fv = (v * 2) % 1;
+      if (fu < 0.015 || fv < 0.015) return 0.36;
+      return 0.51 + (n(u, v) - 0.5) * 0.06;
+    };
+  } },
+  // Rippled swimming-pool water caustics.
+  water: { size: 1.8, fn: () => {
+    const n1 = noise(57, 18);
+    const n2 = noise(58, 34);
+    return (u, v) => 0.44 + Math.sin(u * 12 + n1(u, v) * 4) * 0.14 + (n2(u, v) - 0.5) * 0.24;
+  } },
 };
 
 // Material name (as the model names it) -> pattern and how strongly it shows.
 const RULES = [
+  [/int_floor_marble|int_counter_marble/, "marble", 0.72],
+  [/int_floor_herringbone/, "herringbone", 0.78],
+  [/int_floor_terrazzo/, "terrazzo", 0.75],
+  [/int_floor_athangudi/, "athangudi", 0.82],
+  [/int_floor_tile_grid/, "tile_grid", 0.55],
+  [/int_floor_timber|int_timber/, "timber", 0.62],
+  [/int_floor_paving/, "paving", 0.58],
+  [/int_floor_stone/, "stone", 0.65],
+  [/int_floor_concrete|int_accent_concrete/, "concrete", 0.65],
+  [/int_floor_slate/, "slate", 0.82],
+  [/int_floor_limewash|int_wall_limewash|int_accent_limewash/, "limewash", 0.55],
+  [/int_accent_fluted/, "fluted", 0.82],
+  [/int_accent_wainscot/, "wainscot", 0.58],
+  [/int_accent_brick/, "brick", 0.90],
+  [/int_accent_stone/, "stone", 0.82],
+  [/int_accent_fabric|int_fabric|int_drape/, "fabric", 0.45],
+  [/int_rug/, "rug_weave", 0.75],
+  [/int_wall_plaster|int_accent_plaster/, "plaster", 0.32],
   [/terracotta_tile/, "tiles", 0.9],
   [/acp_panel/, "acpanel", 0.7],
   [/curtain_glass/, "curtain", 0.55],
@@ -224,6 +349,7 @@ const RULES = [
   [/grass_pavers/, "grass", 0.9],
   [/solar_panel/, "solar", 0.8],
   [/paving/, "paving", 0.75],
+  [/pool_water/, "water", 0.48],
   [/lawn/, "lawn", 0.9],
   [/^plaster$|compound_wall|concrete_band|roof_plate|roof_screed|stone_sill/, "plaster", 0.55],
 ];
@@ -269,38 +395,128 @@ export function dress(mat) {
   mat.needsUpdate = true;
 }
 
-/** A small swatch of a finish in a colour, for the customise controls. */
+const swatchCache = new Map();
+let swatchScratch = null;
+
+/** A small swatch of a finish in a colour, for the customise controls.
+ *  Returns a lightweight cached <img> (rendered via one shared offscreen canvas)
+ *  so Chromium never hits GPU 2D-canvas eviction and turns swatches black. */
 export function swatch(kind, hex, size = 72) {
-  const c = document.createElement("canvas");
-  c.width = c.height = size;
-  const g = c.getContext("2d");
   const k = PATTERNS[kind] ? kind : "plaster";
-  // Show about a metre of the finish, tinted the way the shader tints it.
-  const m = Math.min(PX, PX / PATTERNS[k].size);
-  g.drawImage(texture(k).image, 0, 0, m, m, 0, 0, size, size);
-  const img = g.getImageData(0, 0, size, size);
-  const [r, gg, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  for (let i = 0; i < img.data.length; i += 4) {
-    const f = 0.3 + 1.4 * (img.data[i] / 255);
-    img.data[i] = Math.min(255, r * f); img.data[i + 1] = Math.min(255, gg * f); img.data[i + 2] = Math.min(255, b * f);
+  const safeHex = /^#[0-9a-f]{6}$/i.test(String(hex || "")) ? String(hex).toLowerCase() : "#cccccc";
+  const key = `${k}|${safeHex}|${size}`;
+  let url = swatchCache.get(key);
+  if (!url) {
+    if (!swatchScratch) swatchScratch = document.createElement("canvas");
+    swatchScratch.width = swatchScratch.height = size;
+    const g = swatchScratch.getContext("2d", { willReadFrequently: true });
+    const m = Math.min(PX, PX / PATTERNS[k].size);
+    g.clearRect(0, 0, size, size);
+    g.drawImage(texture(k).image, 0, 0, m, m, 0, 0, size, size);
+    const img = g.getImageData(0, 0, size, size);
+    const [r, gg, b] = [1, 3, 5].map((i) => parseInt(safeHex.slice(i, i + 2), 16));
+    for (let i = 0; i < img.data.length; i += 4) {
+      const f = 0.3 + 1.4 * (img.data[i] / 255);
+      img.data[i] = Math.min(255, r * f);
+      img.data[i + 1] = Math.min(255, gg * f);
+      img.data[i + 2] = Math.min(255, b * f);
+      img.data[i + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    url = swatchScratch.toDataURL("image/png");
+    swatchCache.set(key, url);
   }
-  g.putImageData(img, 0, 0);
-  return c;
+  const el = document.createElement("img");
+  el.src = url;
+  el.width = size;
+  el.height = size;
+  el.alt = "";
+  el.decoding = "async";
+  return el;
 }
 
 /** A daylight sky for the exterior: a clear zenith fading into a warm haze. */
 export function skyTexture() {
   const c = document.createElement("canvas");
   c.width = 4; c.height = 256;
-  const g = c.getContext("2d");
-  const grad = g.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, "#7f9fb8");
-  grad.addColorStop(0.55, "#c4ccc9");
-  grad.addColorStop(0.8, "#e4ddcd");
-  grad.addColorStop(1, "#d9cfbb");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 4, 256);
+  drawSkyForHour(c, 13.5);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
   return t;
+}
+
+function _lerpRgb(a, b, t) {
+  const r = Math.round(a[0] + (b[0] - a[0]) * t);
+  const g = Math.round(a[1] + (b[1] - a[1]) * t);
+  const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+  return `rgb(${r},${g},${bl})`;
+}
+
+/** Paint a continuous time-of-day architectural sky gradient (6:00 sunrise -> 17:15 golden -> 20:30 night). */
+export function drawSkyForHour(canvas, hour = 17.25) {
+  const h = Math.max(5.5, Math.min(23.0, Number(hour) || 13.5));
+  // Keyframes: [hour, zenithRGB, midRGB, horizonRGB, groundRGB]
+  const keys = [
+    [6.0,  [34, 48, 78],   [118, 102, 118], [229, 152, 108], [164, 122, 92]],
+    [9.5,  [94, 138, 178], [170, 192, 206], [226, 221, 206], [204, 195, 176]],
+    [13.5, [118, 154, 184],[190, 202, 202], [228, 221, 205], [214, 204, 185]],
+    [16.5, [92, 122, 154], [174, 162, 152], [234, 186, 134], [186, 156, 122]],
+    [17.5, [56, 74, 110],  [148, 116, 108], [238, 158, 96],  [148, 114, 86]],
+    [18.6, [24, 34, 62],   [72, 62, 82],    [178, 102, 68],  [66, 54, 48]],
+    [19.8, [12, 17, 32],   [24, 30, 50],    [48, 44, 56],    [24, 22, 22]],
+    [22.5, [8, 11, 20],    [15, 19, 32],    [24, 26, 36],    [14, 13, 13]],
+  ];
+  let k0 = keys[0], k1 = keys[keys.length - 1];
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (h >= keys[i][0] && h <= keys[i + 1][0]) { k0 = keys[i]; k1 = keys[i + 1]; break; }
+  }
+  const t = k1[0] > k0[0] ? (h - k0[0]) / (k1[0] - k0[0]) : 0;
+  const g = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  const grad = g.createLinearGradient(0, 0, 0, H);
+  grad.addColorStop(0.00, _lerpRgb(k0[1], k1[1], t));
+  grad.addColorStop(0.46, _lerpRgb(k0[2], k1[2], t));
+  grad.addColorStop(0.76, _lerpRgb(k0[3], k1[3], t));
+  grad.addColorStop(1.00, _lerpRgb(k0[4], k1[4], t));
+  g.fillStyle = grad;
+  g.fillRect(0, 0, W, H);
+  // Subtle twilight stars above the horizon when dark
+  if (h >= 19.2 && W >= 32) {
+    const alpha = Math.min(0.65, (h - 19.2) / 1.8);
+    g.fillStyle = `rgba(245, 240, 230, ${alpha.toFixed(2)})`;
+    let s = 1337;
+    const rn = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 42; i++) {
+      g.fillRect(rn() * W, rn() * H * 0.48, 1, 1);
+    }
+  }
+}
+
+export function dynamicSkyTexture(hour = 17.25) {
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 256;
+  drawSkyForHour(c, hour);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t._canvas = c;
+  return t;
+}
+
+let cachedGlowTex = null;
+/** Soft radial additive light-bloom sprite for chandeliers, lamps & golden-hour sun. */
+export function glowHaloTexture() {
+  if (cachedGlowTex) return cachedGlowTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const g = c.getContext("2d");
+  const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  gr.addColorStop(0.0, "rgba(255, 240, 206, 0.95)");
+  gr.addColorStop(0.22, "rgba(255, 204, 128, 0.45)");
+  gr.addColorStop(0.55, "rgba(255, 168, 86, 0.12)");
+  gr.addColorStop(1.0, "rgba(255, 150, 70, 0.0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 128, 128);
+  cachedGlowTex = new THREE.CanvasTexture(c);
+  cachedGlowTex.colorSpace = THREE.SRGBColorSpace;
+  return cachedGlowTex;
 }

@@ -53,7 +53,7 @@ ROOMS = {
     "veranda": "verandah", "sit-out": "verandah", "sitout": "verandah", "porch": "verandah",
     "courtyard": "courtyard", "garage": "garage", "car parking": "garage", "parking": "garage",
     "servant room": "servant", "maid room": "servant", "bathroom": "bathroom", "toilet": "toilet",
-    "powder room": "powder", "garden": "courtyard", "lawn": "courtyard", "open space": "courtyard",
+    "powder room": "powder", "open space": "courtyard",
     "open to sky": "courtyard", "open-to-sky": "courtyard", "wash area": "utility", "washing area": "utility",
     "dress": "store", "kitchens": "kitchen",
 }
@@ -316,6 +316,29 @@ def parse(text: str) -> dict[str, Any]:
         out["occupant_elders"] = 2
     if m := re.search(r"(\d+)\s*(?:kids|children)", t):
         out["occupant_children"] = int(m.group(1))
+    # Outdoor lawn & pool requests: respect small/little/no/exact % modifiers so
+    # asking for a "little lawn" never turns into a 20–40% lawn or an indoor courtyard.
+    if re.search(r"\b(?:no|without|zero|skip)\s+(?:a\s+|any\s+)?(?:lawn|garden)\b", t):
+        out["lawn_share"] = 0.0
+    elif m := re.search(r"(\d{1,2})\s*%\s*(?:of\s+(?:the\s+)?plot\s+)?(?:as\s+)?(?:lawn|garden)\b", t):
+        out["lawn_share"] = round(min(0.5, max(0.0, int(m.group(1)) / 100.0)), 3)
+    elif m := re.search(r"\b(?:lawn|garden)\s+(?:of\s+|around\s+|about\s+)?(\d{1,2})\s*%", t):
+        out["lawn_share"] = round(min(0.5, max(0.0, int(m.group(1)) / 100.0)), 3)
+    elif m := re.search(r"(\d[\d,]*(?:\.\d+)?)\s*(sq\.?\s*ft|sqft|sq\.?\s*m|sqm)\s*(?:lawn|garden)\b", t):
+        la = _num(m.group(1))
+        if m.group(2).replace(" ", "").startswith("sqf") or "ft" in m.group(2):
+            la *= FT * FT
+        out["lawn_area"] = round(la, 1)
+    elif re.search(r"\b(little|small|tiny|compact|minimal|modest|slight|bit of)\s+(?:front\s+|back\s+|rear\s+)?(?:lawn|garden)\b", t):
+        out["lawn_share"] = 0.08
+    elif re.search(r"\b(big|large|huge|spacious|vast|lots of|generous)\s+(?:front\s+|back\s+|rear\s+)?(?:lawn|garden)\b", t):
+        out["lawn_share"] = 0.30
+    elif re.search(r"\b(?:front\s+|back\s+|rear\s+)?lawn\b", t):
+        out["lawn_share"] = 0.15
+    elif re.search(r"\bgarden\b", t) and not re.search(r"\b(in\s+home|indoor|inside|internal|open\s+space|courtyard|kitchen\s+garden|herb\s+garden)\b", t):
+        out["lawn_share"] = 0.15
+    if re.search(r"\b(?:swimming\s+)?pool\b", t) and not re.search(r"\bno\s+(?:swimming\s+)?pool\b", t):
+        out["pool"] = "lap" if re.search(r"\blap\b", t) else ("plunge" if re.search(r"\b(plunge|small)\s+pool\b", t) else "family")
 
     # Rooms, and where they go. "a balcony off the master bedroom on the first floor".
     rooms, amen = [], set()
@@ -450,7 +473,7 @@ colours (the client's colour wishes in their words), notes (anything else they a
 async def llm_parse(text: str, current: dict[str, Any]) -> dict[str, Any]:
     """A model's reading of the same message, or {} if none is reachable."""
     try:
-        from aip.core.llm import LLMRouter, system, user
+        from aip.core.llm import LLMRouter, extract_json, system, user
 
         router = LLMRouter()
         try:
@@ -461,10 +484,10 @@ async def llm_parse(text: str, current: dict[str, Any]) -> dict[str, Any]:
                 temperature=0.1, max_tokens=700, json_schema={"type": "object"})
         finally:
             await router.aclose()
-        raw = resp.text.strip()
-        raw = raw[raw.find("{"): raw.rfind("}") + 1]
-        data = json.loads(raw) if raw else {}
-        return data if isinstance(data, dict) and not getattr(resp, "degraded", False) else {}
+        if getattr(resp, "degraded", False):
+            return {}
+        data = extract_json(resp.text)
+        return data if isinstance(data, dict) else {}
     except Exception as exc:  # noqa: BLE001 - the rules still answer
         logger.info("brief.llm_unavailable %s", exc)
         return {}
@@ -561,6 +584,8 @@ Return only JSON:
               "level": 0 for ground, 1 for first..., "direction": compass quarter, "area": m2, "attach_to": room type it opens off, "scale": 1.3 for bigger / 0.8 for smaller}] - only rooms the client placed, sized or attached, and EVERY room the client names that is not in that list (gaming room, laundry, sauna, music room, pool, workshop, anything): give it "type" = the listed type it behaves most like and "label" = its name, e.g. {"type": "home_theatre", "label": "Gaming Room"}, {"type": "laundry", "label": "Laundry"}, {"type": "study", "label": "Music Room"}. Never turn one room into another the client did not ask for. A balcony off the master bedroom upstairs is {"type": "balcony", "level": 1, "attach_to": "master_bedroom"},
    "remove": [room types the client does not want],
    "colours": "the client's colour wishes in their words",
+   "lawn_share": 0.0 to 0.5 (fraction of plot as outdoor lawn, e.g. 0.05 for 5%/little lawn, 0.25 for quarter, 0.0 for no lawn),
+   "pool": "plunge"|"family"|"lap" if asked for,
    "notes": "anything else they want that fits nowhere above"},
  "questions": [{"key": "plot"|"road_direction"|"levels"|"bedrooms"|"other", "text": "the question, in their language", "options": ["2-5 short one-tap answers, in their language"]}],
  "go_ahead": true if they told you to proceed or decide yourself,
@@ -613,7 +638,7 @@ def reply_language(text: str) -> str:
 async def llm_turn(message: str, brief: dict[str, Any], history: list[dict[str, str]]) -> dict[str, Any] | None:
     """The conversation turn, by a language model; None if none is reachable."""
     try:
-        from aip.core.llm import LLMRouter, assistant, system, user
+        from aip.core.llm import LLMRouter, assistant, extract_json, system, user
         from aip.core.providers import Capability
 
         msgs = [system(CHAT_SYSTEM + f"\n\nThe brief so far: {json.dumps(brief, ensure_ascii=False)}")]
@@ -636,9 +661,7 @@ async def llm_turn(message: str, brief: dict[str, Any], history: list[dict[str, 
             await router.aclose()
         if getattr(resp, "provider", "") == "offline":
             return None
-        raw = resp.text.strip()
-        raw = raw[raw.find("{"): raw.rfind("}") + 1]
-        data = json.loads(raw) if raw else None
+        data = extract_json(resp.text)
         return data if isinstance(data, dict) and data.get("reply") else None
     except Exception as exc:  # noqa: BLE001 - the rules still answer
         logger.info("brief.chat_llm_unavailable %s", exc)
@@ -671,7 +694,8 @@ def _resolve(r: dict[str, Any]) -> dict[str, Any]:
 
 
 _TYPES = {"plot_width": float, "plot_depth": float, "levels": int, "bedrooms": int, "bathrooms": int,
-          "budget": float, "occupant_elders": int, "occupant_children": int}
+          "budget": float, "occupant_elders": int, "occupant_children": int,
+          "lawn_share": float, "lawn_area": float}
 
 
 def _clean(updates: dict[str, Any]) -> dict[str, Any]:
@@ -741,7 +765,7 @@ async def converse(message: str, brief: dict[str, Any] | None = None, *, use_llm
         model = _clean(turn.get("updates") or {})
         # The rules win where they read a number unambiguously (a model can
         # slip a unit); the model carries everything else, in any language.
-        for k in ("plot_width", "plot_depth", "plot_unit", "bedrooms", "levels", *bare):
+        for k in ("plot_width", "plot_depth", "plot_unit", "bedrooms", "levels", "lawn_share", "lawn_area", "pool", *bare):
             if k in rules:
                 model[k] = rules[k]
         # Rooms the rules read (counted, placed on floors, next to another
@@ -845,7 +869,8 @@ def to_request(brief: dict[str, Any]) -> dict[str, Any]:
     """The conversation's brief as the fields of `SimpleBriefRequest`."""
     keep = ("plot_width", "plot_depth", "road_direction", "levels", "bedrooms", "bathrooms", "locality", "styles",
             "vastu", "budget", "occupant_elders", "occupant_children", "amenities", "notes", "setback_front",
-            "setback_rear", "setback_left", "setback_right", "latitude", "longitude")
+            "setback_rear", "setback_left", "setback_right", "latitude", "longitude",
+            "lawn_share", "lawn_area", "pool")
     out = {k: brief[k] for k in keep if brief.get(k) not in (None, "", [])}
     out.setdefault("bathrooms", brief.get("bedrooms", 3))
     extra = []

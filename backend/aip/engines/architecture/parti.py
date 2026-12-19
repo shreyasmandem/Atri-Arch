@@ -347,7 +347,7 @@ class PartiPlanner:
             any(w.type in {T.TOILET, T.BATHROOM} for w in wets)
         passage = None
         if ground and (private_here or dine_back is not None):
-            passage = Cell([[P(T.CORRIDOR, 0.0, name="Passage")]], fixed_w=PASSAGE)
+            passage = Cell([[P(T.CORRIDOR, 0.0, name="Corridor")]], fixed_w=PASSAGE)
 
         # --- 2 Front or back: the bands balanced by area, the master's side chosen.
         fa = sum(p.area for p in living + garage + foyer)
@@ -568,30 +568,35 @@ class PartiPlanner:
                 h.slots.insert(0, [bal])
             else:
                 put(F, Cell([[bal]]), rng.choice(key("balend", ix[id(bal)]), "sf"))
-        # A passage that serves two rooms behind runs on between them; a landing
-        # lobby may run on into either band to reach the rooms at its corners.
+        # A passage that serves two rooms behind may extend into ONE band only
+        # (never both "F" and "B" — spanning both turns the house into a hotel corridor).
         def needy(band):
             return sum(1 for c in band if (c.slots[-1] if band is F else c.slots[0])[0].type in ROOMISH)
         if passage is not None:
             nf, nb = needy(F), needy(B)
             front_ok = passage.slots[0][0].type is T.CORRIDOR
             back_ok = passage.slots[-1][0].type is T.CORRIDOR
-            want = ("F" if front_ok and nf and rng.r(key("spanf")) < (0.85 if nf >= 2 else 0.5) else "") + ("B" if back_ok and nb and rng.r(key("spanb")) < (0.85 if nb >= 2 else 0.3) else "")
-            passage.span = want
+            # Prefer a compact central vestibule (span = "") whenever possible;
+            # extend into at most ONE band only when 2+ bedrooms need it.
+            if back_ok and nb >= 2 and rng.r(key("spanb")) < 0.45:
+                passage.span = "B"
+            elif front_ok and nf >= 2 and rng.r(key("spanf")) < 0.35:
+                passage.span = "F"
+            else:
+                passage.span = ""
         if not ground and hub is not None and hub.fixed_w is not None:
-            # A band with two rooms that need the landing: the lobby runs on
-            # between them, or is wide enough for both doors side by side.
             nf, nb = needy(F), needy(B)
             front_ok = hub.slots[0][0].type is T.LOBBY
             back_ok = hub.slots[-1][0].type is T.LOBBY
-            span = ""
-            if front_ok and nf and rng.r(key("lobf")) < (0.85 if nf >= 2 else 0.35):
-                span += "F"
-            if back_ok and nb and rng.r(key("lobb")) < (0.85 if nb >= 2 else 0.35):
-                span += "B"
-            hub.span = span
-            if ("F" not in span and nf >= 2) or ("B" not in span and nb >= 2):
-                hub.fixed_w = max(hub.fixed_w, 2.2)
+            # Keep upper landing as a compact central lobby (never a 12 m hallway).
+            if back_ok and nb >= 3 and rng.r(key("lobb")) < 0.45:
+                hub.span = "B"
+            elif front_ok and nf >= 3 and rng.r(key("lobf")) < 0.35:
+                hub.span = "F"
+            else:
+                hub.span = ""
+            if (not hub.span) and (nf >= 2 or nb >= 2):
+                hub.fixed_w = max(hub.fixed_w, 2.0)
         # --- 7 The stair, the same on every floor; the far end against the other wall.
         # The stair lands on the passage, the lobby or the dining room, not beside a toilet.
         through = next((c for c in mid if c.pieces() and c.pieces()[-1].type in (T.CORRIDOR, T.LOBBY, T.DINING, T.FAMILY)
@@ -612,7 +617,7 @@ class PartiPlanner:
             hall = next((c for c in core if c.slots[0][0].type in (T.CORRIDOR, T.LOBBY)
                          or c.slots[-1][0].type in (T.CORRIDOR, T.LOBBY)), None)
             if hall is None:
-                hall = Cell([[P(T.CORRIDOR if ground else T.LOBBY, 0.0, name="Passage" if ground else "Lobby", scale=self.min_scale)]])
+                hall = Cell([[P(T.CORRIDOR if ground else T.LOBBY, 0.0, name="Corridor" if ground else "Lobby", scale=self.min_scale)]])
             keep = [x for x in hall.slots if x[0].type in (T.CORRIDOR, T.LOBBY)][:1]
             for x in hall.slots:
                 if x not in keep:
@@ -681,15 +686,15 @@ class PartiPlanner:
                 b = rest - c
             out.append([front, c, b])
         if self.stair_on and not g.get("thin"):
-            # The stair stands at the top of the core on every floor; a floor whose
-            # core is deeper has a store under it, never a sliver.
+            # The stair stands at the top of the core on every floor, strictly
+            # capped to a realistic dog-leg length (never a 20-24 m² stair hall).
             low_c = min(o[1] for o in out)
             for o in out:
                 if o[1] - low_c < 1.0:
                     o[2] += o[1] - low_c
                     o[1] = low_c
             run = self.st_rot_d if g["stair_rot"] else self.st_run
-            self._stair_d = run + 0.4 if low_c > run + 1.0 else low_c
+            self._stair_d = min(low_c, run + 0.35)
         if g.get("thin"):
             # One passage across the house and the stair behind it: every floor
             # keeps the same lines.
@@ -792,20 +797,24 @@ class PartiPlanner:
                     and not nb_types & {T.CORRIDOR, T.LOBBY}:
                 pen += 60                     # a common bath needs the passage
             if T.PUJA in types and nb_types & WET:
-                pen += 50
+                pen += 70
             if T.DINING in types and 0 < i < n - 1:
-                pen += 25                     # a dining room in the middle has no window
+                pen += 30                     # a dining room in the middle has no window
+            if T.UTILITY in types and 0 < i < n - 1:
+                pen += 65                     # utility needs an outside wall for wash & exhaust
             if T.KITCHEN in types and T.DINING in nb_types:
-                pen -= 20
+                pen -= 28
+            if T.LIVING in types and T.DINING in nb_types:
+                pen -= 45
             if below is not None and any(t in WET for t in types):
                 x0, x1 = cs[i]
                 for bc, b0, b1 in below:
-                    if min(x1, b1) - max(x0, b0) > 0.4:
+                    if min(x1, b1) - max(x0, b0) > 0.35:
                         bt = {p.type for p in bc.pieces()}
                         if bt & {T.KITCHEN, T.DINING, T.PUJA}:
-                            pen += 45
+                            pen += 90
                         elif bt & WET:
-                            pen -= 6
+                            pen -= 8
         return pen
 
     def _band_pen(self, order, r, d, Wh, faces, hole, core, cs, li) -> float:
@@ -837,21 +846,24 @@ class PartiPlanner:
             types_i = {p.type for p in c.pieces()}
             if T.FOYER in types_i and not any(T.LIVING in {p.type for p in order[j].pieces()}
                                               for j in (i - 1, i + 1) if 0 <= j < n):
-                pen += 60                     # the entrance hall opens into the living room
+                pen += 75                     # the entrance hall opens into the living room
             if T.KITCHEN in types_i and any(T.DINING in {p.type for p in order[j].pieces()}
                                             for j in (i - 1, i + 1) if 0 <= j < n):
-                pen -= 40
+                pen -= 45
+            if T.LIVING in types_i and any(T.DINING in {p.type for p in order[j].pieces()}
+                                           for j in (i - 1, i + 1) if 0 <= j < n):
+                pen -= 60
         under = (self._below_bands or {}).get(r) if li > 0 else None
         if under:
             for c, (x0, x1) in zip(order, spans):
                 if any(p.type in WET for p in c.pieces()):
                     for bc, (b0, b1) in under:
-                        if min(x1, b1) - max(x0, b0) > 0.4:
+                        if min(x1, b1) - max(x0, b0) > 0.35:
                             bt = {p.type for p in bc.pieces()}
                             if bt & {T.KITCHEN, T.DINING, T.PUJA}:
-                                pen += 45
+                                pen += 90
                             elif bt & WET:
-                                pen -= 6
+                                pen -= 8
         for c, (x0, x1) in zip(order, spans):
             slot = c.slots[-1] if r == 0 else c.slots[0]
             t = slot[0].type
@@ -870,11 +882,11 @@ class PartiPlanner:
                     continue
                 ct = {p.type for p in cc.pieces()}
                 if T.KITCHEN in types and T.DINING in ct and ov >= 1.0:
-                    pen -= 40
-                if T.LIVING in types and T.DINING in ct and ov >= 1.9:
                     pen -= 45
+                if T.LIVING in types and T.DINING in ct and ov >= 1.5:
+                    pen -= 65
                 if T.PUJA in types and ct & WET:
-                    pen += 50
+                    pen += 70
                 if ov >= 1.0:
                     for p in c.pieces():
                         if p.type in BEDS and any(q.host is p for q in cc.pieces()):
@@ -1307,10 +1319,10 @@ class PartiPlanner:
                 s, l = min(w, d), max(w, d)
                 lit = exterior(placed[i]) + sum(adj[i][j] for j in range(n) if types[j] in OUTDOOR)
                 if p.type.is_habitable and lit < 0.9:
-                    hit(60, "daylight")
+                    hit(120, "daylight")
                     notes.append(f"L{li} {p.type.value} no window")
                 if p.type in (T.KITCHEN, T.UTILITY, T.BATHROOM, T.TOILET) and exterior(placed[i]) < 0.5:
-                    hit(6 if p.type in WET else 15, "service_wall")
+                    hit(8 if p.type in WET else (55 if p.type is T.UTILITY else 30), "service_wall")
                 if s < p.min_s - 0.02:
                     hit(45 * (p.min_s - s) + 10, "narrow")
                     notes.append(f"L{li} {p.type.value} narrow {s:.1f}")
@@ -1320,17 +1332,19 @@ class PartiPlanner:
                 if hard is not None:
                     cap = min(cap or hard, hard)
                 if cap and ar > cap:
-                    hit(22 * (ar - cap), "aspect")
+                    hit(28 * (ar - cap), "aspect")
                 if hard is not None and ar > hard + 0.05:
                     hit(40 + 30 * (ar - hard), "slot")
                     notes.append(f"L{li} {p.type.value} slot {w:.1f}x{d:.1f}")
                 need = FURNISH_MIN.get(p.type)
                 if need and (s < need[0] - 0.05 or l < need[1] - 0.05):
-                    hit(25, "furnish")
-                if p.type is T.STAIRCASE and w * d > 14.5:
-                    hit(2 * (w * d - 14.5), "stair_big")
-                if p.type in (T.LOBBY, T.CORRIDOR) and s > 2.4:
-                    hit(6 * (s - 2.4), "passage_wide")
+                    hit(32, "furnish")
+                if p.type is T.STAIRCASE and w * d > 13.6:
+                    hit(14 * (w * d - 13.6), "stair_big")
+                if p.type is T.CORRIDOR and s > 1.85:
+                    hit(18 * (s - 1.85), "passage_wide")
+                elif p.type is T.LOBBY and s > 2.3:
+                    hit(16 * (s - 2.3), "passage_wide")
                 # 3 Size against what was asked.
                 if p.area > 0 and not p.filler:
                     a = w * d
@@ -1341,7 +1355,7 @@ class PartiPlanner:
                         hit(30, "too_small")
                     hit(wt * (14 * max(0.0, -dev) + 7 * max(0.0, dev - 0.15)), "area")
                     if a > 1.55 * asked and p.type not in OUTDOOR:
-                        hit(40, "too_big")
+                        hit(40 + 22 * (a / max(asked, 1.0) - 1.55), "too_big")
                         notes.append(f"L{li} {p.type.value} {a:.0f}m2 vs {asked:.0f}")
                     cap_a = comfort_cap(p.type, self.beds)
                     if cap_a is not None and a > 1.08 * cap_a:
@@ -1349,24 +1363,28 @@ class PartiPlanner:
             # 4 Relationships the household expects.
             def idx(t):
                 return [i for i, x in enumerate(types) if x is t]
-            K, Dn, L = idx(T.KITCHEN), idx(T.DINING), idx(T.LIVING)
+            K, Dn, L, Fy = idx(T.KITCHEN), idx(T.DINING), idx(T.LIVING), idx(T.FOYER)
             liv_area = max(((placed[a][3] - placed[a][1]) * (placed[a][4] - placed[a][2]) for a in L), default=0.0)
-            # A long passage is dead floor and a long walk: the shorter the better.
+            # A long passage is dead floor and a hotel-corridor feel: strongly prefer
+            # compact vestibules / central landings (<= 4.5 m run, <= 7.5% share).
             for i, t in enumerate(types):
                 if t in (T.CORRIDOR, T.LOBBY):
                     run = max(placed[i][3] - placed[i][1], placed[i][4] - placed[i][2])
-                    if run > 5.0:
-                        hit(7.0 * (run - 5.0), "long_passage")
+                    if run > 4.5:
+                        hit(22.0 * (run - 4.5), "long_passage")
                         notes.append(f"L{li} passage {run:.1f} m long")
             if K and Dn and max(adj[k][d] for k in K for d in Dn) < 1.0:
-                hit(60, "kitchen_dining")
+                hit(95, "kitchen_dining")
                 notes.append("kitchen off dining")
-            if L and Dn and max(adj[a][d] for a in L for d in Dn) < 1.9:
-                hit(55, "living_dining")
+            if L and Dn and max(adj[a][d] for a in L for d in Dn) < 1.5:
+                hit(80, "living_dining")
                 notes.append("living off dining")
+            if Fy and L and max(adj[f_i][l_i] for f_i in Fy for l_i in L) < 1.0:
+                hit(60, "foyer_living")
+                notes.append("foyer not onto living")
             for pj in idx(T.PUJA):
                 if any(adj[pj][w] > 0.05 for w in range(n) if types[w] in WET):
-                    hit(50, "puja_wet")
+                    hit(70, "puja_wet")
                     notes.append("puja beside a toilet")
                 if any(adj[pj][s] > 0.05 for s in idx(T.STAIRCASE)) and li == 0:
                     hit(4, "puja_stair")
@@ -1378,15 +1396,15 @@ class PartiPlanner:
                         hit(120, "suite")
                         notes.append("suite bath away from its room")
                 if p.type in BEDS:
-                    # A bedroom off the passage or lobby, not off the living room.
+                    # A bedroom opens off the compact hall/lobby, family lounge, or dining hall.
                     via = [types[j] for j in range(n) if adj[i][j] >= 1.0]
-                    if not any(t in (T.CORRIDOR, T.LOBBY, T.FAMILY) for t in via):
+                    if not any(t in (T.CORRIDOR, T.LOBBY, T.FAMILY, T.DINING) for t in via):
                         hit(40, "bed_off_public")
                     if p.type is T.MASTER_BEDROOM:
                         others = [(x[3] - x[1]) * (x[4] - x[2]) for x in placed if x[0].type in BEDS - {T.MASTER_BEDROOM}]
                         mine = (placed[i][3] - placed[i][1]) * (placed[i][4] - placed[i][2])
-                        if others and mine < 1.1 * max(others):
-                            hit(25, "master_small")
+                        if others and mine < 1.08 * max(others):
+                            hit(45, "master_small")
                 # The client's own words: next to, opens off, on a side.
                 req = p.req
                 if req is not None:
@@ -1416,21 +1434,26 @@ class PartiPlanner:
                         hit(pen * self.vastu_w * self._miss(placed[i], ideal, cu, cv), "vastu")
             for i, t in enumerate(types):
                 if t is T.CORRIDOR and sum(1 for j in range(n) if adj[i][j] >= 1.0) < 3:
-                    hit(20, "stub_passage")
+                    hit(24, "stub_passage")
                 if t is T.DINING and liv_area and (placed[i][3] - placed[i][1]) * (placed[i][4] - placed[i][2]) > 0.85 * liv_area:
-                    hit(25, "dining_big")
-            # 5 Circulation share: passages are a few square metres.
+                    hit(50, "dining_big")
+            # 5 Circulation share and plate balance.
             tot = sum((x[3] - x[1]) * (x[4] - x[2]) for x in placed if x[0].type not in OUTDOOR) or 1.0
+            for p, u0, v0, u1, v1 in placed:
+                if p.type not in OUTDOOR and p.type is not T.STAIRCASE and not p.filler:
+                    share = ((u1 - u0) * (v1 - v0)) / tot
+                    if share > 0.27:
+                        hit(180 * (share - 0.27), "plate_share")
             circ = sum((x[3] - x[1]) * (x[4] - x[2]) for x in placed if x[0].type in (T.CORRIDOR, T.LOBBY))
-            if circ / tot > 0.1:
-                hit(100 * (circ / tot - 0.1) + 400 * max(0.0, circ / tot - 0.14), "circulation")
+            if circ / tot > 0.075:
+                hit(240 * (circ / tot - 0.075) + 600 * max(0.0, circ / tot - 0.11), "circulation")
             ter = sum((x[3] - x[1]) * (x[4] - x[2]) for x in placed if x[0].filler)
             # A house shows the street a proper front: on a wide plot it is not a 7 m sliver.
             if li == 0:
                 hit(10 * max(0.0, 0.9 * getattr(self, "want_w", 0.0) - (hu1 - hu0)), "frontage")
-            # Upstairs a terrace is welcome; half the floor open is a house drawn too wide.
+            # Upstairs a modest terrace is welcome; a giant empty slab (30-50%) is bad architecture.
             plate = (hu1 - hu0) * (hv1 - hv0)
-            hit(0.1 * ter + 0.9 * max(0.0, ter - 0.15 * plate), "terrace")
+            hit(0.15 * ter + 2.5 * max(0.0, ter - 0.20 * plate), "terrace")
             pieces = sum(1 for x in placed if x[0].type is T.TERRACE)
             hit(12 * max(0, pieces - 1), "terrace_bits")
             # 6 Wet over wet, never over the kitchen, puja or dining table.
@@ -1442,10 +1465,10 @@ class PartiPlanner:
                                   for wt, b in below)
                         good = sum(max(0.0, min(u1, b[2]) - max(u0, b[0])) * max(0.0, min(v1, b[3]) - max(v0, b[1]))
                                    for b in wet_below)
-                        if bad > 0.3 * a:
-                            hit(25, "wet_over")
+                        if bad > 0.2 * a:
+                            hit(85, "wet_over")
                             notes.append(f"L{li} bath over kitchen/puja/dining")
-                        hit(-(4 * min(1.0, good / max(a, 0.1))), "wet_stack")
+                        hit(-(6 * min(1.0, good / max(a, 0.1))), "wet_stack")
             if li == 0:
                 below = [(UNDER[p.type], (u0, v0, u1, v1)) for p, u0, v0, u1, v1 in placed if p.type in UNDER]
             wet_below = [(u0, v0, u1, v1) for p, u0, v0, u1, v1 in placed if p.type in WET]
@@ -1523,9 +1546,11 @@ class PartiPlanner:
         def evaluate(genes: dict, scale: float) -> tuple[float, dict]:
             G = self.genes = Genes(self.rng, genes)
             g = {"stair_end": "L" if G.r("stair_end") < 0.5 else "R", "stair_rot": G.r("stair_rot") < (0.5 if self.cover < 85.0 else 0.2),
-                 "lobby_w": G.choice("lobby_w", [1.5, 1.8, 2.1]), "ter_end": "L" if G.r("ter_end") < 0.5 else "R",
+                 "lobby_w": G.choice("lobby_w", [1.4, 1.6, 1.9]), "ter_end": "L" if G.r("ter_end") < 0.5 else "R",
                  "u_shift": 0.5, "bed_down": G.r("bed_down"),
-                 "thin": G.r("thin") < (0.55 if self.D < 12.5 else 0.15),
+                 # Never run a full-width common corridor across normal/large plots!
+                 # Only allow shallow-plot transverse passage on genuinely shallow, small plots.
+                 "thin": (self.D < 9.5 and self.W <= 9.5) and G.r("thin") < 0.25,
                  "stair_top": G.r("stair_top") < 0.5}
             house = self._house(levels, g, scale)
             if house is None:
@@ -1639,9 +1664,10 @@ class PartiPlanner:
         ground_area = sum(p.area for p in lv[0]) or 1.0
         for li, ps in enumerate(lv):
             self._suites(ps)
-            # A floor with much less on it than the ground keeps its rooms
-            # together at the back and leaves the front as one terrace.
-            g["light"] = li > 0 and sum(p.area for p in ps) < 0.62 * ground_area
+            # Only pack all upper rooms into the back band when it is truly a
+            # light 1-bedroom penthouse floor; never turn half a 3-4BHK floor into a 60 m² empty terrace.
+            up_beds = sum(1 for p in ps if p.type in BEDS)
+            g["light"] = li > 0 and up_beds <= 1 and sum(p.area for p in ps) < 0.45 * ground_area
             fl = self._compose(li, ps, g)
             if not any(fl):
                 return None

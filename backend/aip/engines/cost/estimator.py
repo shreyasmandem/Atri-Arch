@@ -708,10 +708,13 @@ def _assumptions(schedule: RateSchedule, tier: FinishTier, contingency: float) -
 
 
 def _summarise(estimate: CostEstimate, brief: ClientBrief) -> str:
+    from aip.engines.cost.rates import region_label
+
+    where = region_label(estimate.region)
     parts = [
         f"Estimated {estimate.total:,.0f} {estimate.currency} for "
-        f"{estimate.built_area_m2:,.0f} m2, i.e. {estimate.rate_per_m2:,.0f} per m2 "
-        f"at '{estimate.finish_tier}' specification in {estimate.region}.",
+        f"{estimate.built_area_m2:,.0f} m², i.e. {estimate.rate_per_m2:,.0f} per m² "
+        f"at '{estimate.finish_tier}' specification in {where}.",
         f"The 80% confidence range is {estimate.p10:,.0f} to {estimate.p90:,.0f} "
         f"({estimate.uncertainty_band_percent:.0f}% band), from a Monte Carlo over "
         f"rate volatility and quantity tolerance.",

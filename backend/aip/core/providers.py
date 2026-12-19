@@ -141,39 +141,66 @@ _TEXT_VISION = _TEXT | {Capability.VISION}
 
 
 # ---------------------------------------------------------------------------
-# Provider catalogue
+# Provider catalogue (updated late 2026)
 # ---------------------------------------------------------------------------
-
-GROQ = ProviderSpec(
-    name="groq",
-    base_url="https://api.groq.com/openai/v1",
-    settings_key="groq_api_key",
-    signup_url="https://console.groq.com/keys",
-    free_tier_note="Free tier, no card. Fastest inference available at zero cost.",
-    # Verified live. Groq's catalogue churns hard: seven ids registered here
-    # from documentation have been withdrawn or decommissioned since, and
-    # `openai/gpt-oss-20b` answers 200 with an empty body. The router now
-    # retires a 404'd model at runtime rather than blaming the provider, so a
-    # stale entry degrades one model instead of the whole account.
-    models=(
-        ModelSpec("openai/gpt-oss-120b", "groq", _TEXT_LONG, 131072, 0.90, 30, 1000, supports_tools=True, typical_latency_ms=640),
-        ModelSpec("qwen/qwen3.8-27b", "groq", _TEXT_LONG, 131072, 0.83, 30, 1000, typical_latency_ms=280),
-    ),
-)
 
 GOOGLE = ProviderSpec(
     name="google",
     base_url="https://generativelanguage.googleapis.com/v1beta/openai",
     settings_key="google_api_key",
     signup_url="https://aistudio.google.com/apikey",
-    free_tier_note="Google AI Studio free tier. Best free vision + 1M context.",
+    free_tier_note="Google AI Studio free tier. Best free multimodal vision + 1M context.",
     models=(
-        ModelSpec("gemini-2.5-flash", "google", _ALL, 1048576, 0.92, 10, 250, supports_tools=True),
-        ModelSpec("gemini-2.5-flash-lite", "google", _ALL, 1048576, 0.78, 15, 1000),
-        ModelSpec("gemini-2.0-flash", "google", _ALL, 1048576, 0.85, 15, 200, supports_tools=True),
-        ModelSpec("gemini-2.0-flash-lite", "google", _ALL, 1048576, 0.72, 30, 200),
-        ModelSpec("gemini-2.5-pro", "google", _ALL, 1048576, 0.96, 5, 100, supports_tools=True,
-                  notes="Highest free-tier quality; reserved for final arbitration."),
+        ModelSpec(
+            "gemini-3.8-flash", "google", _ALL, 1048576, 0.95, 10, 250,
+            supports_tools=True, typical_latency_ms=1100,
+            notes="Flagship Gemini 3.8 Flash multimodal and reasoning model on the free tier.",
+        ),
+        ModelSpec(
+            "gemini-3.5-flash-lite", "google", _ALL, 1048576, 0.86, 15, 1000,
+            supports_tools=True, typical_latency_ms=650,
+            notes="Ultra-fast high-quota Flash-Lite workhorse for chat and structured parsing.",
+        ),
+        ModelSpec(
+            "gemini-3.1-pro-preview", "google", _ALL, 1048576, 0.97, 5, 100,
+            supports_tools=True, typical_latency_ms=4800,
+            notes="Highest free-tier quality; preferred for final arbitration when latency_sensitive=False.",
+        ),
+        ModelSpec(
+            "gemini-2.5-flash", "google", _ALL, 1048576, 0.89, 10, 250,
+            supports_tools=True, typical_latency_ms=1400,
+            notes="Legacy alias fallback (automatically routed by Google AI Studio).",
+        ),
+    ),
+)
+
+GROQ = ProviderSpec(
+    name="groq",
+    base_url="https://api.groq.com/openai/v1",
+    settings_key="groq_api_key",
+    signup_url="https://console.groq.com/keys",
+    free_tier_note="Free tier, no card. Fastest LPU inference available at zero cost.",
+    # The router retires any 404'd model at runtime rather than blaming the
+    # provider, so a withdrawn id degrades only one entry.
+    models=(
+        ModelSpec(
+            "openai/gpt-oss-120b", "groq", _TEXT_LONG, 131072, 0.91, 30, 1000,
+            supports_tools=True, typical_latency_ms=640,
+        ),
+        ModelSpec(
+            "qwen/qwen3.8-27b", "groq", _TEXT_VISION | {Capability.LONG_CONTEXT}, 131072, 0.88, 30, 1000,
+            supports_tools=True, typical_latency_ms=280,
+            notes="27B multimodal Qwen 3.8 with image inputs and fast LPU decoding.",
+        ),
+        ModelSpec(
+            "meta-llama/llama-4-scout-17b-16e-instruct", "groq", _TEXT_VISION | {Capability.LONG_CONTEXT},
+            131072, 0.84, 30, 1000, supports_tools=True, typical_latency_ms=340,
+            notes="Llama 4 Scout MoE with native vision and fast tool/JSON output.",
+        ),
+        ModelSpec(
+            "llama-3.3-70b-versatile", "groq", _TEXT_LONG, 131072, 0.82, 30, 1000,
+            supports_tools=True, typical_latency_ms=420,
+        ),
     ),
 )
 
@@ -183,72 +210,63 @@ CEREBRAS = ProviderSpec(
     settings_key="cerebras_api_key",
     signup_url="https://cloud.cerebras.ai/",
     free_tier_note=(
-        "Very high tokens/sec. NOTE: verified 2026-08 that a new account returns "
-        "402 'Payment required' on every model, so treat this as a paid provider "
-        "unless your account shows free credits."
+        "Very high tokens/sec. NOTE: new accounts may return 402 'Payment required' "
+        "unless free credits are active."
     ),
     models=(
-        ModelSpec("gpt-oss-120b", "cerebras", _TEXT_LONG, 131072, 0.89, 30, 14400),
-        ModelSpec("zai-glm-4.7", "cerebras", _TEXT_LONG, 131072, 0.86, 30, 14400),
-        ModelSpec("gemma-4-31b", "cerebras", _TEXT, 65536, 0.78, 30, 14400),
+        ModelSpec("gpt-oss-120b", "cerebras", _TEXT_LONG, 131072, 0.90, 30, 14400, typical_latency_ms=450),
+        ModelSpec("zai-glm-4.7", "cerebras", _TEXT_LONG, 131072, 0.87, 30, 14400, typical_latency_ms=500),
+        ModelSpec("gemma-4-31b", "cerebras", _TEXT_LONG, 131072, 0.82, 30, 14400, typical_latency_ms=400),
     ),
 )
 
-# Model ids below were verified live against the OpenRouter catalogue and each
-# one confirmed to complete a request. OpenRouter retires ':free' variants
-# without notice - every id previously registered here had been withdrawn - so
-# this list is checked with `scripts/verify_providers.py` rather than trusted.
+# OpenRouter rotates ':free' slugs regularly; `openrouter/free` serves as a
+# resilient meta-router fallback so OpenRouter never runs out of a valid slug.
 OPENROUTER = ProviderSpec(
     name="openrouter",
     base_url="https://openrouter.ai/api/v1",
     settings_key="openrouter_api_key",
     signup_url="https://openrouter.ai/keys",
-    free_tier_note="Aggregator. Only ':free' model ids are used, so spend stays at zero.",
+    free_tier_note="Aggregator. Only ':free' model ids and 'openrouter/free' are used, so spend stays zero.",
     extra_headers={
         "HTTP-Referer": "https://github.com/aip-platform",
         "X-Title": "Architect Intelligence Platform",
     },
     models=(
-        ModelSpec("nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter", _TEXT_LONG, 1000000, 0.93, 20, 50,
-                  notes="550B parameters at a 1M context, free. The strongest zero-cost text model available.", typical_latency_ms=38000),
-        ModelSpec("nvidia/nemotron-3-super-120b-a12b:free", "openrouter",
-                  frozenset({Capability.REASONING, Capability.LONG_CONTEXT, Capability.STRUCTURED}), 262144, 0.87, 20, 50,
-                  notes="Reasons out loud before answering; the router strips the trace.", typical_latency_ms=6500),
-        # Multimodal, verified against OpenRouter's own model metadata
-        # (input_modalities includes "image"). These are what reads an
-        # uploaded floor-plan image; Groq offers no vision model at all.
-        ModelSpec("google/gemma-4-26b-a4b-it:free", "openrouter", _TEXT_VISION | {Capability.LONG_CONTEXT},
-                  262144, 0.79, 20, 50, typical_latency_ms=6000),
-        ModelSpec("google/gemma-4-31b-it:free", "openrouter", _TEXT_VISION | {Capability.LONG_CONTEXT},
-                  262144, 0.82, 20, 50, typical_latency_ms=8000),
-        ModelSpec("qwen/qwen3.8-27b:free", "openrouter", _TEXT_VISION | {Capability.LONG_CONTEXT},
-                  262144, 0.80, 20, 50, typical_latency_ms=7000),
-    ),
-)
-
-MISTRAL = ProviderSpec(
-    name="mistral",
-    base_url="https://api.mistral.ai/v1",
-    settings_key="mistral_api_key",
-    signup_url="https://console.mistral.ai/api-keys",
-    free_tier_note="Free experimental tier on La Plateforme.",
-    models=(
-        ModelSpec("mistral-large-latest", "mistral", _TEXT_LONG, 131072, 0.86, 20, 500, supports_tools=True),
-        ModelSpec("pixtral-12b-2409", "mistral", _TEXT_VISION, 131072, 0.75, 20, 500),
-        ModelSpec("mistral-small-latest", "mistral", _TEXT_LONG, 131072, 0.72, 30, 500),
-    ),
-)
-
-GITHUB_MODELS = ProviderSpec(
-    name="github",
-    base_url="https://models.github.ai/inference",
-    settings_key="github_token",
-    signup_url="https://github.com/settings/tokens",
-    free_tier_note="Free with any GitHub personal access token (models:read scope).",
-    models=(
-        ModelSpec("openai/gpt-4.1-mini", "github", _ALL, 1048576, 0.84, 10, 150, supports_tools=True),
-        ModelSpec("meta/Llama-4-Scout-17B-16E-Instruct", "github", _TEXT_VISION, 128000, 0.78, 10, 150),
-        ModelSpec("mistral-ai/mistral-medium-2505", "github", _TEXT_LONG, 128000, 0.79, 10, 150),
+        ModelSpec(
+            "nvidia/nemotron-3-ultra-550b-a55b:free", "openrouter", _TEXT_LONG, 1000000, 0.93, 20, 50,
+            notes="550B MoE at 1M context, free. Strongest zero-cost text model available.",
+            typical_latency_ms=38000,
+        ),
+        ModelSpec(
+            "nvidia/nemotron-3-super-120b-a12b:free", "openrouter",
+            frozenset({Capability.REASONING, Capability.LONG_CONTEXT, Capability.STRUCTURED}),
+            262144, 0.88, 20, 50,
+            notes="Reasons out loud before answering; the router strips the trace.",
+            typical_latency_ms=6500,
+        ),
+        ModelSpec(
+            "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "openrouter", _ALL, 262144, 0.86, 20, 50,
+            supports_tools=True, typical_latency_ms=4800,
+            notes="30B hybrid MoE multimodal omni model with vision and reasoning.",
+        ),
+        ModelSpec(
+            "google/gemma-4-31b-it:free", "openrouter", _TEXT_VISION | {Capability.LONG_CONTEXT},
+            262144, 0.84, 20, 50, typical_latency_ms=7000,
+        ),
+        ModelSpec(
+            "qwen/qwen3.8-27b:free", "openrouter", _TEXT_VISION | {Capability.LONG_CONTEXT},
+            262144, 0.83, 20, 50, typical_latency_ms=6000,
+        ),
+        ModelSpec(
+            "google/gemma-4-26b-a4b-it:free", "openrouter", _TEXT_VISION | {Capability.LONG_CONTEXT},
+            262144, 0.81, 20, 50, typical_latency_ms=5200,
+        ),
+        ModelSpec(
+            "openrouter/free", "openrouter", _ALL, 131072, 0.72, 20, 50,
+            typical_latency_ms=5500,
+            notes="OpenRouter meta-router: automatically picks an available free model matching capabilities.",
+        ),
     ),
 )
 
@@ -257,11 +275,49 @@ NVIDIA = ProviderSpec(
     base_url="https://integrate.api.nvidia.com/v1",
     settings_key="nvidia_api_key",
     signup_url="https://build.nvidia.com/",
-    free_tier_note="Free API credits for hosted NIM endpoints.",
+    free_tier_note="Rate-limited free hosted NIM endpoints for prototyping and development (no card).",
     models=(
-        ModelSpec("meta/llama-3.3-70b-instruct", "nvidia", _TEXT_LONG, 128000, 0.85, 40, 1000),
-        ModelSpec("qwen/qwen2.5-vl-72b-instruct", "nvidia", _TEXT_VISION, 32768, 0.81, 40, 1000),
-        ModelSpec("deepseek-ai/deepseek-r1", "nvidia", frozenset({Capability.REASONING, Capability.LONG_CONTEXT}), 128000, 0.88, 40, 1000),
+        ModelSpec(
+            "nvidia/nemotron-3-ultra-550b-a55b", "nvidia", _TEXT_LONG, 1000000, 0.93, 40, 1000,
+            supports_tools=True, typical_latency_ms=4500,
+        ),
+        ModelSpec(
+            "deepseek-ai/deepseek-v4.1-flash", "nvidia", _ALL, 131072, 0.90, 40, 1000,
+            supports_tools=True, typical_latency_ms=1600,
+            notes="DeepSeek V4.1 Flash multimodal MoE.",
+        ),
+        ModelSpec(
+            "nvidia/nemotron-3.5-lightning-30b-a3b", "nvidia", _TEXT_LONG, 262144, 0.87, 40, 1000,
+            supports_tools=True, typical_latency_ms=900,
+        ),
+        ModelSpec(
+            "meta/llama-4-scout-17b-16e-instruct", "nvidia", _TEXT_VISION | {Capability.LONG_CONTEXT},
+            131072, 0.84, 40, 1000, typical_latency_ms=1200,
+        ),
+    ),
+)
+
+MISTRAL = ProviderSpec(
+    name="mistral",
+    base_url="https://api.mistral.ai/v1",
+    settings_key="mistral_api_key",
+    signup_url="https://console.mistral.ai/api-keys",
+    free_tier_note="Free experimental tier on Mistral Studio.",
+    models=(
+        ModelSpec(
+            "mistral-large-latest", "mistral", _ALL, 1000000, 0.90, 20, 500,
+            supports_tools=True, typical_latency_ms=2600,
+            notes="Mistral Large 4 evergreen alias with native multimodal vision.",
+        ),
+        ModelSpec(
+            "mistral-medium-latest", "mistral", _ALL, 262144, 0.84, 20, 500,
+            supports_tools=True, typical_latency_ms=1800,
+        ),
+        ModelSpec(
+            "mistral-small-latest", "mistral", _ALL, 262144, 0.81, 30, 500,
+            supports_tools=True, typical_latency_ms=1100,
+            notes="Mistral Small 4 evergreen alias with native vision.",
+        ),
     ),
 )
 
@@ -272,8 +328,17 @@ TOGETHER = ProviderSpec(
     signup_url="https://api.together.ai/settings/api-keys",
     free_tier_note="Free endpoints available for selected open models.",
     models=(
-        ModelSpec("meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", "together", _TEXT_LONG, 131072, 0.84, 12, 500),
-        ModelSpec("deepseek-ai/DeepSeek-R1-Distill-Llama-70B-free", "together", frozenset({Capability.REASONING}), 131072, 0.83, 12, 500),
+        ModelSpec(
+            "meta-llama/Llama-4-Scout-17B-16E-Instruct", "together",
+            _TEXT_VISION | {Capability.LONG_CONTEXT}, 131072, 0.84, 12, 500,
+        ),
+        ModelSpec(
+            "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free", "together", _TEXT_LONG, 131072, 0.83, 12, 500,
+        ),
+        ModelSpec(
+            "deepseek-ai/DeepSeek-R1-Distill-Llama-70B-free", "together",
+            frozenset({Capability.REASONING}), 131072, 0.82, 12, 500,
+        ),
     ),
 )
 
@@ -282,10 +347,19 @@ HUGGINGFACE = ProviderSpec(
     base_url="https://router.huggingface.co/v1",
     settings_key="huggingface_api_key",
     signup_url="https://huggingface.co/settings/tokens",
-    free_tier_note="Monthly free inference credits; also the free image-gen backend.",
+    free_tier_note="Monthly free inference credits via Hugging Face Inference Router.",
     models=(
-        ModelSpec("meta-llama/Llama-3.3-70B-Instruct", "huggingface", _TEXT_LONG, 131072, 0.82, 10, 300),
-        ModelSpec("Qwen/Qwen2.5-VL-72B-Instruct", "huggingface", _TEXT_VISION, 32768, 0.80, 10, 300),
+        ModelSpec(
+            "Qwen/Qwen3-VL-32B-Instruct", "huggingface", _TEXT_VISION | {Capability.LONG_CONTEXT},
+            131072, 0.85, 10, 300,
+        ),
+        ModelSpec(
+            "meta-llama/Llama-4-Scout-17B-16E-Instruct", "huggingface", _TEXT_VISION | {Capability.LONG_CONTEXT},
+            131072, 0.83, 10, 300,
+        ),
+        ModelSpec(
+            "meta-llama/Llama-3.3-70B-Instruct", "huggingface", _TEXT_LONG, 131072, 0.81, 10, 300,
+        ),
     ),
 )
 
@@ -297,11 +371,12 @@ OLLAMA = ProviderSpec(
     signup_url="https://ollama.com/download",
     free_tier_note="Fully local. Unlimited, private, offline, permanently free.",
     models=(
-        ModelSpec("qwen3:8b", "ollama", _TEXT_LONG, 40960, 0.68, 600, 1_000_000),
-        ModelSpec("llama3.1:8b", "ollama", _TEXT_LONG, 131072, 0.64, 600, 1_000_000),
-        ModelSpec("gemma3:12b", "ollama", _TEXT_VISION, 131072, 0.70, 600, 1_000_000),
-        ModelSpec("llava:13b", "ollama", frozenset({Capability.VISION, Capability.FAST}), 32768, 0.58, 600, 1_000_000),
-        ModelSpec("qwen2.5-coder:7b", "ollama", _TEXT, 32768, 0.60, 600, 1_000_000),
+        ModelSpec("qwen3.8:27b", "ollama", _ALL, 131072, 0.82, 600, 1_000_000, supports_tools=True, typical_latency_ms=3500),
+        ModelSpec("gemma4:12b", "ollama", _ALL, 262144, 0.78, 600, 1_000_000, supports_tools=True, typical_latency_ms=2200),
+        ModelSpec("qwen3.5:9b", "ollama", _TEXT_LONG, 131072, 0.74, 600, 1_000_000, supports_tools=True, typical_latency_ms=1600),
+        ModelSpec("qwen3-vl:8b", "ollama", _TEXT_VISION | {Capability.LONG_CONTEXT}, 131072, 0.73, 600, 1_000_000, typical_latency_ms=2000),
+        ModelSpec("gemma4:e4b", "ollama", _TEXT_VISION, 131072, 0.70, 600, 1_000_000, typical_latency_ms=1000),
+        ModelSpec("qwen3:8b", "ollama", _TEXT_LONG, 40960, 0.68, 600, 1_000_000, typical_latency_ms=1500),
     ),
 )
 
@@ -313,7 +388,6 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
     OPENROUTER,
     NVIDIA,
     MISTRAL,
-    GITHUB_MODELS,
     TOGETHER,
     HUGGINGFACE,
     OLLAMA,

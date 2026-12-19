@@ -154,6 +154,13 @@ export function mountHome({ host, api: API, setField, start, openManual, uploadF
     if (b.vastu) setField("vastu", b.vastu);
     if (b.budget) setField("budget", String(Math.round(b.budget)));
     if (b.locality) setField("locality", b.locality);
+    if (b.lawn_share != null) {
+      setField("lawn_share", String(Math.min(50, Math.max(0, Math.round((+b.lawn_share * 100) / 5) * 5))));
+    } else if (b.lawn_area != null && b.plot_width && b.plot_depth) {
+      const share = +b.lawn_area / (+b.plot_width * +b.plot_depth);
+      setField("lawn_share", String(Math.min(50, Math.max(0, Math.round((share * 100) / 5) * 5))));
+    }
+    if (b.pool) setField("pool", b.pool);
     for (const a of b.amenities || []) setField(`amenity_${a.split(" ")[0]}`, true);
   };
 
