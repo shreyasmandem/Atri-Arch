@@ -276,14 +276,85 @@ const PATTERNS = {
       return 0.50 + wx + wy + (n(u, v) - 0.5) * 0.12;
     };
   } },
-  // Woven dhurrie / braided jute rug texture.
-  rug_weave: { size: 0.7, fn: () => {
+  // Woven dhurrie / kilim rug with framed border & geometric diamond medallion.
+  rug_weave: { size: 1.8, fn: () => {
     const n = noise(54, 60);
     return (u, v) => {
-      const stripe = Math.sin(v * 32 * Math.PI) * 0.09;
-      const cross = Math.sin(u * 64 * Math.PI) * 0.04;
-      const band = (v * 3) % 1 < 0.08 ? 0.14 : 0;
-      return 0.48 + stripe + cross + band + (n(u, v) - 0.5) * 0.10;
+      const weave = Math.sin(u * 110 * Math.PI) * 0.03 + Math.sin(v * 68 * Math.PI) * 0.04;
+      const bu = Math.min(u, 1 - u), bv = Math.min(v, 1 - v);
+      const b = Math.min(bu, bv);
+      if (b < 0.055) return 0.34 + weave + (n(u, v) - 0.5) * 0.08;
+      if (b < 0.085) return 0.72 + weave;
+      const dx = Math.abs(u - 0.5), dy = Math.abs(v - 0.5);
+      const dia1 = Math.abs(dx + dy - 0.28) < 0.032;
+      const dia2 = Math.abs(dx + dy - 0.14) < 0.025;
+      const ctr = Math.hypot(dx, dy) < 0.055;
+      const motif = (dia1 || dia2 || ctr) ? 0.74 : 0.48;
+      return motif + weave + (n(u, v) - 0.5) * 0.08;
+    };
+  } },
+  // Crisp glazed running-bond subway tile for bathrooms & kitchen backsplashes.
+  subway: { size: 0.9, fn: () => {
+    const n = noise(61, 48);
+    return (u, v) => {
+      const row = Math.floor(v * 9), fv = v * 9 - row;
+      const off = row % 2 ? 0.5 : 0;
+      const col = Math.floor(u * 4 + off), fu = u * 4 + off - col;
+      if (fv < 0.06 || fu < 0.025) return 0.32;
+      const bevel = (fv > 0.88 || fu > 0.94) ? 0.08 : 0.0;
+      return 0.52 + bevel + hash(row, col) * 0.06 + (n(u, v) - 0.5) * 0.05;
+    };
+  } },
+  // Soft vertical drapery pleats & linen grain for curtains.
+  drape: { size: 0.65, fn: () => {
+    const n = noise(62, 72);
+    return (u, v) => {
+      const pleat = Math.sin(u * 10 * Math.PI) * 0.14;
+      const weave = Math.sin(v * 140 * Math.PI) * 0.025;
+      return 0.52 + pleat + weave + (n(u, v) - 0.5) * 0.06;
+    };
+  } },
+  // Gallery artwork compositions: minimal arch, botanical leaf, heritage medallion, modern abstract.
+  art_minimal: { size: 1.1, fn: () => {
+    const n = noise(63, 40);
+    return (u, v) => {
+      const arch = Math.hypot((u - 0.5) * 1.15, Math.max(0, v - 0.42)) < 0.34 && v > 0.16;
+      const sun = Math.hypot(u - 0.52, v - 0.34) < 0.11;
+      const base = sun ? 0.82 : arch ? 0.32 : 0.64;
+      return base + (n(u, v) - 0.5) * 0.09;
+    };
+  } },
+  art_botanical: { size: 1.1, fn: () => {
+    const n = noise(64, 48);
+    return (u, v) => {
+      const stem = Math.abs(u - 0.5 - Math.sin(v * 3.1) * 0.06) < 0.012 && v > 0.14 && v < 0.90;
+      const leaf = (Math.hypot((u - 0.38) * 1.6, (v - 0.42) * 1.0) < 0.14)
+                || (Math.hypot((u - 0.63) * 1.6, (v - 0.56) * 1.0) < 0.14)
+                || (Math.hypot((u - 0.40) * 1.5, (v - 0.70) * 1.1) < 0.12)
+                || (Math.hypot((u - 0.60) * 1.7, (v - 0.30) * 1.1) < 0.11);
+      const base = (stem || leaf) ? 0.28 : 0.72;
+      return base + (n(u, v) - 0.5) * 0.08;
+    };
+  } },
+  art_heritage: { size: 1.1, fn: () => {
+    const n = noise(65, 36);
+    return (u, v) => {
+      const dx = u - 0.5, dy = v - 0.5, rad = Math.hypot(dx, dy);
+      const ring = Math.abs(rad - 0.32) < 0.025 || Math.abs(rad - 0.19) < 0.02;
+      const petal = Math.abs(Math.sin(Math.atan2(dy, dx) * 6)) * 0.07 + 0.22 > rad && rad > 0.09;
+      const frame = Math.min(u, 1 - u, v, 1 - v) < 0.06;
+      const base = frame ? 0.26 : ring ? 0.84 : petal ? 0.36 : 0.60;
+      return base + (n(u, v) - 0.5) * 0.09;
+    };
+  } },
+  art_gallery: { size: 1.1, fn: () => {
+    const n = noise(66, 32);
+    return (u, v) => {
+      const blockA = u > 0.14 && u < 0.62 && v > 0.18 && v < 0.74;
+      const blockB = Math.hypot(u - 0.66, v - 0.58) < 0.22;
+      const line = Math.abs((u - 0.2) * 0.85 - (v - 0.25)) < 0.015;
+      const base = line ? 0.86 : blockB ? 0.25 : blockA ? 0.44 : 0.74;
+      return base + (n(u, v) - 0.5) * 0.08;
     };
   } },
   // Classic architectural wainscoting panel seams.
@@ -329,8 +400,14 @@ const RULES = [
   [/int_accent_wainscot/, "wainscot", 0.58],
   [/int_accent_brick/, "brick", 0.90],
   [/int_accent_stone/, "stone", 0.82],
-  [/int_accent_fabric|int_fabric|int_drape/, "fabric", 0.45],
-  [/int_rug/, "rug_weave", 0.75],
+  [/int_subway_bath|int_subway_kit/, "subway", 0.62],
+  [/int_art_botanical/, "art_botanical", 0.90],
+  [/int_art_heritage/, "art_heritage", 0.92],
+  [/int_art_gallery/, "art_gallery", 0.90],
+  [/int_art/, "art_minimal", 0.88],
+  [/int_drape/, "drape", 0.55],
+  [/int_accent_fabric|int_fabric/, "fabric", 0.45],
+  [/int_rug/, "rug_weave", 0.85],
   [/int_wall_plaster|int_accent_plaster/, "plaster", 0.32],
   [/terracotta_tile/, "tiles", 0.9],
   [/acp_panel/, "acpanel", 0.7],

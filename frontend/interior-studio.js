@@ -6,9 +6,9 @@
    ═══════════════════════════════════════════════════════════════════════ */
 
 import { icon } from "./icons.js?v=i2";
-import { swatch as texSwatch } from "./materials.js?v=m6";
+import { swatch as texSwatch } from "./materials.js?v=m7";
 import { roomThumb } from "./thumbs.js?v=p6";
-import { Viewer3D } from "./viewer3d.js?v=p15";
+import { Viewer3D } from "./viewer3d.js?v=p16";
 
 const el = (t, c, x) => {
   const n = document.createElement(t);
@@ -65,11 +65,12 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     dense: false,
     shortOnly: false,
     colourOpen: "wall",
-    specOpen: "floor",
-    camMode: "dollhouse",  // "dollhouse" | "inside" | "floor" | "house"
+    specOpen: null,
+    camMode: "inside",     // "inside" (default eye-level!) | "dollhouse" | "floor" | "house"
     insideCorner: 0,       // 0..3 room corner index for Inside eye-level view
-    lightMood: "daylight", // "daylight" | "golden" | "evening" | "night"
-    ceilingOn: false,
+    autoPan: false,        // gentle 360° room pan in Inside mode
+    lightMood: "golden",   // "daylight" | "golden" | "evening" | "night"
+    ceilingOn: true,
     pageMin: false,
     selUid: null,          // selected furniture item uid
     catGroup: "",          // furniture catalogue category filter
@@ -268,9 +269,24 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     }
   };
 
-  // ── Apply mutation to backend + push undo snapshot + refresh 3D ─────
+  // ── Apply mutation to backend + push undo snapshot + instant live 3D update ──
+  const COLOR_ONLY_KEYS = new Set(["wall", "accent", "ceiling_colour", "joinery", "upholstery", "metal", "curtain_colour", "rug_colour", "counter", "linen"]);
   const applyPatch = async (patch, { recordUndo = true, keepCam = true, silent = false } = {}) => {
     const prevSnapshot = recordUndo ? captureUndoState() : null;
+    const finKeys = patch.finishes ? Object.keys(patch.finishes) : [];
+    const isColorOnly = finKeys.length > 0
+      && finKeys.every((k) => COLOR_ONLY_KEYS.has(k))
+      && Object.keys(patch).every((k) => k === "scope" || k === "finishes");
+    // Instant 0-ms live colour preview right on the 3D meshes before the backend responds!
+    let livePainted = false;
+    if (isColorOnly && viewer?.updateStudioColor) {
+      const targetScope = patch.scope || ui.scope;
+      const rmIdx = targetScope === "house" ? -1 : studio.rooms.findIndex((r) => r.room_id === targetScope);
+      const rTag = rmIdx >= 0 ? `r${rmIdx}` : null;
+      for (const k of finKeys) {
+        if (viewer.updateStudioColor(rTag, k, patch.finishes[k])) livePainted = true;
+      }
+    }
     try {
       const r = await fetch(`${api}/plans/${planId}/interiors/apply`, {
         method: "POST",
@@ -291,7 +307,8 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
       draw();
       drawFooter();
       drawToolbar();
-      await rebuildModel(keepCam);
+      // Skip full 880 KB GLB reload for pure colour tweaks — zero flicker!
+      if (!livePainted) await rebuildModel(keepCam);
       return res;
     } catch (err) {
       onToast?.(`Could not update interior (${err.message}).`);
@@ -620,9 +637,34 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
       rotBtn.title = "Step to the next corner inside this room";
       rotBtn.addEventListener("click", () => {
         ui.insideCorner = ((ui.insideCorner || 0) + 1) % 4;
+        ui.autoPan = false;
+        viewer?.setInsideAutoPan?.(false);
+        drawToolbar();
         applyCamera(false);
       });
-      camGroup.append(rotBtn);
+      const panBtn = el("button", "inw__pill", ui.autoPan ? "Stop pan" : "360° Pan");
+      panBtn.type = "button";
+      panBtn.setAttribute("aria-pressed", String(!!ui.autoPan));
+      panBtn.title = "Gently pan around the whole room to inspect every wall";
+      panBtn.addEventListener("click", () => {
+        ui.autoPan = !ui.autoPan;
+        viewer?.setInsideAutoPan?.(ui.autoPan);
+        drawToolbar();
+      });
+      const nextRmBtn = el("button", "inw__pill", "Next room →");
+      nextRmBtn.type = "button";
+      nextRmBtn.title = "Jump straight into the next room";
+      nextRmBtn.addEventListener("click", () => {
+        const idx = studio.rooms.findIndex((r) => r.room_id === rm.room_id);
+        const nxt = studio.rooms[(idx + 1) % studio.rooms.length];
+        if (!nxt) return;
+        ui.scope = nxt.room_id;
+        ui.selUid = null;
+        ui.insideCorner = 0;
+        draw(); drawFooter(); drawToolbar();
+        applyCamera(false);
+      });
+      camGroup.append(rotBtn, panBtn, nextRmBtn);
     }
 
     lightGroup.innerHTML = "";
@@ -1446,9 +1488,9 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
       panel.append(quick);
     }
 
-    // One-click Layout Presets
+    // One-click Layout Presets + Quick-Add Decor Chips right above the list!
     const presBox = el("div", "ex-group");
-    presBox.append(el("span", "pal__rk", "Auto-arrange layout preset"));
+    presBox.append(el("span", "pal__rk", "One-click layout preset"));
     const presRow = el("div", "ex-chips");
     for (const pr of studio.grammar.layout_presets) {
       const b = el("button", "ex-chip", pr.name); b.type = "button";
@@ -1459,6 +1501,23 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     }
     presBox.append(presRow);
     panel.append(presBox);
+
+    const haveIds = new Set(rm.items.map((x) => x.item_id));
+    const availMap = new Map(rm.catalogue.flatMap((g) => g.items).map((x) => [x.id, x]));
+    const quickAdds = [["rug_dhurrie", "+ Rug"], ["floor_lamp", "+ Floor lamp"], ["plant_tall", "+ Tall plant"], ["wall_art", "+ Wall art"], ["accent_chair_x", "+ Chair"]]
+      .filter(([id]) => availMap.has(id) && !haveIds.has(id));
+    if (quickAdds.length) {
+      const qAddBox = el("div", "ex-group");
+      qAddBox.append(el("span", "pal__rk", "Quick style this room"));
+      const qAddRow = el("div", "ex-chips");
+      for (const [qid, qlbl] of quickAdds) {
+        const qb = el("button", "ex-chip", qlbl); qb.type = "button";
+        qb.addEventListener("click", () => applyPatch({ add_item: { item_id: qid } }));
+        qAddRow.append(qb);
+      }
+      qAddBox.append(qAddRow);
+      panel.append(qAddBox);
+    }
 
     // Placed pieces list with inline Move / Rotate / Snap / Resize / Colour / Remove
     const placedSec = el("section", "sp-group");
@@ -1888,7 +1947,7 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
   stage.append(topBar);
 
   try {
-    viewer = new Viewer3D(stage, { daylight: false });
+    viewer = new Viewer3D(stage, { daylight: true });
     await viewer.load(modelUrl(), { front: roadDir });
     if (disposed) { viewer.dispose(); return { dispose() {} }; }
     cap.remove();

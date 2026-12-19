@@ -8,7 +8,7 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m6";
+import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m7";
 import { iconHTML } from "./icons.js?v=i2";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
@@ -861,16 +861,15 @@ export class Viewer3D {
     this._glideCamera(eye, at, instant, 820);
   }
 
-  // Step right inside a room at eye height (1.55 m) with a wide architectural lens
-  // so you can inspect wall treatments, curtains, ceilings and furniture up close.
-  // Supports corner = 0..3 (SW, SE, NE, NW) so users can orbit all 4 walls cleanly.
+  // Step right inside a room at eye height (1.52 m) with a wide 66° architectural lens
+  // so you can see the entire room (floor, walls, ceiling, furniture) clearly.
   focusRoomEyeLevel(box, level = 0, instant = false, corner = 0) {
     if (!this.model) return;
-    this.camera.fov = 56;
+    this.camera.fov = 66;
     this.camera.updateProjectionMatrix();
     this.controls.minDistance = 0.25;
     this.controls.maxDistance = 12;
-    this.controls.maxPolarAngle = Math.PI * 0.82;
+    this.controls.maxPolarAngle = Math.PI * 0.84;
     this.setMode("interior", level);
     const local = (x, y, h) => this.model.localToWorld(new THREE.Vector3(x, h, -y));
     const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
@@ -878,15 +877,55 @@ export class Viewer3D {
     const floorY = this._floorBase(level);
     this._lastRoomWorld = local(cx, cy, floorY + 2.35);
     if (this.roomLight) this.roomLight.position.copy(this._lastRoomWorld);
-    const padX = Math.min(0.55, w * 0.18), padY = Math.min(0.55, d * 0.18);
+    const padX = Math.min(0.45, w * 0.14), padY = Math.min(0.45, d * 0.14);
     const cIdx = ((corner % 4) + 4) % 4;
     const ex = (cIdx === 0 || cIdx === 3) ? box.x0 + padX : box.x1 - padX;
     const ey = (cIdx === 0 || cIdx === 1) ? box.y0 + padY : box.y1 - padY;
     const ax = cx + ((cIdx === 0 || cIdx === 3) ? w * 0.14 : -w * 0.14);
     const ay = cy + ((cIdx === 0 || cIdx === 1) ? d * 0.14 : -d * 0.14);
-    const eye = local(ex, ey, floorY + 1.55);
+    const eye = local(ex, ey, floorY + 1.50);
     const at = local(ax, ay, floorY + 1.15);
-    this._glideCamera(eye, at, instant, 750);
+    this._glideCamera(eye, at, instant, 720);
+  }
+
+  // Zero-latency live colour swap directly on loaded Three.js interior materials
+  // (eliminates full GLB reloads whenever the user taps a paint, fabric, wood, or rug swatch!).
+  updateStudioColor(roomTag, field, hex) {
+    if (!this.model || !hex) return false;
+    const FIELD_PREFIX = {
+      wall: "int_wall_",
+      accent: "int_accent_",
+      ceiling_colour: "int_ceiling_",
+      joinery: "int_joinery_",
+      upholstery: "int_uph_",
+      metal: "int_metal_",
+      curtain_colour: "int_curtain_",
+      rug_colour: "int_rug_",
+      counter: "int_counter_",
+      linen: "int_linen_",
+    };
+    const pfx = FIELD_PREFIX[field];
+    if (!pfx) return false;
+    const targetSuffix = roomTag ? `${pfx}${roomTag}` : null;
+    const col = new THREE.Color(hex);
+    let hits = 0;
+    this.model.traverse((o) => {
+      if (!o.isMesh || !o.material) return;
+      const key = (o.name || "").split("__").pop();
+      const match = targetSuffix ? key === targetSuffix : key.startsWith(pfx);
+      if (match) {
+        o.material.color.copy(col);
+        o.material.needsUpdate = true;
+        hits++;
+      }
+    });
+    return hits > 0;
+  }
+
+  setInsideAutoPan(on) {
+    if (!this.controls) return;
+    this.controls.autoRotate = !!on;
+    this.controls.autoRotateSpeed = on ? 0.55 : 0;
   }
 
   // Auto-zoom camera inside the room aimed directly at the surface or piece the user opened!

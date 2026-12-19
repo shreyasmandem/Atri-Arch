@@ -2256,7 +2256,7 @@ async function renderInterior() {
   if (!id) return;
   const initialScope = S.interiorInitialRoom || null;
   S.interiorInitialRoom = null;
-  const { mountInteriorStudio } = await import("./interior-studio.js?v=in6");
+  const { mountInteriorStudio } = await import("./interior-studio.js?v=in7");
   if (S.view !== "interior" || S.activeId !== id) return;
   const pal = (S.palette ||= {});
   S.inStudio = await mountInteriorStudio(p, {
@@ -2291,7 +2291,7 @@ async function renderModel() {
   const url = `${API}/plans/${id}/model.glb?${q}`;
 
   try {
-    const { mountShowcase3D } = await import("./showcase3d.js?v=sc6");
+    const { mountShowcase3D } = await import("./showcase3d.js?v=sc7");
     if (S.view !== "model" || S.activeId !== id) return;
     S.viewer = await mountShowcase3D(p, {
       api: API,
@@ -2456,7 +2456,7 @@ function exId(d) {
 // each rebuild (the Exterior tab redraws its elevations).
 async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page = false, onModel = null } = {}) {
   const pal = S.palette;
-  const [{ thumb }, { swatch: texSwatch }] = await Promise.all([import("./thumbs.js?v=p6"), import("./materials.js?v=m4")]);
+  const [{ thumb }, { swatch: texSwatch }] = await Promise.all([import("./thumbs.js?v=p6"), import("./materials.js?v=m7")]);
   const swatch = (hex, label) => {
     const sw = el("span", "pal__sw"); sw.style.background = hex; sw.title = `${label} ${hex}`; return sw;
   };

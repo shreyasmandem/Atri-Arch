@@ -292,29 +292,37 @@ class Palette:
                 wt_info = WALL_TREATMENTS_BY_ID.get(spec["wall_treatment"], WALL_TREATMENTS_BY_ID["plaster"])
                 fl_tex = fl_info.get("tex", "tile_grid")
                 wt_tex = wt_info.get("tex", "plaster")
-                fl_rough = 0.22 if spec["floor"] in {"italian_marble", "marble", "granite"} else (
-                    0.45 if spec["floor"] in {"vitrified", "terrazzo", "microcement"} else 0.68
+                fl_rough = 0.13 if spec["floor"] in {"italian_marble", "marble", "granite"} else (
+                    0.34 if spec["floor"] in {"vitrified", "terrazzo", "microcement"} else (
+                        0.38 if spec["floor"] in {"herringbone_wood", "wood"} else 0.56
+                    )
                 )
                 wall_tex = "limewash" if spec["wall_treatment"] == "limewash" else "plaster"
+                art_style = spec.get("wall_art", "minimal")
+                if art_style not in {"minimal", "botanical", "heritage", "gallery"}:
+                    art_style = "minimal"
+                rug_style = spec.get("rug_style", "dhurrie")
+                if rug_style not in {"jute", "dhurrie", "geometric", "round"}:
+                    rug_style = "dhurrie"
 
-                self.m[f"int_wall_{tag}"] = Material(f"int_wall_{wall_tex}_{tag}", _hex(spec["wall"], (0.94, 0.92, 0.89)), 0.92)
-                self.m[f"int_accent_{tag}"] = Material(f"int_accent_{wt_tex}_{tag}", _hex(spec["accent"], (0.55, 0.45, 0.36)), 0.84)
+                self.m[f"int_wall_{tag}"] = Material(f"int_wall_{wall_tex}_{tag}", _hex(spec["wall"], (0.94, 0.92, 0.89)), 0.93)
+                self.m[f"int_accent_{tag}"] = Material(f"int_accent_{wt_tex}_{tag}", _hex(spec["accent"], (0.55, 0.45, 0.36)), 0.82)
                 self.m[f"int_floor_{tag}"] = Material(f"int_floor_{fl_tex}_{tag}", _hex(fl_info["hex"], (0.78, 0.75, 0.70)), fl_rough)
-                self.m[f"int_ceiling_{tag}"] = Material(f"int_ceiling_{tag}", _hex(spec["ceiling_colour"], (0.97, 0.96, 0.94)), 0.94)
-                self.m[f"int_joinery_{tag}"] = Material(f"int_timber_{tag}", _hex(spec["joinery"], (0.48, 0.30, 0.17)), 0.52)
-                self.m[f"int_uph_{tag}"] = Material(f"int_fabric_{tag}", _hex(spec["upholstery"], (0.82, 0.78, 0.72)), 0.95)
-                self.m[f"int_metal_{tag}"] = Material(f"int_metal_{tag}", _hex(spec["metal"], (0.71, 0.57, 0.28)), 0.30, 0.85)
+                self.m[f"int_ceiling_{tag}"] = Material(f"int_ceiling_{tag}", _hex(spec["ceiling_colour"], (0.97, 0.96, 0.94)), 0.95)
+                self.m[f"int_joinery_{tag}"] = Material(f"int_timber_{tag}", _hex(spec["joinery"], (0.48, 0.30, 0.17)), 0.40)
+                self.m[f"int_uph_{tag}"] = Material(f"int_fabric_{tag}", _hex(spec["upholstery"], (0.82, 0.78, 0.72)), 0.93)
+                self.m[f"int_metal_{tag}"] = Material(f"int_metal_{tag}", _hex(spec["metal"], (0.71, 0.57, 0.28)), 0.20, 0.92)
                 sheer = spec.get("curtains") == "sheer_linen"
                 self.m[f"int_curtain_{tag}"] = Material(
                     f"int_drape_{tag}", _hex(spec["curtain_colour"], (0.94, 0.92, 0.88)),
-                    0.95, 0.0, 0.84 if sheer else 1.0,
+                    0.94, 0.0, 0.80 if sheer else 1.0,
                 )
-                self.m[f"int_rug_{tag}"] = Material(f"int_rug_{tag}", _hex(spec["rug_colour"], (0.78, 0.69, 0.54)), 0.96)
-                self.m[f"int_counter_{tag}"] = Material(f"int_counter_marble_{tag}", _hex(spec["counter"], (0.92, 0.90, 0.87)), 0.24)
+                self.m[f"int_rug_{tag}"] = Material(f"int_rug_{rug_style}_{tag}", _hex(spec["rug_colour"], (0.78, 0.69, 0.54)), 0.96)
+                self.m[f"int_counter_{tag}"] = Material(f"int_counter_marble_{tag}", _hex(spec["counter"], (0.92, 0.90, 0.87)), 0.14)
                 self.m[f"int_linen_{tag}"] = Material(f"int_fabric_linen_{tag}", _hex(spec["linen"], (0.95, 0.94, 0.91)), 0.95)
-                self.m[f"int_art_{tag}"] = Material(f"int_art_{tag}", _hex(spec["accent"], (0.65, 0.45, 0.35)), 0.72)
-                self.m[f"int_tile_bath_{tag}"] = Material(f"int_floor_tile_grid_bath_{tag}", _hex(spec["wall"], (0.88, 0.86, 0.83)), 0.26)
-                self.m[f"int_tile_kitchen_{tag}"] = Material(f"int_floor_tile_grid_kit_{tag}", _hex(spec["accent"], (0.55, 0.58, 0.55)), 0.22)
+                self.m[f"int_art_{tag}"] = Material(f"int_art_{art_style}_{tag}", _hex(spec["accent"], (0.65, 0.45, 0.35)), 0.62)
+                self.m[f"int_tile_bath_{tag}"] = Material(f"int_subway_bath_{tag}", _hex(spec["wall"], (0.90, 0.89, 0.86)), 0.16)
+                self.m[f"int_tile_kitchen_{tag}"] = Material(f"int_subway_kit_{tag}", _hex(spec["accent"], (0.55, 0.58, 0.55)), 0.16)
                 em = kelvin_rgb.get(spec.get("lighting", "3000k"), (1.0, 0.87, 0.65))
                 lt_hex = LIGHTINGS_BY_ID.get(spec.get("lighting", "3000k"), LIGHTINGS_BY_ID["3000k"])["hex"]
                 self.m[f"int_light_{tag}"] = Material(f"int_light_{tag}", _hex(lt_hex, (1.0, 0.94, 0.84)), 0.4, 0.0, 1.0, em)
@@ -2481,22 +2489,33 @@ def _room_architectural_details(
         # Statement ceiling fixture (tiered halo ring chandelier, clustered pendant, track or glow)
         fix = spec.get("fixture", "recessed")
         if fix == "chandelier" and room.area >= 8.0:
-            r_outer = min(0.58, min(w_rm, d_rm) * 0.16)
-            b.cylinder(node_light, f"int_metal_{tag}", (cx, ceil_y - 0.42, -cy), 0.022, 0.42, 8)
-            b.cylinder(node_light, f"int_metal_{tag}", (cx, ceil_y - 0.46, -cy), r_outer, 0.028, 20)
-            b.cylinder(node_light, f"int_light_{tag}", (cx, ceil_y - 0.48, -cy), r_outer * 0.94, 0.022, 20)
-            for k in range(10):
-                a = k * (2 * math.pi / 10)
+            # Sculptural open halo-ring brass chandelier (NO solid pancake disc!)
+            r_outer = min(0.56, min(w_rm, d_rm) * 0.16)
+            b.cylinder(node_light, f"int_metal_{tag}", (cx, ceil_y - 0.10, -cy), 0.10, 0.04, 16)
+            for s_rod in range(3):
+                ra = s_rod * (2 * math.pi / 3)
+                b.cylinder(node_light, f"int_metal_{tag}", (cx + math.cos(ra) * r_outer * 0.85, ceil_y - 0.46, -cy + math.sin(ra) * r_outer * 0.85), 0.008, 0.44, 6)
+            segs = 18
+            seg_len = 2 * math.pi * r_outer / segs * 1.06
+            for k in range(segs):
+                a = k * (2 * math.pi / segs)
+                rx, rz = cx + math.cos(a) * r_outer, -cy + math.sin(a) * r_outer
+                b.box(node_light, f"int_metal_{tag}", (rx, ceil_y - 0.46, rz), (0.024, 0.028, seg_len), -a)
+                b.box(node_light, f"int_light_{tag}", (rx, ceil_y - 0.48, rz), (0.018, 0.018, seg_len * 0.96), -a)
+            for k in range(8):
+                a = k * (2 * math.pi / 8)
                 gx, gz = cx + math.cos(a) * r_outer, -cy + math.sin(a) * r_outer
-                b.cylinder(node_light, f"int_metal_{tag}", (gx, ceil_y - 0.56, gz), 0.008, 0.12, 6)
-                b.blob(node_light, f"int_light_{tag}", (gx, ceil_y - 0.58, gz), 0.055, 1.1)
+                b.cylinder(node_light, f"int_metal_{tag}", (gx, ceil_y - 0.54, gz), 0.007, 0.08, 6)
+                b.blob(node_light, f"int_light_{tag}", (gx, ceil_y - 0.56, gz), 0.048, 1.05)
             # Inner secondary halo tier on grand Living/Dining spaces
             if room.area >= 16.0:
-                r_in = r_outer * 0.56
-                b.cylinder(node_light, f"int_metal_{tag}", (cx, ceil_y - 0.62, -cy), r_in, 0.024, 16)
-                for k in range(6):
-                    a = k * math.pi / 3
-                    b.blob(node_light, f"int_light_{tag}", (cx + math.cos(a) * r_in, ceil_y - 0.66, -cy + math.sin(a) * r_in), 0.045, 1.0)
+                r_in = r_outer * 0.54
+                in_len = 2 * math.pi * r_in / 14 * 1.06
+                for k in range(14):
+                    a = k * (2 * math.pi / 14)
+                    rx, rz = cx + math.cos(a) * r_in, -cy + math.sin(a) * r_in
+                    b.box(node_light, f"int_metal_{tag}", (rx, ceil_y - 0.62, rz), (0.020, 0.022, in_len), -a)
+                    b.box(node_light, f"int_light_{tag}", (rx, ceil_y - 0.635, rz), (0.015, 0.014, in_len * 0.95), -a)
         elif fix == "pendant" and room.area >= 6.0:
             for dx, dz, dd in ((0.0, 0.0, 0.52), (-0.22, 0.16, 0.64), (0.22, -0.14, 0.44)):
                 b.cylinder(node_light, f"int_metal_{tag}", (cx + dx, ceil_y - dd, -cy + dz), 0.01, dd, 6)
@@ -2518,12 +2537,24 @@ def _room_architectural_details(
         rug_style = spec.get("rug_style", "none")
         has_rug = any(str(x.get("item_id", "")).startswith("rug") for x in items)
         if rug_style != "none" and not has_rug and room.area >= 7.5:
-            rw = min(2.4, max(1.2, w_rm * 0.52))
-            rd = min(1.8, max(1.0, d_rm * 0.48))
+            rw = min(2.6, max(1.3, w_rm * 0.56))
+            rd = min(2.0, max(1.1, d_rm * 0.52))
+            # Anchor rug cleanly beneath the room's coffee table, dining table, bed, or sofa!
+            rug_x, rug_y = cx, cy
+            anchor = next(
+                (
+                    it for it in items
+                    if any(k in str(it.get("item_id", "")) for k in ("coffee_table", "centre_table", "family_table", "dining_", "bed_", "sofa_"))
+                ),
+                None,
+            )
+            if anchor is not None:
+                rug_x = max(box.min_x + rw / 2 + 0.10, min(box.max_x - rw / 2 - 0.10, float(anchor.get("x", cx))))
+                rug_y = max(box.min_y + rd / 2 + 0.10, min(box.max_y - rd / 2 - 0.10, float(anchor.get("y", cy))))
             if rug_style == "round":
-                b.cylinder(node_int, f"int_rug_{tag}", (cx, base + 0.022, -cy), min(rw, rd) * 0.46, 0.012, 24)
+                b.cylinder(node_int, f"int_rug_{tag}", (rug_x, base + 0.022, -rug_y), min(rw, rd) * 0.48, 0.012, 28)
             else:
-                b.box(node_int, f"int_rug_{tag}", (cx, base + 0.028, -cy), (rw, 0.012, rd))
+                b.box(node_int, f"int_rug_{tag}", (rug_x, base + 0.028, -rug_y), (rw, 0.012, rd))
 
         greenery = spec.get("greenery", "balanced")
         has_plant = any("plant" in str(x.get("item_id", "")) for x in items)
