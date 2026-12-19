@@ -657,7 +657,19 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     partsBtn.type = "button";
     partsBtn.setAttribute("aria-expanded", "false");
     partsBtn.addEventListener("click", () => picker?.toggleList(partsBtn));
-    extraGroup.append(ceilBtn, labelsBtn, partsBtn);
+
+    const nextStyleBtn = el("button", "inw__pill", "Next style ↻");
+    nextStyleBtn.type = "button";
+    nextStyleBtn.title = "Try the next curated lookbook theme instantly";
+    nextStyleBtn.addEventListener("click", () => {
+      const list = studio?.themes || [];
+      if (!list.length) return;
+      const curId = activeSpec()?.theme_id || studio?.active_theme?.id;
+      const idx = list.findIndex((t) => t.id === curId);
+      const nxt = list[(idx + 1) % list.length];
+      applyPatch({ theme_id: nxt.id });
+    });
+    extraGroup.append(nextStyleBtn, ceilBtn, labelsBtn, partsBtn);
   };
 
   // ── BOQ Schedule Modal ───────────────────────────────────────────────
@@ -1114,7 +1126,9 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
       for (const cfg of rows) {
         const val = spec[cfg.key];
         const curOpt = cfg.options.find((o) => o.id === val) || cfg.options[0];
-        const open = ui.specOpen === cfg.key;
+        // Open Flooring, Feature Wall & Lighting by default so changing finishes is 1-click!
+        const defaultOpen = cfg.key === "floor" || cfg.key === "wall_treatment" || cfg.key === "ceiling";
+        const open = ui.specOpen === cfg.key || (ui.specOpen == null && defaultOpen);
         const row = el("div", `sp-row${open ? " is-open" : ""}`);
         const head = el("button", "sp-row__head"); head.type = "button";
         head.setAttribute("aria-expanded", String(open));
@@ -1130,7 +1144,7 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
         head.append(el("span", "sp-row__name", cfg.title), cur, el("span", "sp-row__chev"));
         head.addEventListener("click", () => {
           const opening = !open;
-          ui.specOpen = opening ? cfg.key : null;
+          ui.specOpen = opening ? cfg.key : "__none__";
           draw();
           if (opening) focusAndZoom(cfg.key);
           else viewer?.highlight(null);
@@ -1388,11 +1402,49 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     const utilWord = utilPct > 58 ? "tight" : utilPct < 15 ? "open" : "balanced";
     const head = el("div", "in-planwrap__head");
     head.append(
-      el("span", "pal__rk", `${rm.label} layout · tap any piece to move or resize`),
+      el("span", "pal__rk", `${rm.label} layout · drag pieces or tap to edit`),
       el("span", `in-util${utilPct > 58 ? " is-tight" : ""}`, `${utilPct}% floor · ${utilWord}`),
     );
     planWrap.append(head, buildMiniPlan(rm));
     panel.append(planWrap);
+
+    // Pinned Selected-Piece Quick Editor right under the 2D plan (zero scrolling!)
+    const selItem = ui.selUid ? rm.items.find((x) => x.uid === ui.selUid) : null;
+    if (selItem) {
+      const quick = el("div", "in-quickedit");
+      const qHead = el("div", "in-quickedit__head");
+      qHead.append(
+        el("b", null, selItem.name),
+        el("small", null, `${selItem.w.toFixed(2)}×${selItem.d.toFixed(2)} m · ${inr(selItem.cost)}`),
+      );
+      const qDone = el("button", "in-mini", "Done"); qDone.type = "button";
+      qDone.addEventListener("click", () => { ui.selUid = null; draw(); });
+      qHead.append(qDone);
+      quick.append(qHead);
+      const qActs = el("div", "in-item__acts");
+      const qRot = el("button", "ghost-btn", "Rotate 90°"); qRot.type = "button";
+      qRot.addEventListener("click", () => applyPatch({ update_item: { uid: selItem.uid, rotate_by: 90 } }));
+      qActs.append(qRot);
+      for (const [lbl, dx, dy] of [["←", -0.25, 0], ["↑", 0, 0.25], ["↓", 0, -0.25], ["→", 0.25, 0]]) {
+        const b = el("button", "ghost-btn in-nudge", lbl); b.type = "button";
+        b.title = `Move ${lbl} 25 cm`;
+        b.addEventListener("click", () => applyPatch({ update_item: { uid: selItem.uid, dx, dy } }));
+        qActs.append(b);
+      }
+      const qRm = el("button", "ghost-btn in-danger", "Delete"); qRm.type = "button";
+      qRm.addEventListener("click", () => { ui.selUid = null; applyPatch({ remove_item: selItem.uid }); });
+      qActs.append(qRm);
+      quick.append(qActs);
+      const qSnap = el("div", "in-item__sub");
+      qSnap.append(el("span", "pal__rk", "Snap"));
+      for (const [k, l] of [["north", "North"], ["east", "East"], ["south", "South"], ["west", "West"], ["centre", "Centre"]]) {
+        const b = el("button", "in-mini", l); b.type = "button";
+        b.addEventListener("click", () => applyPatch({ update_item: { uid: selItem.uid, snap: k } }));
+        qSnap.append(b);
+      }
+      quick.append(qSnap);
+      panel.append(quick);
+    }
 
     // One-click Layout Presets
     const presBox = el("div", "ex-group");

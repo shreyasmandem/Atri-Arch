@@ -1434,13 +1434,13 @@ export class Viewer3D {
     for (const dp of this.doorPivots) {
       dp.node.getWorldPosition(tmp);
       const dist = tmp.distanceTo(camPos);
-      const reach = dp.isGate ? 8.5 : 4.6;
+      const reach = dp.isGate ? 9.5 : 5.6;
       const shouldOpen = openActive && dist < reach && (this._walk || this._room360 || dp.isGate || this.camera.fov >= 50);
-      const target = shouldOpen ? dp.swingSign * 1.48 : 0.0;
-      if (shouldOpen && Math.abs(target - dp.angle) > 0.12 && dist < 4.4) {
+      const target = shouldOpen ? dp.swingSign * 1.62 : 0.0;
+      if (shouldOpen && Math.abs(target - dp.angle) > 0.14 && dist < 4.8) {
         this._doorSwinging = true;
       }
-      dp.angle += (target - dp.angle) * Math.min(1, dt * 2.5);
+      dp.angle += (target - dp.angle) * Math.min(1, dt * (shouldOpen ? 3.5 : 2.2));
       dp.node.rotation.y = dp.angle;
     }
   }
@@ -1465,10 +1465,12 @@ export class Viewer3D {
       const curIdx = Math.min(w.waypoints.length - 1, Math.floor(w.curT * (w.waypoints.length - 1) + 0.35));
       const curWp = w.waypoints[curIdx];
       if (w.auto) {
-        // Deliberate cinematic pacing: slow down smoothly for indoor rooms & active door openings
-        const doorSlow = this._doorSwinging ? 0.62 : 1.0;
-        const paceMul = (curWp?.slow ? 0.54 : curWp?.indoor ? 0.68 : 1.0) * (w.speed || 1.0) * doorSlow;
-        w.targetT = Math.min(1, w.targetT + dt * 0.0155 * paceMul); // ~60–70s deliberate cinematic walkthrough
+        // Deliberate cinematic pacing: linger during full-room pans & wait smoothly as doors swing open
+        const doorSlow = this._doorSwinging ? 0.52 : 1.0;
+        const paceMul = (curWp?.sweep ? 0.58 : curWp?.slow ? 0.50 : curWp?.indoor ? 0.72 : 1.0) * (w.speed || 1.0) * doorSlow;
+        // Scale base rate by total waypoint count so larger homes still walk smoothly (~1.4s-2.2s per waypoint)
+        const baseRate = Math.min(0.019, Math.max(0.0095, 0.36 / Math.max(10, w.waypoints.length)));
+        w.targetT = Math.min(1, w.targetT + dt * baseRate * paceMul);
         if (w.targetT >= 1) w.auto = false;
       }
       w.curT += (w.targetT - w.curT) * Math.min(1, dt * 4.4);
@@ -1486,20 +1488,20 @@ export class Viewer3D {
       this.camera.position.copy(pos);
       this.camera.lookAt(targetLook);
 
-      // Smoothly adjust lens FOV, interior warm fill & filmic exposure based on indoor vs street waypoint
-      const wantFov = curWp?.indoor ? 62 : 50;
+      // Smoothly adjust lens FOV (wide 70° interior lens reveals full rooms floor-to-ceiling!)
+      const wantFov = curWp?.indoor ? 70 : 50;
       if (Math.abs(this.camera.fov - wantFov) > 0.12) {
-        this.camera.fov += (wantFov - this.camera.fov) * 0.055;
+        this.camera.fov += (wantFov - this.camera.fov) * 0.07;
         this.camera.updateProjectionMatrix();
       }
-      const wantExp = curWp?.indoor ? 1.18 : 1.06;
+      const wantExp = curWp?.indoor ? 1.20 : 1.06;
       if (this.renderer && Math.abs((this.renderer.toneMappingExposure || 1.08) - wantExp) > 0.005) {
         this.renderer.toneMappingExposure += (wantExp - (this.renderer.toneMappingExposure || 1.08)) * 0.06;
       }
       if (curWp?.indoor) {
-        this.roomLight.position.set(pos.x, pos.y + 0.85, pos.z);
-        this.roomLight.intensity = 5.4;
-        this.roomLight.distance = 16;
+        this.roomLight.position.set(pos.x, pos.y + 0.9, pos.z);
+        this.roomLight.intensity = 6.0;
+        this.roomLight.distance = 18;
       } else {
         this.roomLight.intensity = 0;
       }

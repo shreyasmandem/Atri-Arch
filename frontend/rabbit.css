@@ -1830,6 +1830,10 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 .in-plan2d__item.is-rug rect { fill: rgba(237, 230, 220, 0.08); stroke: rgba(237, 230, 220, 0.32); stroke-dasharray: 0.08 0.05; }
 .in-plan2d__item:hover rect, .in-plan2d__item.is-sel rect { fill: rgba(201, 164, 107, 0.52); stroke: var(--cream); stroke-width: 0.055; }
 .in-plan2d__item.is-clash rect { fill: rgba(214, 72, 62, 0.42) !important; stroke: #ff6b61 !important; stroke-width: 0.06 !important; }
+.in-quickedit { margin: 10px 0 12px; padding: 10px 12px; border-radius: 10px; background: rgba(201, 164, 107, 0.10); border: 1px solid rgba(201, 164, 107, 0.38); display: flex; flex-direction: column; gap: 8px; }
+.in-quickedit__head { display: flex; align-items: center; gap: 8px; }
+.in-quickedit__head b { font-size: 13px; color: var(--cream); font-weight: 600; }
+.in-quickedit__head small { font-size: 11px; color: var(--cream-3); margin-right: auto; }
 .in-plan2d__item text { fill: var(--cream); font-family: var(--ui); font-weight: 500; text-anchor: middle; dominant-baseline: middle; pointer-events: none; }
 .in-plan2d__dir { fill: var(--cream); pointer-events: none; }
 .in-plan2d__dim { fill: var(--cream-3); font-family: var(--ui); text-anchor: middle; }

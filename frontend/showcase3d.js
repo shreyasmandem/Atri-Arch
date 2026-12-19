@@ -738,46 +738,210 @@ export async function mountShowcase3D(container, {
     const kitchen = findR("kitchen");
     const extra = findR("family", "master_bedroom", "bedroom", "guest_bedroom");
     const floorY = 0.45;
-    const eyeH = floorY + 1.52;
+    const eyeH = floorY + 1.48;
+    const inB = (val, lo, hi, pad = 0.48) => (lo + pad < hi - pad ? Math.max(lo + pad, Math.min(hi - pad, val)) : (lo + hi) / 2);
 
-    // Extract actual doorway positions from Ground Floor walls so the camera
-    // physically approaches and passes cleanly THROUGH open doors!
-    const doorMap = new Map();
+    // Extract actual doorway positions AND wall normals from Ground Floor walls so the
+    // camera passes straight through every open doorway gap without clipping jambs or walls!
+    const doorAdj = new Map(); // roomId -> [{ to, x, y, nx, ny, width }]
+    const addEdge = (a, b, info) => {
+      if (!doorAdj.has(a)) doorAdj.set(a, []);
+      doorAdj.get(a).push({ to: b, ...info });
+    };
     const extDoors = [];
     for (const w of gLevel?.walls || []) {
       const s = Array.isArray(w.start) ? { x: w.start[0], y: w.start[1] } : w.start;
       const e = Array.isArray(w.end) ? { x: w.end[0], y: w.end[1] } : w.end;
+      const wx = e.x - s.x, wy = e.y - s.y;
+      const wlen = Math.hypot(wx, wy) || 1;
+      const wnx = -wy / wlen, wny = wx / wlen;
       for (const o of w.openings || []) {
         const kStr = String(o.kind || "").toLowerCase();
-        if (!kStr.includes("door")) continue;
+        if (!kStr.includes("door") && !kStr.includes("arch") && !kStr.includes("open")) continue;
         const pos = Number(o.position ?? 0.5);
-        const mx = s.x + (e.x - s.x) * pos;
-        const my = s.y + (e.y - s.y) * pos;
+        const mx = s.x + wx * pos;
+        const my = s.y + wy * pos;
+        const width = Number(o.width || 0.9);
         const conn = o.connects || [];
         if (conn.length === 2) {
-          doorMap.set(`${conn[0]}|${conn[1]}`, { x: mx, y: my });
-          doorMap.set(`${conn[1]}|${conn[0]}`, { x: mx, y: my });
+          addEdge(conn[0], conn[1], { x: mx, y: my, nx: wnx, ny: wny, width });
+          addEdge(conn[1], conn[0], { x: mx, y: my, nx: wnx, ny: wny, width });
         } else {
-          extDoors.push({ x: mx, y: my, width: Number(o.width || 0.9), rooms: w.rooms || [] });
+          extDoors.push({ x: mx, y: my, nx: wnx, ny: wny, width, rooms: w.rooms || [] });
         }
       }
     }
     const frontDoor = extDoors.sort((a, b) => (
       ((b.x - cx) * nx + (b.y - cy) * ny + b.width * 2) - ((a.x - cx) * nx + (a.y - cy) * ny + a.width * 2)
     ))[0] || null;
-    const doorBetween = (a, b) => (a && b ? doorMap.get(`${a.id}|${b.id}`) || null : null);
 
-    // Find a valid walkable room tour order following connected doors when available
-    const interiorSeq = [foyer, living, dining, kitchen, extra].filter((r, i, arr) => r && arr.findIndex((x) => x?.id === r.id) === i);
-    const doorEntryTarget = interiorSeq[0] || living;
-    const entryX = frontDoor ? frontDoor.x : (doorEntryTarget ? doorEntryTarget.cx : cx);
-    const entryY = frontDoor ? frontDoor.y : (doorEntryTarget ? doorEntryTarget.cy : cy);
+    // BFS shortest path through REAL doorways between any two ground-floor rooms
+    const findDoorPath = (fromId, toId) => {
+      if (!fromId || !toId || fromId === toId) return [];
+      const q = [[fromId, []]];
+      const seen = new Set([fromId]);
+      while (q.length) {
+        const [cur, edges] = q.shift();
+        for (const ed of doorAdj.get(cur) || []) {
+          if (seen.has(ed.to)) continue;
+          const nextEdges = [...edges, { from: cur, ...ed }];
+          if (ed.to === toId) return nextEdges;
+          seen.add(ed.to);
+          q.push([ed.to, nextEdges]);
+        }
+      }
+      return [];
+    };
+
+    // Start at the actual front-door room so entry is 100% physically aligned
+    const entryRoom = (frontDoor && frontDoor.rooms.map((id) => byId.get(id)).find(Boolean))
+      || findR("foyer", "verandah", "living", "drawing")
+      || living;
+    const entryX = frontDoor ? frontDoor.x : (entryRoom ? entryRoom.cx : cx);
+    const entryY = frontDoor ? frontDoor.y : (entryRoom ? entryRoom.cy : cy);
+
+    // Build a full realistic room tour covering ALL key ground-floor habitable rooms!
+    const SKIP_TOUR = new Set(["shaft", "staircase", "corridor", "lobby", "store", "utility", "toilet", "powder", "bathroom"]);
+    const tourOrder = ["foyer", "living", "drawing", "dining", "family", "kitchen", "puja", "master_bedroom", "guest_bedroom", "bedroom", "study", "home_office"];
+    const tourRooms = [];
+    const seenIds = new Set();
+    const pushRoom = (r) => {
+      if (!r || seenIds.has(r.id) || SKIP_TOUR.has(r.type)) return;
+      seenIds.add(r.id);
+      tourRooms.push(r);
+    };
+    pushRoom(entryRoom);
+    for (const tp of tourOrder) {
+      for (const r of gRooms) {
+        if (r.type === tp) pushRoom(r);
+      }
+    }
+    const maxStops = Math.min(7, tourRooms.length);
+    const stops = tourRooms.slice(0, maxStops);
+
+    // Oriented doorway crossing: guarantees the Catmull-Rom spline goes STRAIGHT through the open door gap!
+    const pushDoorCrossing = (wps, fromRm, toRm, edge, labelTag, titleText) => {
+      let dnx = edge.nx, dny = edge.ny;
+      if (toRm && ((toRm.cx - edge.x) * dnx + (toRm.cy - edge.y) * dny) < 0) {
+        dnx = -dnx; dny = -dny;
+      } else if (fromRm && ((edge.x - fromRm.cx) * dnx + (edge.y - fromRm.cy) * dny) < 0) {
+        dnx = -dnx; dny = -dny;
+      }
+      const preX = fromRm ? inB(edge.x - dnx * 0.72, fromRm.box.x0, fromRm.box.x1, 0.38) : edge.x - dnx * 0.75;
+      const preY = fromRm ? inB(edge.y - dny * 0.72, fromRm.box.y0, fromRm.box.y1, 0.38) : edge.y - dny * 0.75;
+      const postX = toRm ? inB(edge.x + dnx * 0.65, toRm.box.x0, toRm.box.x1, 0.42) : edge.x + dnx * 0.65;
+      const postY = toRm ? inB(edge.y + dny * 0.65, toRm.box.y0, toRm.box.y1, 0.42) : edge.y + dny * 0.65;
+      const aimX = toRm ? toRm.cx : edge.x + dnx * 2.2;
+      const aimY = toRm ? toRm.cy : edge.y + dny * 2.2;
+      wps.push({
+        tag: labelTag,
+        eyebrow: `OPENING DOOR · ${titleText.toUpperCase()}`,
+        title: titleText,
+        sub: "Stepping cleanly through the open doorway",
+        prompt: `Passing into ${titleText}`,
+        pos: [preX, eyeH, preY],
+        look: [aimX, eyeH - 0.12, aimY],
+        indoor: true,
+        slow: true,
+      });
+      wps.push({
+        tag: labelTag,
+        eyebrow: `ENTERING ${titleText.toUpperCase()}`,
+        title: titleText,
+        sub: "Passing straight through the doorway gap",
+        prompt: `Entering ${titleText}`,
+        pos: [edge.x, eyeH, edge.y],
+        look: [aimX, eyeH - 0.12, aimY],
+        indoor: true,
+        slow: true,
+      });
+      return { postX, postY, dnx, dny };
+    };
+
+    // Full-room panoramic sweep: enters through door gap, pans smoothly left & right across ENTIRE room!
+    const pushRoomSweep = (wps, rm, entryInfo) => {
+      const tag = rm.label.split(" ")[0];
+      const inMeta = state.interiorsByRoom.get(rm.id);
+      const subText = inMeta ? `${rm.w.toFixed(1)}×${rm.d.toFixed(1)} m · ${inMeta.theme}` : `${rm.w.toFixed(1)} × ${rm.d.toFixed(1)} m`;
+      const isCompact = rm.area < 7.5 || rm.type === "foyer" || rm.type === "puja";
+
+      // Anchor eye just inside doorway/corner so a wide 70° lens captures the WHOLE room!
+      let baseX, baseY, fwdX, fwdY;
+      if (entryInfo) {
+        baseX = inB(entryInfo.postX, rm.box.x0, rm.box.x1, 0.48);
+        baseY = inB(entryInfo.postY, rm.box.y0, rm.box.y1, 0.48);
+        fwdX = entryInfo.dnx; fwdY = entryInfo.dny;
+      } else {
+        const sx = rm.cx < cx ? -1 : 1, sy = rm.cy < cy ? -1 : 1;
+        baseX = inB(rm.cx - sx * Math.min(1.1, rm.w * 0.30), rm.box.x0, rm.box.x1, 0.50);
+        baseY = inB(rm.cy - sy * Math.min(1.1, rm.d * 0.30), rm.box.y0, rm.box.y1, 0.50);
+        const dx = rm.cx - baseX, dy = rm.cy - baseY, m = Math.hypot(dx, dy) || 1;
+        fwdX = dx / m; fwdY = dy / m;
+      }
+      const rotVec = (vx, vy, deg) => {
+        const r = (deg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
+        return [vx * c - vy * s, vx * s + vy * c];
+      };
+      const lookDist = Math.max(2.0, Math.min(rm.w, rm.d) * 0.9);
+      const [l1x, l1y] = rotVec(fwdX, fwdY, -34);
+      const [l2x, l2y] = rotVec(fwdX, fwdY, 34);
+
+      if (isCompact) {
+        wps.push({
+          tag,
+          eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
+          title: rm.label,
+          sub: subText,
+          prompt: `Viewing ${rm.label}`,
+          pos: [baseX, eyeH, baseY],
+          look: [rm.cx, eyeH - 0.14, rm.cy],
+          indoor: true,
+          slow: true,
+          sweep: true,
+        });
+        return;
+      }
+      // 3-point panoramic room showcase: sweep left corner -> center reveal -> right corner
+      const driftX = -fwdY * Math.min(0.32, rm.w * 0.12);
+      const driftY = fwdX * Math.min(0.32, rm.d * 0.12);
+      wps.push({
+        tag,
+        eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
+        title: rm.label,
+        sub: subText,
+        prompt: "Panning across the left side of the room",
+        pos: [inB(baseX - driftX, rm.box.x0, rm.box.x1, 0.46), eyeH, inB(baseY - driftY, rm.box.y0, rm.box.y1, 0.46)],
+        look: [baseX + l1x * lookDist, eyeH - 0.16, baseY + l1y * lookDist],
+        indoor: true,
+        sweep: true,
+      });
+      wps.push({
+        tag,
+        eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
+        title: rm.label,
+        sub: subText,
+        prompt: "Full room panorama",
+        pos: [inB(baseX + fwdX * Math.min(0.45, rm.w * 0.14), rm.box.x0, rm.box.x1, 0.46), eyeH, inB(baseY + fwdY * Math.min(0.45, rm.d * 0.14), rm.box.y0, rm.box.y1, 0.46)],
+        look: [rm.cx, eyeH - 0.14, rm.cy],
+        indoor: true,
+        sweep: true,
+      });
+      wps.push({
+        tag,
+        eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
+        title: rm.label,
+        sub: subText,
+        prompt: "Panning across the opposite wall & windows",
+        pos: [inB(baseX + driftX, rm.box.x0, rm.box.x1, 0.46), eyeH, inB(baseY + driftY, rm.box.y0, rm.box.y1, 0.46)],
+        look: [baseX + l2x * lookDist, eyeH - 0.16, baseY + l2y * lookDist],
+        indoor: true,
+        sweep: true,
+      });
+    };
 
     const [stX, stY] = pt(-Math.min(11, halfAlong + 3.0), 4.8);
     const [midStX, midStY] = pt(0, 4.5);
-    const [gateX, gateY] = pt(0, 0.85);
-    const [porchX, porchY] = [entryX + nx * 1.45, entryY + ny * 1.45];
-    const [rearX, rearY] = pt(halfAlong * 0.28, -(plotD * 0.92));
+    const [porchX, porchY] = [entryX + nx * 1.95, entryY + ny * 1.95];
     const [heroX, heroY] = pt(halfAlong * 0.72, 6.2);
 
     const wps = [
@@ -805,63 +969,47 @@ export async function mountShowcase3D(container, {
         tag: "Entry",
         eyebrow: "MAIN PORTICO · PIVOT DOOR",
         title: "Grand Entrance",
-        sub: "Stepping through the main entrance doors into the home",
+        sub: "Main door swinging open straight ahead",
         prompt: "Opening main door",
-        pos: [porchX, eyeH + 0.08, porchY],
-        look: [entryX - nx * 2.2, eyeH - 0.05, entryY - ny * 2.2],
+        pos: [porchX, eyeH + 0.06, porchY],
+        look: [entryX - nx * 2.4, eyeH - 0.08, entryY - ny * 2.4],
         indoor: false,
+        slow: true,
+      },
+      {
+        tag: "Entry",
+        eyebrow: "ENTERING THROUGH MAIN DOOR",
+        title: "Inside the Threshold",
+        sub: "Gliding straight through the open front doorway",
+        prompt: "Stepping inside",
+        pos: [entryX, eyeH, entryY],
+        look: [entryRoom ? entryRoom.cx : entryX - nx * 2.4, eyeH - 0.12, entryRoom ? entryRoom.cy : entryY - ny * 2.4],
+        indoor: true,
         slow: true,
       },
     ];
 
-    for (let i = 0; i < interiorSeq.length; i++) {
-      const rm = interiorSeq[i];
-      const prevRm = i > 0 ? interiorSeq[i - 1] : null;
-      const nextRm = interiorSeq[i + 1] || null;
-      const dPrev = doorBetween(prevRm, rm);
-      // Insert explicit doorway waypoint so the camera passes right through open doors!
-      if (dPrev) {
-        wps.push({
-          tag: rm.label.split(" ")[0],
-          eyebrow: `ENTERING ${rm.label.toUpperCase()}`,
-          title: rm.label,
-          sub: "Door swinging open ahead",
-          prompt: `Entering ${rm.label}`,
-          pos: [dPrev.x, eyeH, dPrev.y],
-          look: [rm.cx, eyeH - 0.14, rm.cy],
-          indoor: true,
-          slow: true,
-        });
+    let curRoom = entryRoom;
+    let lastEntryInfo = frontDoor ? { postX: entryX - nx * 0.8, postY: entryY - ny * 0.8, dnx: -nx, dny: -ny } : null;
+    if (curRoom) pushRoomSweep(wps, curRoom, lastEntryInfo);
+
+    for (let i = 1; i < stops.length; i++) {
+      const target = stops[i];
+      const edges = findDoorPath(curRoom?.id, target.id);
+      if (edges.length) {
+        let entryInfo = null;
+        for (const ed of edges) {
+          const fromRm = byId.get(ed.from);
+          const toRm = byId.get(ed.to);
+          const tag = toRm ? toRm.label.split(" ")[0] : target.label.split(" ")[0];
+          const tname = toRm ? toRm.label : target.label;
+          entryInfo = pushDoorCrossing(wps, fromRm, toRm, ed, tag, tname);
+        }
+        pushRoomSweep(wps, target, entryInfo);
+      } else {
+        pushRoomSweep(wps, target, null);
       }
-      // Corner-to-corner scenic view inside the room (for Kitchen, look across its counters/island!)
-      const sx = rm.cx < cx ? -1 : 1;
-      const sy = rm.cy < cy ? -1 : 1;
-      const inB = (val, lo, hi, pad = 0.55) => (lo + pad < hi - pad ? Math.max(lo + pad, Math.min(hi - pad, val)) : (lo + hi) / 2);
-      let camX = dPrev ? rm.cx * 0.72 + (rm.cx - sx * Math.min(0.85, rm.w * 0.22)) * 0.28 : (rm.cx - sx * Math.min(0.9, rm.w * 0.22));
-      let camY = dPrev ? rm.cy * 0.72 + (rm.cy - sy * Math.min(0.85, rm.d * 0.22)) * 0.28 : (rm.cy - sy * Math.min(0.9, rm.d * 0.22));
-      let lookX = nextRm && rm.type !== "kitchen" ? rm.cx * 0.55 + nextRm.cx * 0.45 : rm.cx + sx * Math.min(1.5, rm.w * 0.34);
-      let lookY = nextRm && rm.type !== "kitchen" ? rm.cy * 0.55 + nextRm.cy * 0.45 : rm.cy + sy * Math.min(1.5, rm.d * 0.34);
-      if (rm.type === "kitchen" && dPrev) {
-        // Step just inside from the dining/corridor door and aim straight across the kitchen counters!
-        const dx = rm.cx - dPrev.x, dy = rm.cy - dPrev.y;
-        const mag = Math.hypot(dx, dy) || 1;
-        camX = inB(dPrev.x + (dx / mag) * 0.75, rm.box.x0, rm.box.x1, 0.45);
-        camY = inB(dPrev.y + (dy / mag) * 0.75, rm.box.y0, rm.box.y1, 0.45);
-        lookX = inB(rm.cx + (dx / mag) * (rm.w * 0.35), rm.box.x0, rm.box.x1, 0.3);
-        lookY = inB(rm.cy + (dy / mag) * (rm.d * 0.35), rm.box.y0, rm.box.y1, 0.3);
-      }
-      const inMeta = state.interiorsByRoom.get(rm.id);
-      wps.push({
-        tag: rm.label.split(" ")[0],
-        eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
-        title: rm.label,
-        sub: inMeta ? `${rm.w.toFixed(1)}×${rm.d.toFixed(1)} m · ${inMeta.theme}` : `${rm.w.toFixed(1)} × ${rm.d.toFixed(1)} m`,
-        prompt: "Linger inside, or keep scrolling",
-        pos: [camX, eyeH, camY],
-        look: [lookX, eyeH - 0.14, lookY],
-        indoor: true,
-        slow: true,
-      });
+      curRoom = target;
     }
 
     // Compute actual ground-floor house bounds so the Garden camera stands at a dramatic
