@@ -1242,8 +1242,56 @@ export class Viewer3D {
     });
   }
 
+  // Strictly isolate one room so ONLY that room is visible in 360° (checks actual world-space
+  // room bounds instead of array index, so every joinery/wall/floor/furniture mesh inside the
+  // selected room stays 100% intact while other rooms' meshes are cleanly hidden & clipped).
+  isolateRoom(box, level = 0, roomIndex = null) {
+    if (!this.model || !box) return;
+    this._isolatedRoom = { box, level, roomIndex };
+    const pad = 0.42;
+    const pMin = this.model.localToWorld(new THREE.Vector3(box.x0 - pad, 0, -(box.y1 + pad)));
+    const pMax = this.model.localToWorld(new THREE.Vector3(box.x1 + pad, 0, -(box.y0 - pad)));
+    const minX = Math.min(pMin.x, pMax.x), maxX = Math.max(pMin.x, pMax.x);
+    const minZ = Math.min(pMin.z, pMax.z), maxZ = Math.max(pMin.z, pMax.z);
+    this.renderer.localClippingEnabled = true;
+    this.renderer.clippingPlanes = [
+      new THREE.Plane(new THREE.Vector3( 1, 0,  0), -minX),
+      new THREE.Plane(new THREE.Vector3(-1, 0,  0),  maxX),
+      new THREE.Plane(new THREE.Vector3( 0, 0,  1), -minZ),
+      new THREE.Plane(new THREE.Vector3( 0, 0, -1),  maxZ),
+    ];
+    // Hide interior meshes whose world-space bounding box does not intersect the selected room
+    const rMin = this.model.localToWorld(new THREE.Vector3(box.x0 - 0.12, 0, -(box.y1 + 0.12)));
+    const rMax = this.model.localToWorld(new THREE.Vector3(box.x1 + 0.12, 0, -(box.y0 - 0.12)));
+    const rx0 = Math.min(rMin.x, rMax.x), rx1 = Math.max(rMin.x, rMax.x);
+    const rz0 = Math.min(rMin.z, rMax.z), rz1 = Math.max(rMin.z, rMax.z);
+    const tmpBox = new THREE.Box3();
+    this.model.traverse((o) => {
+      if (!o.isMesh) return;
+      const key = (o.name || "").split("__").pop() || "";
+      if (!/^int_/.test(key)) return;
+      o.userData._preIsoVis ??= o.visible;
+      tmpBox.setFromObject(o);
+      if (tmpBox.isEmpty()) return;
+      const overlaps = tmpBox.max.x >= rx0 && tmpBox.min.x <= rx1 && tmpBox.max.z >= rz0 && tmpBox.min.z <= rz1;
+      o.visible = overlaps && o.userData._preIsoVis;
+    });
+  }
+
+  clearRoomIsolation() {
+    if (!this._isolatedRoom) return;
+    this._isolatedRoom = null;
+    if (!this.orthoKind) this.renderer.clippingPlanes = [];
+    this.model?.traverse((o) => {
+      if (o.isMesh && o.userData._preIsoVis !== undefined) {
+        o.visible = o.userData._preIsoVis;
+        delete o.userData._preIsoVis;
+      }
+    });
+  }
+
   // Enter live interactive 360° eye-level camera right inside a specific room!
-  enterRoom360(box, level = 0, { onAzimuth } = {}) {
+  enterRoom360(box, level = 0, { onAzimuth, autoPan = null, keepDoorsClosed = false, roomIndex = null, hero = null } = {}) {
     if (!this.model) return;
     if (!this._room360) {
       this._room360Saved = {
@@ -1257,6 +1305,7 @@ export class Viewer3D {
     } else {
       this._unbind360?.();
     }
+    this.clearRoomIsolation();
     this.highlightLevel(null);
     this.setMode("interior", level);
     this.setCeilingVisible(true);
@@ -1264,21 +1313,39 @@ export class Viewer3D {
     const floorY = this._floorBase(level);
     const cx = (box.x0 + box.x1) / 2, cy = (box.y0 + box.y1) / 2;
     const eye = this.model.localToWorld(new THREE.Vector3(cx, floorY + 1.50, -cy));
-    this.roomLight.position.copy(this.model.localToWorld(new THREE.Vector3(cx, floorY + 2.38, -cy)));
+    this._lastRoomWorld = this.model.localToWorld(new THREE.Vector3(cx, floorY + 2.38, -cy));
+    this.roomLight.position.copy(this._lastRoomWorld);
+
+    // Aim initial 360° heading straight at the room's hero piece (sofa, bed, counter, table)
+    let initYaw = 0.72;
+    if (hero && hero.x != null && hero.y != null) {
+      const targetW = this.model.localToWorld(new THREE.Vector3(hero.x, floorY + 1.0, -hero.y));
+      const dx = targetW.x - eye.x, dz = targetW.z - eye.z;
+      if (Math.hypot(dx, dz) > 0.15) initYaw = Math.atan2(dx, dz);
+    }
+
+    if (roomIndex != null) {
+      this.isolateRoom(box, level, roomIndex);
+    }
 
     this.controls.enabled = false;
     this.controls.autoRotate = false;
-    this.camera.fov = 64;
+    this.camera.near = 0.08;
+    this.camera.fov = 66;
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(eye);
 
+    const wantPan = autoPan != null ? !!autoPan : !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const state = (this._room360 = {
       eye,
-      yaw: 0.72,
-      pitch: -0.04,
-      targetYaw: 0.72,
-      targetPitch: -0.04,
-      autoPan: !window.matchMedia("(prefers-reduced-motion: reduce)").matches,
+      level,
+      floorY,
+      yaw: initYaw,
+      pitch: -0.06,
+      targetYaw: initYaw,
+      targetPitch: -0.06,
+      autoPan: wantPan,
+      keepDoorsClosed: !!keepDoorsClosed,
       dragging: false,
       lastX: 0,
       lastY: 0,
@@ -1298,7 +1365,7 @@ export class Viewer3D {
       const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
       state.lastX = e.clientX; state.lastY = e.clientY;
       state.targetYaw += dx * 0.0062;
-      state.targetPitch = Math.max(-0.62, Math.min(0.62, state.targetPitch + dy * 0.0048));
+      state.targetPitch = Math.max(-0.68, Math.min(0.68, state.targetPitch + dy * 0.0048));
     };
     const onUp = (e) => {
       state.dragging = false;
@@ -1306,7 +1373,7 @@ export class Viewer3D {
     };
     const onWheel = (e) => {
       e.preventDefault();
-      this.camera.fov = Math.max(42, Math.min(78, this.camera.fov + e.deltaY * 0.03));
+      this.camera.fov = Math.max(44, Math.min(78, this.camera.fov + e.deltaY * 0.03));
       this.camera.updateProjectionMatrix();
     };
     dom.addEventListener("pointerdown", onDown);
@@ -1323,10 +1390,33 @@ export class Viewer3D {
     };
 
     if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
-    else this.roomLight.intensity = 5.2;
+    else this.setLightMood(this.lightMood || "daylight", this.lightKelvin || 3000, this._lastRoomWorld);
+  }
+
+  setRoom360AutoPan(on) {
+    if (this._room360) this._room360.autoPan = !!on;
+  }
+
+  // Smoothly turn the 360° camera inside the room to look directly at a piece or surface
+  lookAtRoom360(x, y, h = 0.9, level = null) {
+    if (!this._room360 || !this.model) return;
+    const s = this._room360;
+    const fy = level != null ? this._floorBase(level) : s.floorY;
+    const targetW = this.model.localToWorld(new THREE.Vector3(x, fy + h, -y));
+    const dx = targetW.x - s.eye.x, dy = targetW.y - s.eye.y, dz = targetW.z - s.eye.z;
+    const horiz = Math.hypot(dx, dz);
+    if (horiz > 0.08) {
+      // Shortest-angle yaw turn
+      const desired = Math.atan2(dx, dz);
+      const diff = Math.atan2(Math.sin(desired - s.targetYaw), Math.cos(desired - s.targetYaw));
+      s.targetYaw += diff;
+      s.targetPitch = Math.max(-0.62, Math.min(0.62, Math.atan2(dy, horiz)));
+      s.autoPan = false;
+    }
   }
 
   exitRoom360() {
+    this.clearRoomIsolation();
     if (!this._room360) return;
     this._unbind360?.();
     this._unbind360 = null;
@@ -1510,7 +1600,8 @@ export class Viewer3D {
       dp.node.getWorldPosition(tmp);
       const dist = tmp.distanceTo(camPos);
       const reach = dp.isGate ? 9.5 : 5.6;
-      const shouldOpen = openActive && dist < reach && (this._walk || this._room360 || dp.isGate);
+      const allow360Open = !!(this._room360 && !this._room360.keepDoorsClosed);
+      const shouldOpen = openActive && dist < reach && (this._walk || allow360Open || dp.isGate);
       const target = shouldOpen ? dp.swingSign * 1.62 : 0.0;
       if (shouldOpen && Math.abs(target - dp.angle) > 0.14 && dist < 4.8) {
         this._doorSwinging = true;

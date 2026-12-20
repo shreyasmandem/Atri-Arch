@@ -1695,7 +1695,7 @@ async function loadOrthoSheet(key) {
     cut.append(cutIn);
     tools.append(sun, cut);
     plate.append(host, tools);
-    const { Viewer3D } = await import("./viewer3d.js?v=p17");
+    const { Viewer3D } = await import("./viewer3d.js?v=p19");
     if (S.sheet !== key) return;
     S.sheetViewer = new Viewer3D(host);
     S.sheetViewerPlan = id;
@@ -2256,7 +2256,7 @@ async function renderInterior() {
   if (!id) return;
   const initialScope = S.interiorInitialRoom || null;
   S.interiorInitialRoom = null;
-  const { mountInteriorStudio } = await import("./interior-studio.js?v=in8");
+  const { mountInteriorStudio } = await import("./interior-studio.js?v=in10");
   if (S.view !== "interior" || S.activeId !== id) return;
   const pal = (S.palette ||= {});
   S.inStudio = await mountInteriorStudio(p, {
@@ -2291,7 +2291,7 @@ async function renderModel() {
   const url = `${API}/plans/${id}/model.glb?${q}`;
 
   try {
-    const { mountShowcase3D } = await import("./showcase3d.js?v=sc8");
+    const { mountShowcase3D } = await import("./showcase3d.js?v=sc9");
     if (S.view !== "model" || S.activeId !== id) return;
     S.viewer = await mountShowcase3D(p, {
       api: API,
@@ -2371,7 +2371,7 @@ async function renderExterior() {
     });
   };
   try {
-    const { Viewer3D } = await import("./viewer3d.js?v=p17");
+    const { Viewer3D } = await import("./viewer3d.js?v=p19");
     if (S.view !== "exterior" || S.activeId !== id) return;
     S.exViewer = new Viewer3D(stage, { daylight: true });
     const road = { N: [0, 1], NE: [0.7, 0.7], E: [1, 0], SE: [0.7, -0.7], S: [0, -1], SW: [-0.7, -0.7], W: [-1, 0], NW: [-0.7, 0.7] }[(cur().plan?.site?.road_directions || ["N"])[0]];

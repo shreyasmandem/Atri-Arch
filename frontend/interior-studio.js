@@ -8,7 +8,7 @@
 import { icon } from "./icons.js?v=i2";
 import { swatch as texSwatch } from "./materials.js?v=m7";
 import { roomThumb } from "./thumbs.js?v=p6";
-import { Viewer3D } from "./viewer3d.js?v=p17";
+import { Viewer3D } from "./viewer3d.js?v=p19";
 
 const el = (t, c, x) => {
   const n = document.createElement(t);
@@ -59,20 +59,18 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
   // Persistent UI state per plan (kept across tab switches on window.__inState)
   const store = (window.__inState ||= {});
   const ui = (store[planId] ||= {
-    scope: null,           // "house" or room_id (defaults to Living Room on first open)
-    tab: "designs",        // "designs" | "finishes" | "furniture" | "chat"
+    scope: null,           // active room_id (always a specific room in 360°!)
+    editOpen: false,       // full-screen 360° by default; Edit button opens compact side drawer
+    tab: "furniture",      // "furniture" | "finishes" | "designs" | "chat"
     finSub: "colours",     // "colours" | "materials" inside Finishes tab
     family: "",            // theme style filter
     dense: false,
     shortOnly: false,
     colourOpen: "wall",
     specOpen: null,
-    camMode: "inside",     // "inside" (default eye-level!) | "dollhouse" | "floor" | "house"
-    insideCorner: null,    // null = auto-pick most open corner; 0..3 when user cycles corners
-    autoPan: false,        // gentle 360° room pan in Inside mode
-    lightMood: "daylight", // "daylight" | "golden" | "evening" | "night"
+    autoPan: false,        // gentle 360° room auto-pan toggle
+    lightMood: "daylight", // "daylight" | "golden" | "evening"
     ceilingOn: true,
-    pageMin: false,
     selUid: null,          // selected furniture item uid
     catGroup: "",          // furniture catalogue category filter
     catQuery: "",          // furniture search query
@@ -82,37 +80,43 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     undoStack: [],         // snapshots of previous studio states for instant Undo
   });
 
-  // ── Outer two-column shell (exact parallel to Exterior's .exw) ───────
+  // ── Full-screen 360° Room Stage + Optional Slide-Over Edit Drawer ────
   const wrap = el("div", "inw");
-  const panelHost = el("div", "pal ex ex--page in-page");
+  const mainRow = el("div", "inw__main");
   const side = el("aside", "inw__side");
-  side.setAttribute("aria-label", "Interactive 3D interior walkthrough");
+  side.setAttribute("aria-label", "Interactive 360° room viewer");
 
   const stage = el("div", "inw__stage");
-  const cap = el("p", "model-cap", "Loading your interior studio…");
+  const cap = el("p", "model-cap", "Loading your 360° room…");
   stage.append(cap);
 
-  // Single-row sleek floating toolbar over top of 3D stage
+  // Top-only Room Switcher + Compact Controls + Edit Button
   const topBar = el("div", "inw__toolbar");
-  const roomNavGroup = el("div", "inw__pillgrp");
-  roomNavGroup.setAttribute("role", "group");
-  roomNavGroup.setAttribute("aria-label", "Room navigation");
+  const roomNavGroup = el("div", "inw__roombar");
+  roomNavGroup.setAttribute("role", "tablist");
+  roomNavGroup.setAttribute("aria-label", "Switch room");
   const rightBar = el("div", "inw__tb-right");
-  const camGroup = el("div", "inw__pillgrp");
-  camGroup.setAttribute("role", "group");
-  camGroup.setAttribute("aria-label", "Camera view");
   const lightGroup = el("div", "inw__pillgrp");
   lightGroup.setAttribute("role", "group");
   lightGroup.setAttribute("aria-label", "Lighting mood");
   const extraGroup = el("div", "inw__pillgrp");
-  rightBar.append(camGroup, lightGroup, extraGroup);
+  const editBtn = el("button", "inw__editbtn", "✎ Edit");
+  editBtn.type = "button";
+  rightBar.append(lightGroup, extraGroup, editBtn);
   topBar.append(roomNavGroup, rightBar);
 
-  // Live cost & actions footer below the 3D stage (never overlaps the 3D room!)
+  // Slide-over Edit drawer on the right (hidden by default for 100% full-screen 360°)
+  const drawer = el("div", "inw__drawer");
+  drawer.hidden = !ui.editOpen;
+  const panelHost = el("div", "pal ex ex--page in-page");
+  drawer.append(panelHost);
+
+  // Slim live cost & export footer below the 360° stage
   const footer = el("div", "inw__foot");
 
-  side.append(stage, footer);
-  wrap.append(panelHost, side);
+  side.append(stage);
+  mainRow.append(side, drawer);
+  wrap.append(mainRow, footer);
   pane.append(wrap);
 
   // Fetch initial studio snapshot
@@ -127,16 +131,19 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
   }
   if (disposed) return { dispose() {} };
 
-  // Respect requested room scope (e.g. from 3D Showcase 360° Room Modal) or default to Living Room
-  if (initialScope && (initialScope === "house" || studio.rooms.some((r) => r.room_id === initialScope))) {
+  // Always open inside a specific room in 360° (default to Living Room)
+  if (initialScope && studio.rooms.some((r) => r.room_id === initialScope)) {
     ui.scope = initialScope;
-    ui.camMode = initialScope === "house" ? "floor" : "dollhouse";
-  } else if (!ui.scope || (ui.scope !== "house" && !studio.rooms.some((r) => r.room_id === ui.scope))) {
+  } else if (!ui.scope || !studio.rooms.some((r) => r.room_id === ui.scope)) {
     const living = studio.rooms.find((r) => r.type === "living") || studio.rooms[0];
-    ui.scope = living ? living.room_id : "house";
+    ui.scope = living ? living.room_id : null;
   }
 
-  const activeRoom = () => (ui.scope === "house" ? null : studio.rooms.find((r) => r.room_id === ui.scope) || null);
+  const activeRoom = () => studio.rooms.find((r) => r.room_id === ui.scope) || studio.rooms[0] || null;
+  const activeRoomIndex = () => {
+    const rm = activeRoom();
+    return rm ? studio.rooms.findIndex((r) => r.room_id === rm.room_id) : 0;
+  };
   const activeSpec = () => activeRoom()?.spec || studio.global_spec;
   const roomBox = (rm) => rm && ({ x0: rm.bbox.min_x, x1: rm.bbox.max_x, y0: rm.bbox.min_y, y1: rm.bbox.max_y });
 
@@ -167,33 +174,20 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
   };
 
   const focusAndZoom = (targetKind = "room", itemPos = null) => {
-    let rm = activeRoom();
-    let switched = false;
-    if (!rm) {
-      rm = studio.rooms.find((r) => r.type === "living") || studio.rooms[0];
-      if (!rm) return;
-      ui.scope = rm.room_id;
-      switched = true;
-    }
+    const rm = activeRoom();
+    if (!rm || !viewer?.model) return;
     const isCeiling = /^(ceiling|cove|lighting|light_mood|fixture|ceiling_colour)/.test(targetKind);
-    ui.camMode = "inside";
-    if (isCeiling && !ui.ceilingOn) ui.ceilingOn = true;
-    if (viewer?.model) {
-      viewer.focusRoomSurface(roomBox(rm), targetKind, rm.level, itemPos);
-      const spec = rm.spec || studio.global_spec;
-      const kelvin = KELVIN_NUM[spec?.lighting] || 3000;
-      const mood = isCeiling && (!ui.lightMood || ui.lightMood === "daylight") ? "evening" : (ui.lightMood || spec?.light_mood || "daylight");
-      viewer.setLightMood(mood, kelvin);
-      const rIdx = studio.rooms.findIndex((r) => r.room_id === rm.room_id);
-      const pKey = PART_KEY_FOR_FIELD[targetKind];
-      if (pKey && rIdx >= 0) viewer.highlight(`${pKey}_r${rIdx}`);
+    const isFloor = /^(floor|rug)/.test(targetKind);
+    if (itemPos) {
+      viewer.lookAtRoom360?.(itemPos.x, itemPos.y, 0.75, rm.level);
+    } else if (isCeiling) {
+      if (viewer._room360) viewer._room360.targetPitch = 0.42;
+    } else if (isFloor) {
+      if (viewer._room360) viewer._room360.targetPitch = -0.38;
     }
-    if (switched) { draw(); drawFooter(); }
-    else {
-      const qBtns = panelHost.querySelectorAll(".in-qview__btn");
-      qBtns.forEach((b, idx) => b.setAttribute("aria-pressed", String(idx === 0)));
-    }
-    drawToolbar();
+    const rIdx = activeRoomIndex();
+    const pKey = PART_KEY_FOR_FIELD[targetKind];
+    if (pKey && rIdx >= 0) viewer.highlight(`${pKey}_r${rIdx}`);
   };
 
   const modelUrl = ({ themeOverride = null } = {}) => {
@@ -222,34 +216,18 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
   const applyCamera = (instant = false) => {
     if (!viewer?.model) return;
     const rm = activeRoom();
+    if (!rm) return;
     const spec = activeSpec();
     const kelvin = KELVIN_NUM[spec?.lighting] || 3000;
     const mood = ui.lightMood || spec?.light_mood || "daylight";
-
-    if (ui.camMode === "house") {
-      viewer.ceilingVisible = true;
-      viewer.setMode("exterior", 0);
-      viewer.setLightMood(mood, kelvin);
-      return;
-    }
-    if (ui.camMode === "floor" || !rm) {
-      const lv = rm ? rm.level : 0;
-      viewer.setCeilingVisible(ui.ceilingOn);
-      viewer.focusFloor(lv, instant);
-      viewer.setLightMood(mood, kelvin);
-      return;
-    }
-    if (ui.camMode === "inside") {
-      viewer.setCeilingVisible(true);
-      const avoid = (rm.items || []).filter((it) => (it.h || 0) >= 1.05 || /plant|wardrobe|tall|fridge|refrigerator/.test(it.item_id || ""));
-      const hero = (rm.items || []).find((it) => /counter_run|sofa|king_bed|queen_bed|single_bed|dining_table|vanity|mandap|altar/.test(it.item_id || "")) || null;
-      viewer.focusRoomEyeLevel(roomBox(rm), rm.level, instant, ui.insideCorner, avoid, hero);
-      viewer.setLightMood(mood, kelvin);
-      return;
-    }
-    // Dollhouse view of active room
-    viewer.setCeilingVisible(ui.ceilingOn);
-    viewer.focusRoom(roomBox(rm), rm.level, instant);
+    const rIdx = activeRoomIndex();
+    const hero = (rm.items || []).find((it) => /counter_run|sofa|king_bed|queen_bed|single_bed|dining_table|vanity|mandap|altar/.test(it.item_id || "")) || null;
+    viewer.enterRoom360(roomBox(rm), rm.level, {
+      roomIndex: rIdx,
+      hero,
+      autoPan: !!ui.autoPan,
+      keepDoorsClosed: true,
+    });
     viewer.setLightMood(mood, kelvin);
   };
 
@@ -257,17 +235,16 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     if (!viewer || disposed) return;
     liveLoads++;
     panelHost.classList.add("is-live");
+    // Preserve exact 360° look direction across live furniture/finish reloads
+    const prevYaw = viewer._room360?.yaw;
+    const prevPitch = viewer._room360?.pitch;
     try {
       await viewer.load(modelUrl(), { keepView: keepCam, front: roadDir });
       if (disposed) return;
-      if (!keepCam) {
-        applyCamera(true);
-      } else {
-        // Re-apply ceiling visibility & lighting mood on the fresh model
-        const spec = activeSpec();
-        const kelvin = KELVIN_NUM[spec?.lighting] || 3000;
-        viewer.setCeilingVisible(ui.camMode === "inside" ? true : ui.ceilingOn);
-        viewer.setLightMood(ui.lightMood || spec?.light_mood || "daylight", kelvin);
+      applyCamera(true);
+      if (keepCam && viewer._room360 && prevYaw != null) {
+        viewer._room360.yaw = viewer._room360.targetYaw = prevYaw;
+        viewer._room360.pitch = viewer._room360.targetPitch = prevPitch;
       }
       picker?.refresh();
     } catch (err) {
@@ -368,7 +345,7 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     const editor = el("div", "exw-edit in-edit"); editor.hidden = true;
     const tags = el("div", "exw-tags"); tags.hidden = true; tags.setAttribute("aria-hidden", "true");
     const list = el("div", "exw-list"); list.hidden = true;
-    const hint = el("p", "exw-hint", "Hover any wall, floor or piece to inspect · click to recolour or change finish");
+    const hint = el("p", "exw-hint", "Drag to look 360° around this room · scroll to zoom · click any surface to edit");
     host.append(tags, tip, editor, list, hint);
 
     let editing = null, down = null, raf = 0;
@@ -583,14 +560,9 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
       if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) > 5) return;
       const hit = viewer.partAt(e.clientX, e.clientY);
       const meta = hit && partMeta(hit.key);
-      if (meta) {
-        // Clicking any room in Whole House / Floor mode zooms straight into that room!
-        if (meta.room && ui.scope !== meta.room.room_id) {
-          ui.scope = meta.room.room_id;
-          ui.camMode = "inside";
-          draw(); drawFooter(); drawToolbar();
-          viewer.focusRoomSurface(roomBox(meta.room), meta.field || "room", meta.room.level);
-        }
+      // Room switching is ONLY allowed from the top bar — only edit surfaces in the active room!
+      const curRm = activeRoom();
+      if (meta && (!meta.room || !curRm || meta.room.room_id === curRm.room_id)) {
         openEditor(hit.key);
       } else {
         closeEditor();
@@ -619,73 +591,57 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     };
   };
 
-  // ── Single-Row Floating 3D Toolbar (Room Stepper + Camera + Lighting + Tools) ──
+  // ── Top-Only Room Switcher + Compact 360° Controls + Edit Drawer Toggle ──
+  editBtn.addEventListener("click", () => {
+    ui.editOpen = !ui.editOpen;
+    drawer.hidden = !ui.editOpen;
+    drawToolbar();
+    if (ui.editOpen) draw();
+    // Let ResizeObserver resize the Three.js canvas smoothly
+    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  });
+
+  const selectRoom = (roomId) => {
+    if (!roomId || ui.scope === roomId) return;
+    ui.scope = roomId;
+    ui.selUid = null;
+    ui.autoPan = false;
+    viewer?.setRoom360AutoPan?.(false);
+    drawToolbar();
+    drawFooter();
+    if (ui.editOpen) draw();
+    applyCamera(false);
+  };
+
   const drawToolbar = () => {
     const rm = activeRoom();
     roomNavGroup.innerHTML = "";
     const stepRoom = (dir) => {
       if (!studio.rooms.length) return;
-      const idx = rm ? studio.rooms.findIndex((r) => r.room_id === rm.room_id) : -1;
+      const idx = rm ? studio.rooms.findIndex((r) => r.room_id === rm.room_id) : 0;
       const nxt = studio.rooms[(idx + dir + studio.rooms.length) % studio.rooms.length];
-      if (!nxt) return;
-      ui.scope = nxt.room_id;
-      ui.selUid = null;
-      ui.insideCorner = null;
-      ui.autoPan = false;
-      viewer?.setInsideAutoPan?.(false);
-      draw(); drawFooter(); drawToolbar();
-      applyCamera(false);
+      if (nxt) selectRoom(nxt.room_id);
     };
     const prevBtn = el("button", "inw__pill", "‹"); prevBtn.type = "button";
     prevBtn.title = "Previous room"; prevBtn.addEventListener("click", () => stepRoom(-1));
-    const chip = el("span", "inw__roomchip");
-    chip.append(
-      document.createTextNode(rm ? rm.label : "Whole house"),
-      el("small", null, rm ? `${rm.area_m2.toFixed(0)} m²` : `${studio.rooms.length} rooms`),
-    );
+    const pills = el("div", "inw__roompills");
+    const hasMultiLevel = studio.rooms.some((x) => x.level !== 0);
+    for (const r of studio.rooms) {
+      const b = el("button", `inw__rmtab${r.spec.has_override ? " has-custom" : ""}`);
+      b.type = "button";
+      b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(rm?.room_id === r.room_id));
+      b.append(el("span", null, r.label));
+      if (hasMultiLevel) b.append(el("small", null, r.level === 0 ? "G" : `L${r.level}`));
+      b.addEventListener("click", () => selectRoom(r.room_id));
+      pills.append(b);
+    }
     const nextBtn = el("button", "inw__pill", "›"); nextBtn.type = "button";
     nextBtn.title = "Next room"; nextBtn.addEventListener("click", () => stepRoom(1));
-    roomNavGroup.append(prevBtn, chip, nextBtn);
-
-    camGroup.innerHTML = "";
-    for (const [k, label, disabled] of [
-      ["inside", "Inside", !rm],
-      ["dollhouse", "Cutaway", !rm],
-      ["floor", "Floor", false],
-    ]) {
-      const b = el("button", "inw__pill", label); b.type = "button";
-      b.disabled = disabled;
-      b.setAttribute("aria-pressed", String(ui.camMode === k));
-      b.addEventListener("click", () => {
-        ui.camMode = k;
-        if (k === "inside") ui.ceilingOn = true;
-        drawToolbar();
-        applyCamera(false);
-      });
-      camGroup.append(b);
-    }
-    if (ui.camMode === "inside" && rm) {
-      const rotBtn = el("button", "inw__pill", "Corner ↻");
-      rotBtn.type = "button";
-      rotBtn.title = "Step to the next corner inside this room";
-      rotBtn.addEventListener("click", () => {
-        ui.insideCorner = ((ui.insideCorner ?? 0) + 1) % 4;
-        ui.autoPan = false;
-        viewer?.setInsideAutoPan?.(false);
-        drawToolbar();
-        applyCamera(false);
-      });
-      const panBtn = el("button", "inw__pill", ui.autoPan ? "Stop" : "360°");
-      panBtn.type = "button";
-      panBtn.setAttribute("aria-pressed", String(!!ui.autoPan));
-      panBtn.title = "Gently pan around the room";
-      panBtn.addEventListener("click", () => {
-        ui.autoPan = !ui.autoPan;
-        viewer?.setInsideAutoPan?.(ui.autoPan);
-        drawToolbar();
-      });
-      camGroup.append(rotBtn, panBtn);
-    }
+    roomNavGroup.append(prevBtn, pills, nextBtn);
+    requestAnimationFrame(() => {
+      pills.querySelector('.inw__rmtab[aria-selected="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    });
 
     lightGroup.innerHTML = "";
     for (const [k, label] of [["daylight", "Day"], ["golden", "Golden"], ["evening", "Eve"]]) {
@@ -701,20 +657,24 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     }
 
     extraGroup.innerHTML = "";
-    const ceilBtn = el("button", "inw__pill", ui.ceilingOn ? "Ceiling" : "No ceiling");
-    ceilBtn.type = "button";
-    ceilBtn.setAttribute("aria-pressed", String(ui.ceilingOn));
-    ceilBtn.title = "Show or hide false ceiling";
-    ceilBtn.addEventListener("click", () => {
-      ui.ceilingOn = !ui.ceilingOn;
+    const panBtn = el("button", "inw__pill", ui.autoPan ? "Stop 360°" : "360° Pan");
+    panBtn.type = "button";
+    panBtn.setAttribute("aria-pressed", String(!!ui.autoPan));
+    panBtn.title = "Gently pan 360° around this room";
+    panBtn.addEventListener("click", () => {
+      ui.autoPan = !ui.autoPan;
+      viewer?.setRoom360AutoPan?.(ui.autoPan);
       drawToolbar();
-      viewer?.setCeilingVisible(ui.ceilingOn);
     });
     const partsBtn = el("button", "inw__pill", "Parts");
     partsBtn.type = "button";
     partsBtn.setAttribute("aria-expanded", "false");
     partsBtn.addEventListener("click", () => picker?.toggleList(partsBtn));
-    extraGroup.append(ceilBtn, partsBtn);
+    extraGroup.append(panBtn, partsBtn);
+
+    editBtn.textContent = ui.editOpen ? "✕ Done" : "✎ Edit";
+    editBtn.setAttribute("aria-expanded", String(!!ui.editOpen));
+    drawer.hidden = !ui.editOpen;
   };
 
   // ── BOQ Schedule Modal ───────────────────────────────────────────────
@@ -1798,11 +1758,11 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     };
   };
 
-  // ── Main Left Panel Draw (4 Streamlined Tabs: Themes, Finishes, Furniture, Ask AI) ──
+  // ── Slide-Over Edit Drawer (4 Tabs: Parts, Finishes, Themes, Ask AI) ──
   const TABS = [
-    ["designs", "Themes"],
+    ["furniture", "Parts"],
     ["finishes", "Finishes"],
-    ["furniture", "Furniture"],
+    ["designs", "Themes"],
     ["chat", "Ask AI"],
   ];
 
@@ -1821,99 +1781,49 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
 
   const draw = () => {
     if (disposed) return;
+    drawer.hidden = !ui.editOpen;
+    if (!ui.editOpen) return;
     const keepScroll = panelHost.querySelector(".ex-panel")?.scrollTop || 0;
     panelHost.innerHTML = "";
-    wrap.classList.toggle("is-min", !!ui.pageMin);
-    panelHost.className = `pal ex ex--page in-page${ui.pageMin ? " is-rail" : ""}${liveLoads ? " is-live" : ""}`;
-
-    if (ui.pageMin) {
-      const open = el("button", "ex-rail__open"); open.type = "button"; open.append(icon("next"));
-      open.setAttribute("aria-label", "Show the interior studio panel");
-      open.addEventListener("click", () => { ui.pageMin = false; draw(); });
-      const name = el("span", "ex-rail__name", activeSpec().theme_name || "Interior Studio");
-      name.addEventListener("click", () => open.click());
-      panelHost.append(open, name);
-      return;
-    }
+    panelHost.className = `pal ex ex--page in-page${liveLoads ? " is-live" : ""}`;
 
     const rm = activeRoom();
     const spec = activeSpec();
     const themeIdx = Math.max(0, studio.themes.findIndex((t) => t.id === spec.theme_id));
 
-    // Header
+    // Compact Edit Drawer Header (NO room switcher here — room switching is top-bar only!)
     const head = el("div", "ex__head");
     const title = el("div", "ex__title");
     title.append(
-      el("span", "pal__k", rm ? `${rm.label} · ${rm.level_name} · ${rm.area_m2.toFixed(1)} m²` : `Whole house · ${studio.rooms.length} rooms`),
+      el("span", "pal__k", rm ? `Edit ${rm.label} · ${rm.area_m2.toFixed(1)} m²` : "Edit Room"),
       el("b", "pal__name", spec.theme_name || "Interior Studio"),
     );
     const nav = el("div", "pal__nav");
-    for (const [ico, step, aria] of [["prev", -1, "Previous theme"], ["next", 1, "Next theme"]]) {
-      const bt = el("button", "ghost-btn ghost-btn--ico"); bt.type = "button";
-      bt.setAttribute("aria-label", aria); bt.append(icon(ico));
-      bt.addEventListener("click", () => {
-        const nextTheme = studio.themes[(themeIdx + step + studio.themes.length) % studio.themes.length];
-        applyPatch({ theme_id: nextTheme.id });
-      });
-      nav.append(bt);
-    }
     if (ui.undoStack.length) {
       const undoBtn = el("button", "ghost-btn in-undo", "Undo");
       undoBtn.type = "button";
-      undoBtn.title = "Undo last interior change";
+      undoBtn.title = "Undo last change";
       undoBtn.addEventListener("click", performUndo);
       nav.append(undoBtn);
     }
-    const mb = el("button", "ghost-btn ghost-btn--ico ex-rail__min"); mb.type = "button";
-    mb.append(icon("collapse"));
-    mb.setAttribute("aria-label", "Minimise the interior panel");
-    mb.title = "Give 3D view full width";
-    mb.addEventListener("click", () => { ui.pageMin = true; draw(); });
-    nav.append(mb);
+    const closeBtn = el("button", "ghost-btn ghost-btn--ico"); closeBtn.type = "button";
+    closeBtn.append(icon("close"));
+    closeBtn.setAttribute("aria-label", "Close editor and return to full-screen 360°");
+    closeBtn.title = "Close editor";
+    closeBtn.addEventListener("click", () => {
+      ui.editOpen = false;
+      drawToolbar();
+      requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+    });
+    nav.append(closeBtn);
     head.append(title, nav);
     panelHost.append(head);
 
-    // Room & Whole-House Scope Switcher Strip
-    const scopeStrip = el("div", "in-rooms");
-    scopeStrip.setAttribute("role", "tablist");
-    scopeStrip.setAttribute("aria-label", "Room or whole house");
-    const houseBtn = el("button", "in-rm-pill", "Whole house");
-    houseBtn.type = "button";
-    houseBtn.setAttribute("role", "tab");
-    houseBtn.setAttribute("aria-selected", String(ui.scope === "house"));
-    houseBtn.addEventListener("click", () => {
-      ui.scope = "house";
-      ui.selUid = null;
-      ui.camMode = "floor";
-      draw(); drawFooter(); drawToolbar();
-      applyCamera(false);
-    });
-    scopeStrip.append(houseBtn);
-
-    for (const r of studio.rooms) {
-      const b = el("button", `in-rm-pill${r.spec.has_override ? " has-custom" : ""}`);
-      b.type = "button";
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", String(ui.scope === r.room_id));
-      b.append(el("span", null, r.label));
-      if (studio.rooms.some((x) => x.level !== 0)) b.append(el("small", null, r.level === 0 ? "G" : `L${r.level}`));
-      b.addEventListener("click", () => {
-        ui.scope = r.room_id;
-        ui.selUid = null;
-        ui.camMode = "inside";
-        ui.insideCorner = null;
-        draw(); drawFooter(); drawToolbar();
-        applyCamera(false);
-      });
-      scopeStrip.append(b);
-    }
-    panelHost.append(scopeStrip);
-
-    // 4 Streamlined Designer Tabs
+    // 4 Streamlined Edit Tabs
     const tabs = el("div", "ex__tabs in__tabs");
     tabs.setAttribute("role", "tablist");
     for (const [k, label] of TABS) {
-      const text = k === "designs" ? `${label} ${studio.themes.length}` : k === "furniture" && rm ? `${label} ${rm.items.length}` : label;
+      const text = k === "furniture" && rm ? `${label} (${rm.items.length})` : label;
       const b = el("button", "ex__tab", text); b.type = "button";
       b.id = `in-tab-${k}`;
       b.setAttribute("role", "tab");
@@ -1931,15 +1841,11 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
       if (ui.tab === "customise") ui.finSub = "materials";
       ui.tab = "finishes";
       renderFinishesTab(body);
-    } else if (ui.tab === "furniture") renderFurnitureTab(body);
+    } else if (ui.tab === "designs") renderDesignsTab(body);
     else if (ui.tab === "chat") renderChatTab(body);
-    else renderDesignsTab(body);
+    else renderFurnitureTab(body);
     panelHost.append(body);
     body.scrollTop = keepScroll;
-    // Keep the selected room pill scrolled cleanly into view inside the room strip.
-    requestAnimationFrame(() => {
-      panelHost.querySelector('.in-rm-pill[aria-selected="true"]')?.scrollIntoView({ inline: "nearest", block: "nearest" });
-    });
   };
 
   // Mount initial UI + 3D Viewer
