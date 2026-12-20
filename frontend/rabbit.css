@@ -1891,16 +1891,28 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 .in-rm-card span { font-size: 11.5px; color: var(--cream-2); }
 .in-rm-card small { font-size: 10.5px; color: var(--cream-3); }
 
-/* Furniture catalogue browser */
-.in-cat__search { width: 100%; height: 34px; padding: 0 11px; border: 1px solid var(--rule-2); background: rgba(11, 10, 9, 0.6); color: var(--cream); font: 400 12.5px var(--ui); }
-.in-cat__search:focus { outline: none; border-color: #c9a46b; }
-.in-cat__list { display: grid; gap: 4px; max-height: 310px; overflow-y: auto; padding-right: 2px; }
-.in-cat__grp { margin-top: 8px; font: 600 9.5px var(--ui); letter-spacing: 0.14em; text-transform: uppercase; color: var(--cream-3); }
-.in-cat__row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 9px; border: 1px solid var(--rule); background: rgba(var(--c-rgb), 0.02); }
-.in-cat__info { display: grid; gap: 1px; min-width: 0; }
-.in-cat__info b { font: 500 12px/1.25 var(--ui); color: var(--cream); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.in-cat__info small { font-size: 10.5px; color: var(--cream-3); }
-.in-cat__add { flex: none; height: 27px; padding: 0 10px; font-size: 11px; }
+/* Visual architectural furniture catalogue (2-column gallery cards) */
+.in-cat { display: flex; flex-direction: column; gap: 10px; }
+.in-cat__search { width: 100%; height: 34px; padding: 0 12px; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; background: rgba(255, 255, 255, 0.04); color: var(--cream); font: 400 12px var(--ui); transition: border-color .15s, background .15s; }
+.in-cat__search:focus { outline: none; border-color: #c9a46b; background: rgba(255, 255, 255, 0.06); }
+.in-cat__cats { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
+.in-cat__cats::-webkit-scrollbar { display: none; }
+.in-cat__cat { flex: 0 0 auto; height: 26px; padding: 0 10px; border: 1px solid transparent; border-radius: 6px; background: rgba(255, 255, 255, 0.04); color: var(--cream-3); font: 500 11px/1 var(--ui); cursor: pointer; white-space: nowrap; transition: background .15s, color .15s; }
+.in-cat__cat:hover { color: var(--cream); background: rgba(255, 255, 255, 0.08); }
+.in-cat__cat[aria-pressed="true"] { background: #c9a46b; color: #17140f; font-weight: 600; }
+.in-cat__list { display: flex; flex-direction: column; gap: 10px; padding-right: 2px; }
+.in-cat__grp { margin-top: 6px; font: 600 10px/1 var(--ui); letter-spacing: 0.12em; text-transform: uppercase; color: var(--cream-3); }
+.in-cat__grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.in-cat__card { display: flex; flex-direction: column; gap: 7px; padding: 8px; border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; background: rgba(255, 255, 255, 0.025); cursor: pointer; transition: border-color .15s, background .15s, transform .15s; }
+.in-cat__card:hover { border-color: rgba(201, 164, 107, 0.55); background: rgba(201, 164, 107, 0.07); transform: translateY(-1px); }
+.in-cat__thumb { position: relative; height: 64px; display: grid; place-items: center; border-radius: 7px; background: rgba(0, 0, 0, 0.28); }
+.in-cat__svg { width: 52px; height: 44px; fill: none; stroke: rgba(237, 230, 220, 0.72); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; transition: stroke .15s; }
+.in-cat__card:hover .in-cat__svg { stroke: #e3c48e; }
+.in-cat__add { position: absolute; top: 6px; right: 6px; width: 24px; height: 24px; border: 1px solid rgba(255, 255, 255, 0.16); border-radius: 999px; background: rgba(15, 14, 12, 0.85); color: var(--cream); font: 600 14px/1 var(--ui); display: grid; place-items: center; cursor: pointer; transition: background .15s, color .15s, border-color .15s; }
+.in-cat__card:hover .in-cat__add { background: #c9a46b; border-color: #c9a46b; color: #17140f; }
+.in-cat__meta { display: grid; gap: 2px; min-width: 0; }
+.in-cat__meta b { font: 500 11.5px/1.25 var(--ui); color: var(--cream); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.in-cat__meta small { font-size: 10px; color: var(--cream-3); }
 
 /* Inline 3D surface finish chips inside popover */
 .in-edit__chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 140px; overflow-y: auto; }

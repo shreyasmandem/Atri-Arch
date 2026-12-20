@@ -1247,6 +1247,7 @@ export class Viewer3D {
   // selected room stays 100% intact while other rooms' meshes are cleanly hidden & clipped).
   isolateRoom(box, level = 0, roomIndex = null) {
     if (!this.model || !box) return;
+    this.model.updateMatrixWorld(true);
     this._isolatedRoom = { box, level, roomIndex };
     const pad = 0.42;
     const pMin = this.model.localToWorld(new THREE.Vector3(box.x0 - pad, 0, -(box.y1 + pad)));

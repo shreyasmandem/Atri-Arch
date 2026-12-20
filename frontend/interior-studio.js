@@ -1583,12 +1583,59 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     }
     panel.append(placedSec);
 
-    // Add Furniture & Decor Catalogue
+    // Crisp architectural SVG silhouette per furniture piece so the catalogue is visual, not a text list
+    const furnSvg = (it, grpName = "") => {
+      const id = (it.id || "").toLowerCase();
+      const nm = (it.name || "").toLowerCase();
+      const g = grpName.toLowerCase();
+      let d = "";
+      if (id === "bed_bunk" || nm.includes("bunk")) {
+        d = `<path d="M12 10v36M52 10v36M12 20h40M12 36h40M15 16h10v4H15zM15 32h10v4H15zM42 20v24M47 20v24M42 26h5M42 32h5M42 38h5"/>`;
+      } else if (id === "bed_palang" || nm.includes("four-poster") || nm.includes("canopy")) {
+        d = `<path d="M10 10v36M54 10v36M10 12h44M10 34h44M10 42h44M14 27h16v7H14zM34 27h16v7H34zM10 24h44v10"/>`;
+      } else if (id.startsWith("bed") || g.includes("bed")) {
+        d = `<path d="M10 20v24M54 24v20M10 22h44v12H10zM10 34h44v8H10zM14 25h15v6H14zM35 25h15v6H35z"/>`;
+      } else if (id === "sofa_l" || id === "sectional" || nm.includes("l-shape")) {
+        d = `<path d="M8 22h34v16H8zM42 22h14v24H42zM12 22v-6h30v6M8 38v6M42 46v-8M56 46v-4"/>`;
+      } else if (id.startsWith("sofa") || id === "diwan" || id === "baithak" || nm.includes("sofa")) {
+        d = `<path d="M10 24h44v14H10zM14 17h36v7H14zM10 24v18M54 24v18M24 24v14M40 24v14"/>`;
+      } else if (id === "jhoola" || id === "egg_swing" || nm.includes("swing")) {
+        d = `<path d="M18 8v22M46 8v22M14 30h36v8H14zM18 24h28v6"/>`;
+      } else if (nm.includes("chair") || nm.includes("pouffe") || nm.includes("recliner") || nm.includes("stool") || g.includes("seat")) {
+        d = `<path d="M18 16h28v16H18zM16 32h32v6H16zM20 38v8M44 38v8"/>`;
+      } else if (id.includes("wardrobe") || id.includes("tall") || id.includes("cabinet") || id.includes("bookshelf") || g.includes("storage")) {
+        d = `<path d="M16 10h32v36H16zM32 10v36M28 26v5M36 26v5"/>`;
+      } else if (id.includes("dining") || id.includes("desk") || id.includes("study") || id.includes("table") || g.includes("table")) {
+        d = `<path d="M10 22h44v5H10zM15 27v17M49 27v17M24 27h16"/>`;
+      } else if (id.includes("lamp") || id.includes("light") || id.includes("chandelier") || g.includes("light")) {
+        d = `<path d="M22 14h20l4 12H18zM32 26v18M24 44h16"/>`;
+      } else if (id.includes("plant") || id.includes("tree") || nm.includes("plant")) {
+        d = `<path d="M24 34h16l-2 11H26zM32 34V18M32 24c-7-2-10-8-4-11 4 2 4 7 4 11zM32 22c7-2 10-8 4-11-4 2-4 7-4 11z"/>`;
+      } else if (id.includes("rug") || nm.includes("rug")) {
+        d = `<path d="M10 18h44v20H10zM16 23h32v10H16zM7 20h3M7 26h3M7 32h3M54 20h3M54 26h3M54 32h3"/>`;
+      } else if (id.includes("tv") || id.includes("media") || id.includes("ac_") || id.includes("fridge") || id.includes("refrigerator") || g.includes("appliance")) {
+        d = `<path d="M12 14h40v24H12zM26 38l-3 6h18l-3-6"/>`;
+      } else if (id.includes("mandir") || id.includes("altar") || nm.includes("mandir")) {
+        d = `<path d="M16 22l16-11 16 11v23H16zM23 45V29c0-5 18-5 18 0v16"/>`;
+      } else if (id.includes("art") || id.includes("mirror") || nm.includes("mirror") || nm.includes("frame")) {
+        d = `<path d="M16 12h32v32H16zM21 17h22v22H21zM24 33l6-7 5 5 4-4 4 6"/>`;
+      } else {
+        d = `<path d="M14 20h36v22H14zM14 28h36M28 24h8"/>`;
+      }
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.setAttribute("viewBox", "0 0 64 54");
+      svg.setAttribute("aria-hidden", "true");
+      svg.classList.add("in-cat__svg");
+      svg.innerHTML = d;
+      return svg;
+    };
+
+    // Add Furniture & Decor Visual Catalogue
     const catSec = el("section", "sp-group in-cat");
-    catSec.append(el("h4", "sp-group__t", `Add furniture & decor to ${rm.label}`));
+    catSec.append(el("h4", "sp-group__t", `Add to ${rm.label}`));
     const search = el("input", "in-cat__search");
     search.type = "search";
-    search.placeholder = "Search sofa, bed, rug, plant, mandir, desk…";
+    search.placeholder = "Search beds, sofas, lamps, plants…";
     search.value = ui.catQuery || "";
     search.addEventListener("input", () => {
       ui.catQuery = search.value;
@@ -1596,9 +1643,9 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     });
     catSec.append(search);
 
-    const groupsRow = el("div", "ex-chips");
+    const groupsRow = el("div", "in-cat__cats");
     for (const g of [{ name: "" }, ...rm.catalogue]) {
-      const b = el("button", "ex-chip", g.name || "All"); b.type = "button";
+      const b = el("button", "in-cat__cat", g.name || "All"); b.type = "button";
       b.setAttribute("aria-pressed", String(ui.catGroup === g.name));
       b.addEventListener("click", () => { ui.catGroup = g.name; draw(); });
       groupsRow.append(b);
@@ -1606,6 +1653,7 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     catSec.append(groupsRow);
 
     const listBox = el("div", "in-cat__list");
+    const shortPrice = (c) => (!c ? "Included" : c >= 100000 ? `₹${(c / 100000).toFixed(1)}L` : `₹${Math.round(c / 1000)}k`);
     const renderCatItems = () => {
       listBox.innerHTML = "";
       const q = (ui.catQuery || "").trim().toLowerCase();
@@ -1614,28 +1662,41 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
         const hits = grp.items.filter((x) => !q || x.name.toLowerCase().includes(q) || grp.name.toLowerCase().includes(q));
         if (!hits.length) continue;
         if (!ui.catGroup) listBox.append(el("span", "in-cat__grp", grp.name));
+        const grid = el("div", "in-cat__grid");
         for (const it of hits) {
-          const row = el("div", "in-cat__row");
-          const info = el("div", "in-cat__info");
-          info.append(
-            el("b", null, it.name),
-            el("small", null, `${it.width.toFixed(2)} × ${it.depth.toFixed(2)} m · ${it.cost ? inr(it.cost) : "Included"}`),
-          );
-          const add = el("button", "ghost-btn in-cat__add", "+ Add"); add.type = "button";
-          add.addEventListener("click", async () => {
+          const card = el("div", "in-cat__card");
+          const thumb = el("div", "in-cat__thumb");
+          thumb.append(furnSvg(it, grp.name));
+          const add = el("button", "in-cat__add", "+"); add.type = "button";
+          add.title = `Add ${it.name} to ${rm.label}`;
+          add.setAttribute("aria-label", `Add ${it.name}`);
+          add.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
             add.disabled = true;
+            add.textContent = "…";
             const res = await applyPatch({ add_item: { item_id: it.id } });
             if (res?.studio) {
               const updatedRm = res.studio.rooms.find((r) => r.room_id === rm.room_id);
               const last = updatedRm?.items?.[updatedRm.items.length - 1];
-              if (last) ui.selUid = last.uid;
+              if (last) {
+                ui.selUid = last.uid;
+                viewer?.lookAtRoom360?.(last.x, last.y, 0.75, updatedRm.level);
+              }
             }
           });
-          row.append(info, add);
-          listBox.append(row);
+          thumb.append(add);
+          const meta = el("div", "in-cat__meta");
+          meta.append(
+            el("b", null, it.name),
+            el("small", null, `${it.width.toFixed(1)}×${it.depth.toFixed(1)}m · ${shortPrice(it.cost)}`),
+          );
+          card.addEventListener("click", () => add.click());
+          card.append(thumb, meta);
+          grid.append(card);
         }
+        listBox.append(grid);
       }
-      if (!listBox.children.length) listBox.append(el("p", "ex__hint", "No catalogue pieces match that search."));
+      if (!listBox.children.length) listBox.append(el("p", "ex__hint", "No pieces match that search."));
     };
     renderCatItems();
     catSec.append(listBox);
