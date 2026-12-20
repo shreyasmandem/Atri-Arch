@@ -14,7 +14,7 @@
    • VASTU 3D: One-click 3D Vastu mandala overlay on any floor.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { Viewer3D } from "./viewer3d.js?v=p16";
+import { Viewer3D } from "./viewer3d.js?v=p17";
 import { icon } from "./icons.js?v=i2";
 
 const el = (tag, cls, text) => {

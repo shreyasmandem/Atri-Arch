@@ -525,6 +525,60 @@ def _try_place(
                             notes=(item.notes + (" Turned to fit the wall run." if turned else "")).strip(),
                         ),
                     )
+
+    # Compact kitchens often cannot fit a full 3.0 m straight run between doors/windows.
+    # Step the modular counter width down gracefully so every kitchen gets a real counter,
+    # sink, hob, backsplash, and chimney instead of an empty wall.
+    if best is None and item.placement is Placement.COUNTER_RUN:
+        for alt_w in (2.4, 2.0, 1.65, 1.35):
+            if alt_w >= item.width:
+                continue
+            for name, start, end, normal in _wall_runs(room):
+                length = (end - start).length
+                if length < alt_w + 0.08:
+                    continue
+                unit = (end - start).normalised()
+                along_x = abs(unit.x) > 0.5
+                rotation = _rotation_for(normal)
+                w = alt_w if along_x else item.depth
+                d = item.depth if along_x else alt_w
+                steps = max(6, int(length / 0.12))
+                for step in range(steps + 1):
+                    centre_along = start + unit * ((step / steps) * length)
+                    offset = (d if along_x else w) / 2
+                    centre = centre_along + normal * offset
+                    candidate = BoundingBox(
+                        centre.x - w / 2, centre.y - d / 2, centre.x + w / 2, centre.y + d / 2
+                    )
+                    clearance = _clearance_zone(
+                        candidate, normal, min(item.front_clearance, 0.75), 0.0
+                    )
+                    if not _inside(candidate, box) or not _inside(clearance, box):
+                        continue
+                    if collides(candidate, candidate):
+                        continue
+                    score = _score_position(
+                        item, room, candidate, name, normal, windows, placed, box, brief
+                    )
+                    for existing in placed:
+                        if _overlaps(clearance, existing.footprint):
+                            score -= 0.3
+                    if best is None or score > best[0]:
+                        best = (
+                            score,
+                            PlacedFurniture(
+                                item_id=item.id, name=item.name,
+                                x=round(centre.x, 3), y=round(centre.y, 3), rotation=rotation,
+                                width=alt_w, depth=item.depth, height=item.height,
+                                cost=round(item.cost * (alt_w / max(item.width, 0.5)), 0),
+                                against_wall=name,
+                                facing=_facing_label(normal),
+                                notes=(item.notes + f" Sized to {alt_w:.1f} m for this kitchen wall.").strip(),
+                            ),
+                        )
+            if best is not None:
+                break
+
     return best[1] if best else None
 
 

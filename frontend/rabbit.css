@@ -1764,22 +1764,35 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 /* ═══ INTERIOR STUDIO: full lookbook, finishes, furniture & 3D stage ═══ */
 .pane[data-view="interior"] { display: flex; min-height: 0; }
 .pane[data-view="interior"][hidden] { display: none; }
-.inw { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: minmax(430px, 52%) minmax(0, 1fr); }
-.inw.is-min { grid-template-columns: 52px minmax(0, 1fr); }
+/* Give Interior Studio the entire desktop width (hide the Scheme A / Committee sidebar) */
+.review:has(.pane[data-view="interior"]:not([hidden])) { grid-template-columns: minmax(0, 1fr); }
+.review:has(.pane[data-view="interior"]:not([hidden])) > .side { display: none; }
+.inw { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 400px minmax(0, 1fr); }
+.inw.is-min { grid-template-columns: 48px minmax(0, 1fr); }
 .inw__side { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--rule); background: var(--ink); }
-.inw__stage { position: relative; flex: 1 1 auto; min-height: 280px; overflow: hidden; }
-.inw__toolbar { position: absolute; left: 12px; right: 12px; top: 12px; z-index: 4; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; pointer-events: none; }
-.inw__pillgrp { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 3px; border: 1px solid var(--rule-2); border-radius: 999px; background: rgba(11, 10, 9, 0.86); backdrop-filter: blur(8px); pointer-events: auto; }
-.inw__pill { flex: 0 0 auto; height: 28px; padding: 0 11px; border: 0; border-radius: 999px; background: transparent; color: var(--cream-2); font: 600 10.5px/1 var(--ui); letter-spacing: 0.06em; cursor: pointer; white-space: nowrap; transition: background .15s var(--ease), color .15s var(--ease); }
-.inw__pill:hover:not(:disabled) { color: var(--cream); background: rgba(var(--c-rgb), 0.08); }
+.inw__stage { position: relative; flex: 1 1 auto; min-height: 360px; overflow: hidden; }
+.inw__toolbar { position: absolute; left: 14px; right: 14px; top: 12px; z-index: 4; display: flex; align-items: center; justify-content: space-between; gap: 8px; pointer-events: none; }
+.inw__tb-right { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; pointer-events: none; }
+.inw__tb-right::-webkit-scrollbar { display: none; }
+.inw__pillgrp { display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 2px; padding: 3px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px; background: rgba(14, 13, 11, 0.78); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28); pointer-events: auto; }
+.inw__roomchip { display: inline-flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--cream); font: 600 11.5px/1 var(--ui); white-space: nowrap; }
+.inw__roomchip small { color: var(--cream-3); font-weight: 500; font-size: 10px; }
+.inw__pill { flex: 0 0 auto; height: 26px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--cream-2); font: 600 10.5px/1 var(--ui); letter-spacing: 0.04em; cursor: pointer; white-space: nowrap; transition: background .15s var(--ease), color .15s var(--ease); }
+.inw__pill:hover:not(:disabled) { color: var(--cream); background: rgba(var(--c-rgb), 0.10); }
 .inw__pill[aria-pressed="true"], .inw__pill[aria-expanded="true"] { background: #c9a46b; color: #17140f; }
 .inw__pill:disabled { opacity: 0.35; cursor: not-allowed; }
-.inw__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 12px 16px; border-top: 1px solid var(--rule); background: var(--coal); }
+.inw__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px; padding: 10px 16px; border-top: 1px solid var(--rule); background: var(--coal); }
 .inw__summary { display: grid; gap: 2px; min-width: 0; }
-.inw__summary b { font: 600 14px/1.2 var(--display); color: var(--cream); }
-.inw__summary span { font-size: 11.5px; color: var(--cream-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inw__summary b { font: 600 13.5px/1.2 var(--display); color: var(--cream); }
+.inw__summary span { font-size: 11px; color: var(--cream-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .inw__actions { display: flex; flex-wrap: wrap; gap: 6px; flex: none; }
-.inw__actions .ghost-btn { height: 32px; padding: 0 11px; font-size: 11px; }
+.inw__actions .ghost-btn { height: 30px; padding: 0 11px; font-size: 11px; }
+
+/* Finishes sub-mode segmented switch (Colours vs Materials & Lighting) */
+.in-fin-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px; margin-bottom: 12px; border: 1px solid var(--rule-2); border-radius: 8px; background: rgba(var(--c-rgb), 0.03); }
+.in-fin-seg__btn { height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--cream-2); font: 600 11.5px/1 var(--ui); cursor: pointer; transition: background .15s, color .15s; }
+.in-fin-seg__btn:hover { color: var(--cream); }
+.in-fin-seg__btn[aria-pressed="true"] { background: #c9a46b; color: #17140f; }
 
 /* Room & whole-house scope strip */
 .in-rooms { display: flex; flex-wrap: nowrap; gap: 5px; overflow-x: auto; scrollbar-width: none; padding: 2px 0 4px; }
@@ -1791,17 +1804,16 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 .in-rm-pill.has-custom::after { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #c9a46b; }
 .in-rm-pill[aria-selected="true"].has-custom::after { background: #8c5c1a; }
 
-.in__tabs { overflow-x: auto; scrollbar-width: none; }
-.in__tabs::-webkit-scrollbar { display: none; }
-.in__tabs .ex__tab { font-size: 9.5px; letter-spacing: 0.09em; padding: 0 6px; white-space: nowrap; flex-shrink: 0; }
+.in__tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.in__tabs .ex__tab { font-size: 10px; letter-spacing: 0.08em; padding: 0 4px; white-space: nowrap; text-align: center; }
 .in-undo { width: auto !important; min-width: max-content; height: 32px; padding: 0 12px !important; font-size: 11px; white-space: nowrap; flex: none; }
-/* Stack lead lookbook card body vertically inside the 52% Interior Studio column so heading never collides with material chips */
+/* Stack lead lookbook card body vertically inside the 400px Interior Studio dock */
 .in-page .lb-card--lead .lb-card__body { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "spec" "board" "ways"; gap: 10px; }
 .in-page .lb-card--lead .lb-board { flex-wrap: wrap; }
-.in-page .lb-card--lead .lb-card__name { font-size: 22px; }
-/* Keep 3D All-Parts list & surface editor clear of the floating camera/lighting pill rows and bottom hint bar */
-.inw__stage .exw-list { top: 132px; right: 12px; left: auto; z-index: 20; max-height: calc(100% - 190px); overflow-y: auto; }
-.inw__stage .exw-edit.in-edit { top: 132px; z-index: 25; max-height: calc(100% - 190px); overflow-y: auto; }
+.in-page .lb-card--lead .lb-card__name { font-size: 20px; }
+/* Keep 3D All-Parts list & surface editor clear of the sleek single-row toolbar */
+.inw__stage .exw-list { top: 56px; right: 14px; left: auto; z-index: 20; max-height: calc(100% - 108px); overflow-y: auto; }
+.inw__stage .exw-edit.in-edit { top: 56px; z-index: 25; max-height: calc(100% - 108px); overflow-y: auto; }
 
 /* Curated interior colourways grid */
 .in-cw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

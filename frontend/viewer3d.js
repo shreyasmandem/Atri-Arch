@@ -483,15 +483,20 @@ export class Viewer3D {
       return { levels: top + 1 };
     }
     const day = this.daylight && mode === "exterior";
-    this.scene.background = day ? this.sky : null;
-    if (this.ground) this.ground.material.opacity = day || !this.daylight ? 1 : 0;
+    const moodHour = this.lightMood === "golden" ? 17.25 : this.lightMood === "evening" ? 18.6 : this.lightMood === "night" ? 20.5 : 11.5;
+    if (this.sky?._canvas) {
+      drawSkyForHour(this.sky._canvas, mode === "exterior" ? (this._timeHour ?? 15.0) : moodHour);
+      this.sky.needsUpdate = true;
+    }
+    this.scene.background = this.sky || null;
+    if (this.ground) this.ground.material.opacity = (day || !this.daylight || mode === "interior") ? 1 : 0;
     this.hemi.color.setHex(day ? 0xdde6ee : 0xf4ead8);
-    this.hemi.groundColor.setHex(day ? 0x6b5f4f : 0x221c16);
+    this.hemi.groundColor.setHex(day ? 0x6b5f4f : 0x2b241c);
     if (day) this.hemi.intensity = 0.95;
     this.mode = mode;
     this.modeLevel = level;
-    if (mode === "interior" && this.lightMood && this.lightMood !== "daylight") {
-      this.setLightMood(this.lightMood, this.lightKelvin, this._lastRoomWorld || null);
+    if (mode === "interior") {
+      this.setLightMood(this.lightMood || "daylight", this.lightKelvin || 3000, this._lastRoomWorld || null);
     }
     return { levels: top + 1 };
   }
@@ -518,54 +523,62 @@ export class Viewer3D {
     if (this._lastRoomWorld) this.roomLight.position.copy(this._lastRoomWorld);
 
     if (mood === "golden") {
+      if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 17.25); this.sky.needsUpdate = true; }
+      if (this.sky) this.scene.background = this.sky;
       this.hemi.color.setHex(0xffe1bd);
-      this.hemi.groundColor.setHex(0x473528);
-      this.hemi.intensity = 0.72;
+      this.hemi.groundColor.setHex(0x4a392c);
+      this.hemi.intensity = 0.66;
       this.sun.color.setHex(0xffb86c);
-      this.sun.intensity = 2.25;
-      this.fill.intensity = 0.35;
-      this.roomLight.intensity = 3.2;
-      this.scene.environmentIntensity = 0.85;
-      this.renderer.toneMappingExposure = 1.04;
+      this.sun.intensity = 2.05;
+      this.fill.intensity = 0.30;
+      this.roomLight.intensity = 3.0;
+      this.scene.environmentIntensity = 0.78;
+      this.renderer.toneMappingExposure = 0.98;
       this.renderer.setClearColor(0x13100d, 1);
-      for (const m of this.lamps) m.emissiveIntensity = 1.1;
+      for (const m of this.lamps) m.emissiveIntensity = 1.2;
     } else if (mood === "evening") {
-      this.hemi.color.setHex(0x6d7ea0);
-      this.hemi.groundColor.setHex(0x28211b);
+      if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 18.6); this.sky.needsUpdate = true; }
+      if (this.sky) this.scene.background = this.sky;
+      this.hemi.color.setHex(0x7a8cb0);
+      this.hemi.groundColor.setHex(0x2c241d);
       this.hemi.intensity = 0.34;
       this.sun.color.setHex(0xffa66b);
       this.sun.intensity = 0.42;
       this.fill.intensity = 0.22;
-      this.roomLight.intensity = 7.5;
+      this.roomLight.intensity = 7.2;
       this.scene.environmentIntensity = 0.32;
-      this.renderer.toneMappingExposure = 1.02;
+      this.renderer.toneMappingExposure = 0.98;
       this.renderer.setClearColor(0x101117, 1);
-      for (const m of this.lamps) m.emissiveIntensity = 2.3;
+      for (const m of this.lamps) m.emissiveIntensity = 2.4;
     } else if (mood === "night") {
+      if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 20.6); this.sky.needsUpdate = true; }
+      if (this.sky) this.scene.background = this.sky;
       this.hemi.color.setHex(0x3a4660);
       this.hemi.groundColor.setHex(0x1a1510);
-      this.hemi.intensity = 0.16;
-      this.sun.intensity = 0.08;
-      this.fill.intensity = 0.12;
-      this.roomLight.intensity = 10.5;
-      this.scene.environmentIntensity = 0.14;
-      this.renderer.toneMappingExposure = 0.98;
+      this.hemi.intensity = 0.18;
+      this.sun.intensity = 0.10;
+      this.fill.intensity = 0.14;
+      this.roomLight.intensity = 9.5;
+      this.scene.environmentIntensity = 0.16;
+      this.renderer.toneMappingExposure = 0.96;
       this.renderer.setClearColor(0x08090e, 1);
       for (const m of this.lamps) m.emissiveIntensity = 3.0;
     } else {
-      // Daylight
+      // Daylight — bright sunlit sky outside every window, crisp balanced indoor contrast
+      if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 11.5); this.sky.needsUpdate = true; }
+      if (this.sky) this.scene.background = this.sky;
       const day = this.daylight && this.mode === "exterior";
-      this.hemi.color.setHex(day ? 0xdde6ee : 0xf4ead8);
-      this.hemi.groundColor.setHex(day ? 0x6b5f4f : 0x221c16);
-      this.hemi.intensity = day ? 0.95 : 0.78;
+      this.hemi.color.setHex(day ? 0xdde6ee : 0xf4ecdf);
+      this.hemi.groundColor.setHex(day ? 0x6b5f4f : 0x3b3228);
+      this.hemi.intensity = day ? 0.95 : 0.62;
       this.sun.color.setHex(0xfff1dc);
-      this.sun.intensity = 2.1;
-      this.fill.intensity = 0.45;
-      this.roomLight.intensity = 0.9;
-      this.scene.environmentIntensity = 1.0;
-      this.renderer.toneMappingExposure = 1.0;
+      this.sun.intensity = day ? 2.1 : 1.75;
+      this.fill.intensity = day ? 0.45 : 0.32;
+      this.roomLight.intensity = day ? 0.9 : 1.85;
+      this.scene.environmentIntensity = day ? 1.0 : 0.78;
+      this.renderer.toneMappingExposure = day ? 1.0 : 0.94;
       this.renderer.setClearColor(0x0b0a09, 1);
-      for (const m of this.lamps) m.emissiveIntensity = 0.25;
+      for (const m of this.lamps) m.emissiveIntensity = 0.35;
     }
     this.setCeilingVisible(this.ceilingVisible);
   }
@@ -861,11 +874,12 @@ export class Viewer3D {
     this._glideCamera(eye, at, instant, 820);
   }
 
-  // Step right inside a room at eye height (1.52 m) with a wide 66° architectural lens
-  // so you can see the entire room (floor, walls, ceiling, furniture) clearly.
-  focusRoomEyeLevel(box, level = 0, instant = false, corner = 0) {
+  // Step right inside a room at eye height (1.48 m) with a wide 64° architectural lens
+  // so you can see the entire room (floor, walls, ceiling, furniture) clearly without wall/plant clipping.
+  focusRoomEyeLevel(box, level = 0, instant = false, corner = 0, avoid = [], hero = null) {
     if (!this.model) return;
-    this.camera.fov = 66;
+    this.camera.near = 0.08;
+    this.camera.fov = 64;
     this.camera.updateProjectionMatrix();
     this.controls.minDistance = 0.25;
     this.controls.maxDistance = 12;
@@ -877,15 +891,37 @@ export class Viewer3D {
     const floorY = this._floorBase(level);
     this._lastRoomWorld = local(cx, cy, floorY + 2.35);
     if (this.roomLight) this.roomLight.position.copy(this._lastRoomWorld);
-    const padX = Math.min(0.45, w * 0.14), padY = Math.min(0.45, d * 0.14);
-    const cIdx = ((corner % 4) + 4) % 4;
-    const ex = (cIdx === 0 || cIdx === 3) ? box.x0 + padX : box.x1 - padX;
-    const ey = (cIdx === 0 || cIdx === 1) ? box.y0 + padY : box.y1 - padY;
-    const ax = cx + ((cIdx === 0 || cIdx === 3) ? w * 0.14 : -w * 0.14);
-    const ay = cy + ((cIdx === 0 || cIdx === 1) ? d * 0.14 : -d * 0.14);
-    const eye = local(ex, ey, floorY + 1.50);
-    const at = local(ax, ay, floorY + 1.15);
-    this._glideCamera(eye, at, instant, 720);
+    // Keep camera safely inset inside interior wall thickness (~0.23m) + skirting + plants
+    const padX = Math.min(0.68, Math.max(0.42, w * 0.19));
+    const padY = Math.min(0.68, Math.max(0.42, d * 0.19));
+    const corners = [
+      [box.x0 + padX, box.y0 + padY,  1,  1],
+      [box.x1 - padX, box.y0 + padY, -1,  1],
+      [box.x1 - padX, box.y1 - padY, -1, -1],
+      [box.x0 + padX, box.y1 - padY,  1, -1],
+    ];
+    let cIdx = corner == null ? 0 : (((corner % 4) + 4) % 4);
+    if (corner == null && (hero || (Array.isArray(avoid) && avoid.length))) {
+      // Pick the corner farthest from tall obstructions AND opposite the hero furniture piece
+      let bestScore = -1e9;
+      for (let i = 0; i < 4; i++) {
+        const [px, py] = corners[i];
+        let minD = 3.5;
+        for (const a of (avoid || [])) {
+          const dist = Math.hypot(px - a.x, py - a.y);
+          if (dist < minD) minD = dist;
+        }
+        const heroDist = hero ? Math.hypot(px - hero.x, py - hero.y) : 0;
+        const score = minD * 1.2 + heroDist * 0.9;
+        if (score > bestScore) { bestScore = score; cIdx = i; }
+      }
+    }
+    const [ex, ey, sx, sy] = corners[cIdx];
+    const ax = hero ? (cx * 0.55 + hero.x * 0.45) : (cx + sx * w * 0.08);
+    const ay = hero ? (cy * 0.55 + hero.y * 0.45) : (cy + sy * d * 0.08);
+    const eye = local(ex, ey, floorY + 1.48);
+    const at = local(ax, ay, floorY + 1.05);
+    this._glideCamera(eye, at, instant, 680);
   }
 
   // Zero-latency live colour swap directly on loaded Three.js interior materials
@@ -1474,7 +1510,7 @@ export class Viewer3D {
       dp.node.getWorldPosition(tmp);
       const dist = tmp.distanceTo(camPos);
       const reach = dp.isGate ? 9.5 : 5.6;
-      const shouldOpen = openActive && dist < reach && (this._walk || this._room360 || dp.isGate || this.camera.fov >= 50);
+      const shouldOpen = openActive && dist < reach && (this._walk || this._room360 || dp.isGate);
       const target = shouldOpen ? dp.swingSign * 1.62 : 0.0;
       if (shouldOpen && Math.abs(target - dp.angle) > 0.14 && dist < 4.8) {
         this._doorSwinging = true;
