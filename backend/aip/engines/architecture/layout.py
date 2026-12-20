@@ -2993,7 +2993,10 @@ class LayoutGenerator:
             return None
         built = self.brief.site.max_built_area
         if built and built > 0:
-            cap = min(cap, built / max(1, levels))
+            # Upper floors (L2/penthouse) naturally step back with open terraces;
+            # dividing FAR equally by 3+ floors starved GF/L1 and left half the plot empty.
+            eff_levels = levels if levels <= 2 else (1.0 + 0.85 * (levels - 1))
+            cap = min(cap, built / max(1.0, eff_levels))
         return cap
 
     def _grow_programme(
@@ -3046,9 +3049,9 @@ class LayoutGenerator:
         original = {id(r): r.target_area for r in base}
         fixed: set[int] = set()            # rooms added below keep the size they were added at
         goal = footprint / 1.08
-        if self.brief.site.plot_area < 300.0:
-            # On a town plot the rooms are not stretched to the coverage the byelaw
-            # allows: a 135 m2 plot does not get a 48 m2 master bedroom. The rest is garden.
+        if self.brief.site.plot_area < 300.0 and lawn > 0.0:
+            # When the client explicitly wants a garden on a town plot, keep rooms
+            # compact so the rest stays garden; when lawn is 0%, fill the house!
             goal = min(goal, max(cur.target) * 1.45)
 
         _service_caps = {

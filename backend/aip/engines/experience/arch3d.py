@@ -1537,17 +1537,21 @@ def _site(b: Builder, plan: FloorPlan, footprint, road: Vec2 | None) -> None:
     paved_geom = cover["paved"]
 
     if garden_mode == "none":
-        # Paved garden choice: all open yard cleanly paved, zero grass.
+        # Explicit Paved garden choice: all open yard cleanly paved, zero grass.
         paved_geom = cover["paved"].union(cover["lawn"]).buffer(0)
     elif cover["lawn"].is_empty:
-        # 0% lawn asked in Brief: ALWAYS zero grass lawn slabs (never let random
-        # Exterior presets like "lush" invent a lawn the client did not ask for!).
-        if garden_mode == "minimal":
+        if pool is not None:
+            # A backyard pool should sit in lush green lawn with a neat stone footpath
+            # around the house & pool — never a giant barren grey concrete parking lot!
+            lawn_geom = cover["paved"].difference(footpath_geom).buffer(0)
+            paved_geom = cover["paved"].intersection(footpath_geom).buffer(0)
+        elif garden_mode == "minimal":
+            # 0% lawn asked in Brief (no pool): zero grass, tidy footpath + gravel setbacks.
             paved_geom = footpath_geom.intersection(cover["paved"])
             gravel_geom = cover["paved"].difference(footpath_geom).buffer(0)
     else:
-        # Non-zero lawn requested (5%..50%): ALWAYS draw the exact requested lawn
-        # footprint from `ground_cover(plan)` — never inflate 5% into 15%!
+        # Non-zero lawn requested (5%..50%): ALWAYS draw lush green grass lawn for the
+        # exact requested share + tidy stone footpaths around the house (never grey it out!).
         lawn_geom = cover["lawn"]
         if garden_mode == "minimal":
             paved_geom = footpath_geom.intersection(cover["paved"])

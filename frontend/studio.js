@@ -678,9 +678,15 @@ function readBrief() {
     kitchen_type: String(d.get("kitchen_type") || "open_modular"),
     amenities: amenities,
     must_haves: amenities,
-    // Outdoors: always send the exact lawn share (0% = paved setbacks, 5-50% = exact lawn share).
+    // Outdoors: always send the exact lawn share (0% = full house inside setbacks, 5-50% = exact green lawn share).
     lawn_share: Math.min(0.5, Math.max(0, n("lawn_share", 0)) / 100),
     ...(d.get("pool") ? { pool: String(d.get("pool")) } : {}),
+    // Maximize usable plot utilization (especially on G+2 / G+3 and 0% lawn plots) so half the plot is never left empty!
+    max_ground_coverage: (() => {
+      const ls = Math.min(0.5, Math.max(0, n("lawn_share", 0)) / 100);
+      return Number(Math.max(0.34, Math.min(0.80, ls > 0 ? 0.92 - ls : 0.80)).toFixed(3));
+    })(),
+    max_far: Number(Math.max(2.2, Math.max(1, Math.min(6, n("levels", 2) || 2)) * 0.80).toFixed(2)),
   };
 }
 
