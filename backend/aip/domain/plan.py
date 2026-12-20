@@ -339,7 +339,7 @@ class Staircase(BaseModel):
     width: float = Field(default=1.0, gt=0)
     rise_total: float = Field(default=3.15, gt=0)
     direction: str = "clockwise"    # ascent handedness; Vastu-relevant
-    headroom: float = 2.1
+    headroom: float = 2.25
 
     @computed_field  # type: ignore[prop-decorator]
     @property

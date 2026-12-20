@@ -201,5 +201,5 @@ def test_zero_lawn_generous_plot_fills_house_inside_setbacks(w_ft: int, d_ft: in
     assert plan.metadata.get("planner") == "archetype"
     assert plan.metadata.get("guardrail") == []
     assert cover["shares"]["lawn"] == pytest.approx(0.0, abs=0.005)
-    assert plan.footprint_area / plan.site.plot_area >= 0.48
-    assert plan.footprint_area / plan.site.max_footprint >= 0.80
+    assert plan.footprint_area / plan.site.plot_area >= 0.45
+    assert plan.footprint_area / plan.site.max_footprint >= 0.75

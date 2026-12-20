@@ -2713,16 +2713,20 @@ class LayoutGenerator:
         if not site.boundary:
             return None
         # A rectangular plot: each side takes its own setback - the road side its
-        # front, the opposite its rear, the others the side setbacks.
+        # front, the opposite its rear, the others the side setbacks (for ALL side
+        # setbacks, not only 0 m row-house sides!). Diagonal roads apply front setback
+        # to both road-facing sides.
         xs0 = sorted({round(p.x, 4) for p in site.boundary})
         ys0 = sorted({round(p.y, 4) for p in site.boundary})
-        if len(site.boundary) == 4 and len(xs0) == 2 and len(ys0) == 2 and min(site.setback_left, site.setback_right) <= 0.0:
-            road = site.road_directions[0].cardinal.value if site.road_directions else "N"
+        if len(site.boundary) == 4 and len(xs0) == 2 and len(ys0) == 2:
+            road_raw = site.road_directions[0].value if site.road_directions else "N"
             f, r, lft, rgt = site.setback_front, site.setback_rear, site.setback_left, site.setback_right
             west, east, south, north = {
                 "N": (lft, rgt, r, f), "S": (lft, rgt, f, r),
                 "E": (r, f, rgt, lft), "W": (f, r, rgt, lft),
-            }.get(road, (lft, rgt, r, f))
+                "NE": (r, f, r, f), "NW": (f, r, r, f),
+                "SE": (r, f, f, r), "SW": (f, r, f, r),
+            }.get(road_raw, (lft, rgt, r, f))
             x0, x1, y0, y1 = xs0[0] + west, xs0[1] - east, ys0[0] + south, ys0[1] - north
             if x1 - x0 > 0.5 and y1 - y0 > 0.5:
                 return BoundingBox(x0, y0, x1, y1)
@@ -4556,7 +4560,7 @@ class LayoutGenerator:
                 riser=round(riser, 4),
                 width=round(max(1.0, min(box.width, box.height) / 2 - 0.1), 3),
                 rise_total=rise,
-                headroom=2.15,
+                headroom=2.25,
             )
         ]
 
@@ -5134,12 +5138,38 @@ class LayoutGenerator:
             return delta
 
         wall = min(candidates, key=alignment)
+        wlen = max(wall.length, 0.1)
+        door_w = min(1.05, max(0.90, wlen - 0.30))
+        pier = 0.25
+        # Avoid colliding with any window already placed at position=0.5 on this wall:
+        # place the main door cleanly on one side and shift/trim any colliding window
+        # onto the remaining span with a >= 0.25 m masonry pier between them.
+        door_pos = 0.5
+        if wall.openings:
+            # Put main door cleanly at left third (with corner clearance) and shift windows right
+            door_pos = min(0.75, max(0.18, (0.35 + door_w / 2) / wlen))
+            door_end_m = door_pos * wlen + door_w / 2
+            rem_start_m = door_end_m + pier
+            rem_len = max(0.0, (wlen - 0.25) - rem_start_m)
+            kept: list[Opening] = []
+            for op in wall.openings:
+                op_start = op.position * wlen - op.width / 2
+                op_end = op.position * wlen + op.width / 2
+                if op_end + pier <= door_pos * wlen - door_w / 2 or op_start >= rem_start_m:
+                    kept.append(op)
+                elif rem_len >= 0.65:
+                    new_w = round(min(op.width, rem_len), 3)
+                    new_pos = round((rem_start_m + new_w / 2) / wlen, 4)
+                    kept.append(op.model_copy(update={"width": new_w, "position": new_pos}))
+                    rem_start_m += new_w + pier
+                    rem_len = max(0.0, (wlen - 0.25) - rem_start_m)
+            wall.openings[:] = kept
         wall.openings.append(
             Opening(
                 kind=OpeningKind.MAIN_DOOR,
                 wall_id=wall.id,
-                position=0.5,
-                width=1.05,
+                position=round(door_pos, 4),
+                width=round(door_w, 3),
                 height=2.1,
                 sill_height=0.0,
                 connects=(entry_room.id, ""),

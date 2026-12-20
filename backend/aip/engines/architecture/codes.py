@@ -45,12 +45,12 @@ RULES: dict[str, CodeRule] = {
         "Minimum clear floor-to-ceiling height of 2.75 m for habitable rooms.", Severity.CRITICAL,
     ),
     "LIGHT_MIN": CodeRule(
-        "NBC.3.4.4", "Part 3, Cl. 4.2",
-        "Openings for light of not less than one-tenth of the floor area.", Severity.MAJOR,
+        "NBC.3.4.4", "Part 3, Cl. 20.1.2",
+        "Openings for light/ventilation of at least 1/10 (hot-dry) to 1/6 (warm-humid) of floor area.", Severity.MAJOR,
     ),
     "VENT_MIN": CodeRule(
-        "NBC.8.4.1", "Part 8, Cl. 4",
-        "Openable area for ventilation of not less than one-sixth of the floor area.", Severity.MAJOR,
+        "NBC.8.4.1", "Part 3, Cl. 20.1.2 / Part 8",
+        "Openable area for ventilation of not less than one-sixth of the floor area (warm-humid).", Severity.MAJOR,
     ),
     "FAR_MAX": CodeRule(
         "DCR.FAR", "Local development control regulation",
@@ -73,28 +73,28 @@ RULES: dict[str, CodeRule] = {
         source="Local Development Control Regulation",
     ),
     "STAIR_RISER": CodeRule(
-        "NBC.4.4.4", "Part 4, Cl. 4.4",
-        "Maximum riser 190 mm and minimum tread 250 mm for residential stairs.", Severity.MAJOR,
+        "NBC.4.4.4", "Part 3, Cl. 12.18.1.2-12.18.1.3",
+        "Maximum riser 190 mm (one/two-family) and minimum tread 250 mm for residential stairs.", Severity.MAJOR,
     ),
     "STAIR_WIDTH": CodeRule(
-        "NBC.4.4.5", "Part 4, Cl. 4.4",
+        "NBC.4.4.5", "Part 3, Cl. 12.18.1.1",
         "Minimum stair width of 1.0 m for residential occupancy.", Severity.MAJOR,
     ),
     "STAIR_HEADROOM": CodeRule(
-        "NBC.4.4.6", "Part 4, Cl. 4.4",
-        "Minimum headroom of 2.1 m over a stair flight.", Severity.MAJOR,
+        "NBC.4.4.6", "Part 3, Cl. 12.18.2",
+        "Minimum clear headroom of 2.2 m over a stair flight and landing.", Severity.MAJOR,
     ),
     "KITCHEN_MIN": CodeRule(
-        "NBC.3.4.7", "Part 3, Cl. 4.1",
-        "Minimum kitchen area of 5.5 m2 with a minimum width of 1.8 m.", Severity.MAJOR,
+        "NBC.3.4.7", "Part 3, Cl. 12.3.2",
+        "Minimum kitchen area of 5.0 m2 (5.5 m2 studio target) with minimum width 1.8 m.", Severity.MAJOR,
     ),
     "DOOR_MAIN": CodeRule(
         "NBC.3.DOOR", "Part 3 general requirements, as adopted by local bye-laws",
         "Main entrance door at least 0.9 m clear (1.0 m in common practice).", Severity.MINOR,
     ),
     "BATH_MIN": CodeRule(
-        "NBC.3.4.8", "Part 3, Cl. 4.1",
-        "Minimum bathroom area of 1.8 m2, WC 1.1 m2.", Severity.MAJOR,
+        "NBC.3.4.8", "Part 3, Cl. 12.4.2",
+        "Minimum bathroom area of 1.8 m2 (width 1.2 m), WC 1.1 m2 (width 0.9 m).", Severity.MAJOR,
     ),
 }
 
@@ -109,7 +109,7 @@ MIN_HABITABLE_HEIGHT = 2.75
 MIN_STAIR_WIDTH = 1.0
 MAX_STAIR_RISER = 0.19
 MIN_STAIR_TREAD = 0.25
-MIN_STAIR_HEADROOM = 2.1
+MIN_STAIR_HEADROOM = 2.2
 
 
 def _finding(rule_key: str, message: str, **kw) -> Finding:
@@ -400,32 +400,49 @@ def compliance_analysis(plan: FloorPlan, brief: ClientBrief | None = None) -> Me
 
 
 def _setback_breaches(plan: FloorPlan) -> list[tuple[str, float]]:
-    """Rooms that cross the mandatory open-space line, with encroachment depth."""
-    from aip.domain.geometry import point_in_polygon, shrink_polygon
+    """Rooms on any floor that cross the true directional open-space setback envelope."""
+    from aip.domain.geometry import Vec2, point_in_polygon, shrink_polygon
 
     site = plan.site
-    setback = min(site.setback_front, site.setback_rear, site.setback_left, site.setback_right)
-    if setback <= 0 or not site.boundary:
+    if not site.boundary:
+        return []
+    f, r, lft, rgt = site.setback_front, site.setback_rear, site.setback_left, site.setback_right
+    if max(f, r, lft, rgt) <= 0:
         return []
 
-    envelope = shrink_polygon(site.boundary, setback)
-    if not envelope:
-        return [("entire building", setback)]
+    xs0 = sorted({round(p.x, 4) for p in site.boundary})
+    ys0 = sorted({round(p.y, 4) for p in site.boundary})
+    if len(site.boundary) == 4 and len(xs0) == 2 and len(ys0) == 2:
+        road_raw = site.road_directions[0].value if site.road_directions else "N"
+        west, east, south, north = {
+            "N": (lft, rgt, r, f), "S": (lft, rgt, f, r),
+            "E": (r, f, rgt, lft), "W": (f, r, rgt, lft),
+            "NE": (r, f, r, f), "NW": (f, r, r, f),
+            "SE": (r, f, f, r), "SW": (f, r, f, r),
+        }.get(road_raw, (lft, rgt, r, f))
+        x0, x1, y0, y1 = xs0[0] + west, xs0[1] - east, ys0[0] + south, ys0[1] - north
+        if x1 <= x0 or y1 <= y0:
+            return [("entire building", max(f, r, lft, rgt))]
+        envelope = [Vec2(x0, y0), Vec2(x1, y0), Vec2(x1, y1), Vec2(x0, y1)]
+    else:
+        setback = min(f, r, lft, rgt)
+        if setback <= 0:
+            return []
+        envelope = shrink_polygon(site.boundary, setback)
+        if not envelope:
+            return [("entire building", setback)]
 
     breaches: list[tuple[str, float]] = []
-    ground = plan.level_at(0)
-    if ground is None:
-        return []
-
-    for room in ground.rooms:
-        if room.type.is_outdoor:
-            continue
-        worst = 0.0
-        for point in room.polygon:
-            if not point_in_polygon(point, envelope):
-                worst = max(worst, _distance_outside(point, envelope))
-        if worst > 0.02:
-            breaches.append((room.display_name(), worst))
+    for lv in plan.levels:
+        for room in lv.rooms:
+            if room.type.is_outdoor:
+                continue
+            worst = 0.0
+            for point in room.polygon:
+                if not point_in_polygon(point, envelope):
+                    worst = max(worst, _distance_outside(point, envelope))
+            if worst > 0.02:
+                breaches.append((room.display_name(), worst))
     return sorted(breaches, key=lambda b: -b[1])
 
 
