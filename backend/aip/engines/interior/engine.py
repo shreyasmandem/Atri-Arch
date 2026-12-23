@@ -622,7 +622,9 @@ def _score_position(
         and min(a.y, b.y) - 0.3 <= centre.y <= max(a.y, b.y) + 0.3
         for a, b, _ in windows
     )
-    if any(k in item.id for k in ("bed", "sofa", "wardrobe", "tv", "tall_unit", "fridge", "mandir", "mirror", "dresser")):
+    if "tv" in item.id or "media" in item.id or "screen" in item.id:
+        score += 0.4 if not on_window else -3.0
+    elif any(k in item.id for k in ("bed", "sofa", "wardrobe", "tall_unit", "fridge", "mandir", "mirror", "dresser")):
         score += 0.0 if not on_window else -1.40
 
     # Desks want daylight in front, and north light specifically to avoid glare.
@@ -636,7 +638,32 @@ def _score_position(
         if nearest[2].cardinal in {Direction.N, Direction.NE}:
             score += 0.35
 
-    # A television needs viewing distance AND lateral alignment directly opposite the main sofa!
+    # Coupled TV <-> Sofa rules:
+    # - Main sofa (sofa_3 / sectional) MUST sit directly opposite the TV (180 deg) at
+    #   2.0-4.4 m viewing distance, laterally centered with the TV, NEVER on the same wall!
+    # - Secondary sofa (sofa_2) prefers a perpendicular (90 deg) wall to form an L-group.
+    tv_placed = next((p for p in placed if "tv" in p.item_id or "media" in p.item_id or "screen" in p.item_id), None)
+    if tv_placed is not None and ("sofa" in item.id or "sectional" in item.id):
+        s_rot = _rotation_for(normal)
+        diff = abs(((s_rot - tv_placed.rotation) % 360.0))
+        dist = centre.distance_to(Vec2(tv_placed.x, tv_placed.y))
+        if diff < 10.0:
+            # Same wall as TV — NEVER put a sofa shoulder-to-shoulder with the TV!
+            score -= 8.0
+        elif abs(diff - 180.0) < 10.0:
+            if item.id in {"sofa_3", "sectional", "sofa_formal"}:
+                score += 3.5 + (0.8 if 2.0 <= dist <= 4.4 else -0.4)
+                lateral = abs(centre.x - tv_placed.x) if abs(normal.y) > 0.5 else abs(centre.y - tv_placed.y)
+                score -= min(1.8, lateral * 0.50)
+            else:
+                score += 0.4
+        elif abs(diff - 90.0) < 10.0 or abs(diff - 270.0) < 10.0:
+            if item.id == "sofa_2":
+                score += 1.6
+            else:
+                score += 0.5
+
+    # If a TV is placed AFTER seating, align it directly opposite the main sofa, NEVER same wall!
     if "tv" in item.id or "media" in item.id or "screen" in item.id:
         seating = [p for p in placed if "sofa" in p.item_id or "sectional" in p.item_id or "recliner" in p.item_id]
         if seating:
@@ -644,16 +671,19 @@ def _score_position(
             distance = centre.distance_to(Vec2(main_s.x, main_s.y))
             score += 0.9 if 2.0 <= distance <= 4.5 else -0.5
             tv_rot = _rotation_for(normal)
-            if abs(((tv_rot - main_s.rotation) % 360.0) - 180.0) < 10.0:
-                score += 1.4
-                # Penalize off-axis sideways drift so TV centers directly across from the sofa!
+            diff = abs(((tv_rot - main_s.rotation) % 360.0))
+            if diff < 10.0:
+                score -= 8.0
+            elif abs(diff - 180.0) < 10.0:
+                score += 2.2
                 lateral = abs(centre.x - main_s.x) if abs(normal.y) > 0.5 else abs(centre.y - main_s.y)
                 score -= min(1.4, lateral * 0.45)
             else:
                 score -= 1.2
         else:
-            # Placed before the seating: favour the wall opposite the longest run.
-            score += 0.2
+            # Placed first: favour a solid wall with generous viewing depth across the room.
+            depth_across = box.height if abs(normal.y) > 0.5 else box.width
+            score += 0.6 if 2.8 <= depth_across <= 5.5 else 0.1
 
     # Corner items genuinely want a corner.
     if item.placement is Placement.CORNER:
