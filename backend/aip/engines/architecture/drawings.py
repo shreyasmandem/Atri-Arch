@@ -253,6 +253,22 @@ def _draw_opening(canvas: _Canvas, wall: Wall, opening: Opening, style: DrawingS
         canvas.line(start + inner, end + inner, style.glass, 1.5)
         canvas.line(start - inner, end - inner, style.glass, 1.5)
         canvas.line(start, end, style.glass, 0.6, dash="2 2")
+    elif opening.kind is OpeningKind.ARCH:
+        # Open cased archway: dashed overhead beam lines, NO door leaf or swing arc.
+        inner = direction.perpendicular() * (wall.thickness * 0.42)
+        canvas.line(start + inner, end + inner, style.text_muted, 0.9, dash="4 3")
+        canvas.line(start - inner, end - inner, style.text_muted, 0.9, dash="4 3")
+        canvas.line(start - inner, start + inner, style.wall_stroke, 1.2)
+        canvas.line(end - inner, end + inner, style.wall_stroke, 1.2)
+    elif opening.kind is OpeningKind.SLIDING_DOOR:
+        # Two overlapping sliding glass panels inside the wall opening, NO swing arc.
+        perp = direction.perpendicular() * (wall.thickness * 0.18)
+        mid_pt = (start + end) * 0.5
+        ov = direction * (opening.width * 0.06)
+        canvas.line(start + perp, mid_pt + ov + perp, style.glass, 1.8)
+        canvas.line(mid_pt - ov - perp, end - perp, style.glass, 1.8)
+        canvas.line(start - perp * 1.4, start + perp * 1.4, style.wall_stroke, 1.2)
+        canvas.line(end - perp * 1.4, end + perp * 1.4, style.wall_stroke, 1.2)
     else:
         is_main = opening.kind is OpeningKind.MAIN_DOOR
         colour = style.accent if is_main else style.wall_stroke

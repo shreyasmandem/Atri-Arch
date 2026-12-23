@@ -4956,23 +4956,43 @@ class LayoutGenerator:
         doors: dict[str, int] = {}
         deferred: set[tuple[str, str]] = set()
 
+        _OPEN_PUBLIC = {RoomType.LIVING, RoomType.DINING, RoomType.FAMILY, RoomType.DRAWING}
+        _OPEN_CIRC = {RoomType.FOYER, RoomType.LOBBY, RoomType.CORRIDOR, RoomType.STAIRCASE}
+
         def cut_door(source: str, target: str) -> None:
             wall = _wall_between(level, source, target)
             if wall is not None:
                 edge = shared_edge(rooms[source].polygon, rooms[target].polygon)
-                width = 0.9
-                kind = OpeningKind.DOOR
-                pair = {rooms[source].type, rooms[target].type}
+                st_a, st_b = rooms[source].type, rooms[target].type
+                pair = {st_a, st_b}
                 span = edge[0].distance_to(edge[1]) if edge is not None else 0.0
-                if pair == {RoomType.LIVING, RoomType.DINING} and span >= 1.9:
-                    # Eating and gathering are one room in an Indian household:
-                    # the dining room opens into the living room, it is not a
-                    # room you knock to enter.
-                    kind, width = OpeningKind.ARCH, min(2.4, span - 0.5)
-                elif pair == {RoomType.DINING, RoomType.KITCHEN} and span >= 1.5:
-                    kind, width = OpeningKind.ARCH, min(1.5, span - 0.4)
+                kind = OpeningKind.DOOR
+                width = 0.90
+
+                # 1. Open cased archways (NO solid swinging door leaf) between public
+                #    living/dining/family/foyer/corridor/lobby/staircase transitions.
+                if pair == {RoomType.LIVING, RoomType.DINING} and span >= 1.5:
+                    kind, width = OpeningKind.ARCH, min(2.4, max(1.2, span - 0.5))
+                elif pair == {RoomType.DINING, RoomType.KITCHEN} and span >= 1.3:
+                    kind, width = OpeningKind.ARCH, min(1.6, max(1.0, span - 0.4))
+                elif (
+                    (st_a in _OPEN_PUBLIC and st_b in _OPEN_PUBLIC)
+                    or (st_a in _OPEN_PUBLIC and st_b in _OPEN_CIRC)
+                    or (st_b in _OPEN_PUBLIC and st_a in _OPEN_CIRC)
+                    or (st_a in _OPEN_CIRC and st_b in _OPEN_CIRC)
+                ) and span >= 1.1:
+                    kind = OpeningKind.ARCH
+                    cap_w = 2.0 if (st_a in _OPEN_PUBLIC and st_b in _OPEN_PUBLIC) else 1.5
+                    width = min(cap_w, max(0.95, span - 0.35))
+                # 2. Sliding glass doors to outdoor spaces (verandah, courtyard, terrace, balcony).
+                elif (st_a.is_outdoor or st_b.is_outdoor) and span >= 1.2:
+                    kind = OpeningKind.SLIDING_DOOR
+                    width = min(2.0, max(1.1, span - 0.4))
+                # 3. Real hinged doors sized by room function (bathrooms 0.75-0.80m, rooms 0.85-0.95m).
+                elif RoomType.BATHROOM in pair or RoomType.TOILET in pair:
+                    width = min(0.80, max(0.75, span - 0.35)) if edge is not None else 0.78
                 elif edge is not None:
-                    width = min(1.05, max(0.75, span - 0.4))
+                    width = min(0.95, max(0.80, span - 0.4))
                 wall.openings.append(
                     Opening(
                         kind=kind,

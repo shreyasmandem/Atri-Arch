@@ -31,7 +31,7 @@ from aip.core.logging import get_logger, log_event
 from aip.core.words import plural
 from aip.domain.brief import ClientBrief
 from aip.domain.geometry import BoundingBox, Direction, Vec2
-from aip.domain.plan import FloorPlan, Room, RoomType
+from aip.domain.plan import FloorPlan, OpeningKind, Room, RoomType
 from aip.engines.interior.catalog import (
     FurnitureItem,
     Placement,
@@ -160,21 +160,29 @@ def _door_obstacles(plan: FloorPlan, room: Room) -> list[_Obstacle]:
             half = along * (opening.width / 2)
             hinge = centre - half
 
-            # The leaf sweeps a quarter-disc of radius = door width, on the room
-            # side of the wall only. Modelling it as a full square centred on the
-            # door - the obvious shortcut - blocks a radius in every direction
-            # and makes small rooms like a foyer or a WC entirely unfurnishable.
+            # Hinged doors sweep a quarter-disc of radius = door width on the room
+            # side. Open archways and sliding doors have NO swing leaf — they only
+            # need a clean 0.62 m walk-through apron so they never block a dining table!
             inward = along.perpendicular()
             if (room.centre - centre).dot(inward) < 0:
                 inward = inward * -1
 
-            radius = opening.width
-            corners = [
-                hinge,
-                hinge + along * radius,
-                hinge + inward * radius,
-                hinge + along * radius + inward * radius,
-            ]
+            if opening.kind in {OpeningKind.ARCH, OpeningKind.SLIDING_DOOR}:
+                apron = 0.62
+                corners = [
+                    centre - half,
+                    centre + half,
+                    centre - half + inward * apron,
+                    centre + half + inward * apron,
+                ]
+            else:
+                radius = opening.width
+                corners = [
+                    hinge,
+                    hinge + along * radius,
+                    hinge + inward * radius,
+                    hinge + along * radius + inward * radius,
+                ]
             xs = [p.x for p in corners]
             ys = [p.y for p in corners]
             obstacles.append(
@@ -407,60 +415,61 @@ def _try_place(
         return None
 
     if item.placement is Placement.CENTRE:
-        if item.id in ("coffee_table", "centre_table"):
-            sofa = next((p for p in placed if "sofa" in p.item_id), None)
+        if item.id in ("coffee_table", "centre_table", "family_table"):
+            sofa = next((p for p in placed if "sofa" in p.item_id or "sectional" in p.item_id), None)
             if sofa is not None:
                 sr = round(sofa.rotation) % 360
                 fx, fy = (0, 1) if sr == 0 else (-1, 0) if sr == 90 else (0, -1) if sr == 180 else (1, 0)
                 sf = sofa.footprint
                 sw = item.depth if sr in (90, 270) else item.width
                 sd = item.width if sr in (90, 270) else item.depth
-                cx = sofa.x + fx * ((sf.width if abs(fx) > 0.5 else sf.height) / 2 + (sw if abs(fx) > 0.5 else sd) / 2 + 0.45)
-                cy = sofa.y + fy * ((sf.height if abs(fy) > 0.5 else sf.width) / 2 + (sd if abs(fy) > 0.5 else sw) / 2 + 0.45)
-                cand = BoundingBox(cx - sw / 2, cy - sd / 2, cx + sw / 2, cy + sd / 2)
-                if _inside(cand, box) and not collides(cand, cand):
-                    return PlacedFurniture(
-                        item_id=item.id, name=item.name, x=round(cx, 3), y=round(cy, 3),
-                        rotation=float(sr), width=item.width, depth=item.depth, height=item.height,
-                        cost=item.cost, notes=item.notes,
-                    )
-        # Search a grid rather than only the exact centroid. A dining table
-        # nudged half a metre off centre to clear a door swing is completely
-        # normal; refusing to move it means reporting that a 14 m2 dining room
-        # cannot hold a dining table, which is plainly wrong.
-        for rotation in (0.0, 90.0):
-            w = item.depth if rotation == 90 else item.width
-            d = item.width if rotation == 90 else item.depth
-            # Fine enough to find the gap between two door swings. A coarse
-            # grid reports 'no position exists' for rooms that have one a few
-            # centimetres away, which is indistinguishable from a real defect.
-            steps = 15
-            for ix in range(steps):
-                for iy in range(steps):
-                    cx = box.min_x + box.width * (ix + 0.5) / steps
-                    cy = box.min_y + box.height * (iy + 0.5) / steps
-                    candidate = BoundingBox(cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2)
-                    clearance = BoundingBox(
-                        candidate.min_x - item.side_clearance,
-                        candidate.min_y - item.front_clearance,
-                        candidate.max_x + item.side_clearance,
-                        candidate.max_y + item.front_clearance,
-                    )
-                    if not _inside(clearance, box) or collides(candidate, candidate):
-                        continue
-                    # Prefer positions near the middle of the room.
-                    offset = Vec2(cx, cy).distance_to(box.centre)
-                    score = 1.0 - offset / max(box.width, box.height)
-                    if best is None or score > best[0]:
-                        best = (
-                            score,
-                            PlacedFurniture(
-                                item_id=item.id, name=item.name,
-                                x=round(cx, 3), y=round(cy, 3), rotation=rotation,
-                                width=item.width, depth=item.depth, height=item.height,
-                                cost=item.cost, notes=item.notes,
-                            ),
+                for gap in (0.45, 0.35):
+                    cx = sofa.x + fx * ((sf.width if abs(fx) > 0.5 else sf.height) / 2 + (sw if abs(fx) > 0.5 else sd) / 2 + gap)
+                    cy = sofa.y + fy * ((sf.height if abs(fy) > 0.5 else sf.width) / 2 + (sd if abs(fy) > 0.5 else sw) / 2 + gap)
+                    cand = BoundingBox(cx - sw / 2, cy - sd / 2, cx + sw / 2, cy + sd / 2)
+                    if _inside(cand, box) and not collides(cand, cand):
+                        return PlacedFurniture(
+                            item_id=item.id, name=item.name, x=round(cx, 3), y=round(cy, 3),
+                            rotation=float(sr), width=item.width, depth=item.depth, height=item.height,
+                            cost=item.cost, notes=item.notes,
                         )
+        # Search a grid rather than only the exact centroid; for oversized dining tables
+        # in compact dining rooms, also try a 4-seater step-down before leaving the room empty.
+        size_trials = [(item.width, item.depth, item.name)]
+        if "dining" in item.id and item.width >= 1.6:
+            size_trials.append((1.35, 0.85, "4-seater dining table"))
+        for tw, td, tname in size_trials:
+            for rotation in (0.0, 90.0):
+                w = td if rotation == 90 else tw
+                d = tw if rotation == 90 else td
+                steps = 15
+                for ix in range(steps):
+                    for iy in range(steps):
+                        cx = box.min_x + box.width * (ix + 0.5) / steps
+                        cy = box.min_y + box.height * (iy + 0.5) / steps
+                        candidate = BoundingBox(cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2)
+                        clearance = BoundingBox(
+                            candidate.min_x - item.side_clearance,
+                            candidate.min_y - item.front_clearance,
+                            candidate.max_x + item.side_clearance,
+                            candidate.max_y + item.front_clearance,
+                        )
+                        if not _inside(clearance, box) or collides(candidate, candidate):
+                            continue
+                        offset = Vec2(cx, cy).distance_to(box.centre)
+                        score = 1.0 - offset / max(box.width, box.height)
+                        if best is None or score > best[0]:
+                            best = (
+                                score,
+                                PlacedFurniture(
+                                    item_id=item.id, name=tname,
+                                    x=round(cx, 3), y=round(cy, 3), rotation=rotation,
+                                    width=tw, depth=td, height=item.height,
+                                    cost=item.cost, notes=item.notes,
+                                ),
+                            )
+            if best is not None:
+                break
         return best[1] if best else None
 
     # AGAINST_WALL, CORNER, COUNTER_RUN and FLOATING all slide along wall faces.
@@ -469,13 +478,16 @@ def _try_place(
     # turned option is worse and is scored down, but in a narrow room it is
     # often the only arrangement that fits - and it is what a designer would do
     # rather than declaring the room unfurnishable.
+    # Back-to-wall fixtures & equipment (wardrobes, beds, TV units, kitchen counters,
+    # WCs, basins, desks, mandirs, sofas) MUST NEVER be rotated sideways into the room!
+    allow_turned = item.placement is Placement.FLOATING
     for name, start, end, normal in _wall_runs(room):
         length = (end - start).length
         unit = (end - start).normalised()
         along_x = abs(unit.x) > 0.5
         base_rotation = _rotation_for(normal)
 
-        for turned in (False, True):
+        for turned in ((False, True) if allow_turned else (False,)):
             face = item.depth if turned else item.width
             depth = item.width if turned else item.depth
             if length < face + 0.1:
@@ -508,10 +520,17 @@ def _try_place(
                 score = _score_position(
                     item, room, candidate, name, normal, windows, placed, box, brief
                 ) - turn_penalty
-                # Clearance landing on another item's body is workable but worse.
+                # Clearance landing on another item's body is workable for nightstands,
+                # but sanitary fixtures (WC, basin, shower) must NEVER crowd each other!
                 for existing in placed:
                     if _overlaps(clearance, existing.footprint):
-                        score -= 0.3
+                        score -= 2.0 if (item.id in {"wc", "basin", "shower"} or existing.item_id in {"wc", "basin", "shower"}) else 0.3
+                if item.id in {"wc", "basin"}:
+                    # Enforce >= 0.22 m elbow clearance between WC and adjacent vanity/wall.
+                    wc_pad = BoundingBox(candidate.min_x - 0.20, candidate.min_y - 0.20, candidate.max_x + 0.20, candidate.max_y + 0.20)
+                    for existing in placed:
+                        if existing.item_id in {"wc", "basin", "shower"} and _overlaps(wc_pad, existing.footprint):
+                            score -= 1.8
 
                 if best is None or score > best[0]:
                     best = (
@@ -597,14 +616,14 @@ def _score_position(
     score = 1.0
     centre = candidate.centre
 
-    # Prefer a solid wall behind, not a window.
+    # Prefer a solid wall behind tall/wall-mounted fixtures, not a window.
     on_window = any(
         min(a.x, b.x) - 0.3 <= centre.x <= max(a.x, b.x) + 0.3
         and min(a.y, b.y) - 0.3 <= centre.y <= max(a.y, b.y) + 0.3
         for a, b, _ in windows
     )
-    if "bed" in item.id or "sofa" in item.id or "wardrobe" in item.id:
-        score += 0.0 if not on_window else -0.55
+    if any(k in item.id for k in ("bed", "sofa", "wardrobe", "tv", "tall_unit", "fridge", "mandir", "mirror", "dresser")):
+        score += 0.0 if not on_window else -1.40
 
     # Desks want daylight in front, and north light specifically to avoid glare.
     if "desk" in item.id and windows:
@@ -617,17 +636,21 @@ def _score_position(
         if nearest[2].cardinal in {Direction.N, Direction.NE}:
             score += 0.35
 
-    # A television needs viewing distance from the seating already placed.
+    # A television needs viewing distance AND lateral alignment directly opposite the main sofa!
     if "tv" in item.id or "media" in item.id or "screen" in item.id:
         seating = [p for p in placed if "sofa" in p.item_id or "sectional" in p.item_id or "recliner" in p.item_id]
         if seating:
-            distance = min(centre.distance_to(Vec2(s.x, s.y)) for s in seating)
-            score += 0.9 if 2.2 <= distance <= 4.5 else -0.5
+            main_s = seating[0]
+            distance = centre.distance_to(Vec2(main_s.x, main_s.y))
+            score += 0.9 if 2.0 <= distance <= 4.5 else -0.5
             tv_rot = _rotation_for(normal)
-            if abs(((tv_rot - seating[0].rotation) % 360.0) - 180.0) < 10.0:
-                score += 1.2
+            if abs(((tv_rot - main_s.rotation) % 360.0) - 180.0) < 10.0:
+                score += 1.4
+                # Penalize off-axis sideways drift so TV centers directly across from the sofa!
+                lateral = abs(centre.x - main_s.x) if abs(normal.y) > 0.5 else abs(centre.y - main_s.y)
+                score -= min(1.4, lateral * 0.45)
             else:
-                score -= 1.0
+                score -= 1.2
         else:
             # Placed before the seating: favour the wall opposite the longest run.
             score += 0.2

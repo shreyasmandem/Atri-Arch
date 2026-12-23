@@ -46,7 +46,7 @@ import numpy as np
 
 from aip.core.logging import get_logger, log_event
 from aip.domain.geometry import BoundingBox, Vec2
-from aip.domain.plan import FloorPlan, Level, Opening, Room, RoomType, Wall, WallKind
+from aip.domain.plan import FloorPlan, Level, Opening, OpeningKind, Room, RoomType, Wall, WallKind
 
 logger = get_logger("aip.experience.arch3d")
 
@@ -913,6 +913,25 @@ def _door(b: Builder, node: str, o: Opening, mid: Vec2, yaw: float, base: float,
         x, z = off(u)
         b.box(node, "frame", (x, base + head / 2, z), (fr, head, t + 0.02), yaw)
     b.box(node, "frame", (cx, base + head - fr / 2, cz), (w, fr, t + 0.02), yaw)
+    # Open cased archway: jambs + header trim only, NO solid door leaf!
+    if o.kind is OpeningKind.ARCH:
+        return
+    # Sliding glass door: two slim-framed glass leaves on offset tracks, NO swing leaf!
+    if o.kind is OpeningKind.SLIDING_DOOR:
+        leaf_h = head - fr
+        panel_w = (w - 2 * fr) * 0.54
+        for s, dz in ((-1, -0.025), (1, 0.025)):
+            px, pz = off(s * (w - 2 * fr - panel_w) / 2)
+            px += -math.sin(yaw) * dz
+            pz += -math.cos(yaw) * dz
+            b.box(node, "glass", (px, base + leaf_h / 2, pz), (panel_w - 0.06, leaf_h - 0.08, 0.015), yaw)
+            b.box(node, "frame", (px, base + leaf_h - 0.025, pz), (panel_w, 0.05, 0.035), yaw)
+            b.box(node, "frame", (px, base + 0.025, pz), (panel_w, 0.05, 0.035), yaw)
+            for eu in (-panel_w / 2 + 0.025, panel_w / 2 - 0.025):
+                ex = px + math.cos(yaw) * eu
+                ez = pz - math.sin(yaw) * eu
+                b.box(node, "frame", (ex, base + leaf_h / 2, ez), (0.05, leaf_h, 0.035), yaw)
+        return
     leaf = "main_door" if main else "door"
     leaf_h = head - fr
     if main and w > 1.2:
