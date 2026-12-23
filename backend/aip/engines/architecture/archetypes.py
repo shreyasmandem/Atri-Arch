@@ -377,10 +377,10 @@ class ArchetypePlanner:
             st_w = self.st_rot_w if cfg.stair_rot else self.st_w
             st_d = self.st_rot_d if cfg.stair_rot else self.st_run
             if cfg.stair_rot:
-                dc = max(st_d, min(3.25, Dh * 0.28), 2.75 if self.cover >= 95.0 else st_d)
+                dc = max(st_d, min(3.15, Dh * 0.25), 2.65 if self.cover >= 95.0 else st_d)
             else:
-                dc = max(st_d, min(4.65 if self.cover >= 380.0 else 4.10, Dh * 0.28))
-            dc = min(dc, MAX_STAIR_AREA / max(st_w, 1.8), 4.65 if self.cover >= 380.0 else 4.15)
+                dc = max(st_d, min(4.65 if self.cover >= 380.0 else 4.05, Dh * 0.27))
+            dc = min(dc, MAX_STAIR_AREA / max(st_w, 1.8), 4.65 if self.cover >= 380.0 else 4.10)
         else:
             st_w = 0.0
             dc = max(2.95, min(4.20 if self.cover >= 380.0 else 3.95, Dh * 0.28))
@@ -407,11 +407,11 @@ class ArchetypePlanner:
                 df = max(3.62, min(band_cap, rem_d - 3.40, rem_d * 0.50))
             else:
                 df = max(3.65, min(band_cap, rem_d - 3.35, rem_d * 0.51))
-        elif rem_d >= 6.45 and Wh >= 6.4:
+        elif rem_d >= 6.25 and Wh >= 6.4:
             if not cfg.master_front and multi and rem_d >= 6.75:
-                df = max(3.38, min(band_cap, rem_d - 3.35, rem_d * 0.49))
+                df = max(3.60, min(band_cap, rem_d - 3.15, rem_d * 0.52))
             else:
-                df = max(3.60, min(band_cap, rem_d - 3.05, rem_d * 0.53))
+                df = max(3.60, min(band_cap, rem_d - 2.65, rem_d * 0.54))
         else:
             df = max(2.85, min(band_cap, rem_d - 2.65, rem_d * 0.50))
         db = rem_d - df
@@ -1839,29 +1839,32 @@ class ArchetypePlanner:
         (with rotated stair option when `Dh < 6.75`), ZERO hotel corridors, and 100% stacked stair!
         """
         multi = len(lv) > 1 and self.stair_on
-        if Wh < 4.4 or Dh < 5.6 or len(lv) > 2:
+        if Wh < 4.4 or Dh < 4.95 or len(lv) > 2:
             return None
         tight = self.compact_stair or Wh < 7.6 or Dh < 7.6
         if multi and cfg.stair_rot:
-            if Wh < 7.0:
+            if Wh < 5.4:
                 return None
-            st_w = self.st_rot_w if (not self.compact_stair and Wh >= 9.0) else self.st_rot_w
-            st_d = self.st_rot_d if (not self.compact_stair and Wh >= 9.0) else (2.00 if tight else self.st_rot_d)
+            st_w = self.st_rot_w if (not self.compact_stair and Wh >= 9.0) else (3.25 if tight else self.st_rot_w)
+            st_d = self.st_rot_d if (not self.compact_stair and Wh >= 9.0) else (1.95 if Dh < 5.6 else 2.00 if tight else self.st_rot_d)
             if Dh >= 7.25 and not tight:
                 db = max(st_d, min(Dh - 3.62, Dh * 0.49))
+            elif Dh < 5.6:
+                db = max(st_d, min(Dh - 2.42, Dh * 0.49))
             else:
                 db = max(st_d, min(Dh - 2.80, Dh * 0.49))
             df = Dh - db
-            if df < 2.80 or db < 2.80:
+            min_band = 2.40 if Dh < 5.6 else 2.75
+            if df < min_band or db < min_band:
                 return None
         else:
             st_w = (2.00 if tight else 2.32) if multi else 0.0
-            st_d = 3.82 if multi else 3.1
-            if multi and Dh < st_d + 2.80:
+            st_d = (3.45 if Dh < 6.4 else 3.82) if multi else 3.1
+            if multi and Dh < st_d + 2.45:
                 return None
-            db = max(st_d, min(Dh - 2.95, Dh * 0.50))
+            db = max(st_d, min(Dh - (2.50 if Dh < 6.4 else 2.95), Dh * 0.50))
             df = Dh - db
-            if df < 2.85 or db < 3.0:
+            if df < (2.45 if Dh < 6.4 else 2.85) or db < (2.65 if Dh < 6.4 else 3.0):
                 return None
 
         gap = max(0.0, self.D - Dh)
@@ -2050,6 +2053,10 @@ class ArchetypePlanner:
                     for idx_f, fb in enumerate(front_b):
                         fb_bath = suites.get(id(fb))
                         mn_f = _min_w_for(fb, df, compact=tight)
+                        # On rotated-stair 2-band upper floors with 2 front bedrooms, ensure the
+                        # left front bedroom reaches past st_w + 0.85m so it directly meets Lobby!
+                        if idx_f == 0 and len(front_b) >= 2 and st_w > 0 and fb_bath is None and Wh >= st_w + 4.0:
+                            mn_f = max(mn_f, min(st_w + 0.90, Wh * 0.48))
                         is_mas = fb.type is T.MASTER_BEDROOM
                         boost = 1.28 if is_mas else 1.0
                         cap_a_f = 22.0 if is_mas else 13.8
@@ -2059,7 +2066,9 @@ class ArchetypePlanner:
                         f_entry = (fb, min(mx_f, max(mn_f, fb.area * boost / df)), mn_f, mx_f)
                         if fb_bath is not None:
                             b_entry = (fb_bath, max(HARD_MIN_W[T.BATHROOM], fb_bath.area / df), HARD_MIN_W[T.BATHROOM], 2.15)
-                            bath_left_f = (idx_f == 0) ^ flip_f_sb
+                            # Keep attached baths on the outer edges (idx 0 -> left, idx 1 -> right) so
+                            # both front bedrooms meet the central Stair/Lobby hub cleanly!
+                            bath_left_f = (idx_f == 0) if len(front_b) >= 2 else ((idx_f == 0) ^ flip_f_sb)
                             if bath_left_f:
                                 f_items.extend([b_entry, f_entry])
                             else:
@@ -2121,8 +2130,8 @@ class ArchetypePlanner:
                         else:
                             return None
                     else:
-                        lob_w = 1.45 if Wh < 8.5 else max(2.05, min(2.35, lob_u1_est - st_w))
-                        r_items.append((P(lob_t, lob_w * db, name=lob_n, scale=self.min_scale), lob_w, 1.22, 2.38))
+                        lob_w = 1.45 if Wh < 8.5 else max(2.25, min(2.75, lob_u1_est - st_w + 0.45))
+                        r_items.append((P(lob_t, lob_w * db, name=lob_n, scale=self.min_scale), lob_w, 1.22, 2.75))
                         if cb is not None and cb is not use_bath:
                             r_items.append((cb, max(HARD_MIN_W[T.BATHROOM], cb.area / db), HARD_MIN_W[T.BATHROOM], 2.1))
                         rem_r = Wh - st_w - lob_w - mn_b2 - need_others - (HARD_MIN_W[T.BATHROOM] if use_bath else 0.0)
@@ -2276,10 +2285,15 @@ class ArchetypePlanner:
                 a = w * d
                 lit = exterior(placed[i]) + sum(adj[i][j] for j in range(n) if types[j] in OUTDOOR or types[j] is T.COURTYARD)
                 if p.type.is_habitable and lit < 0.9:
-                    pen += 150
+                    pen += 260
                     notes.append(f"L{li} {p.type.value} dark")
                 if p.type in (T.KITCHEN, T.UTILITY) and exterior(placed[i]) < 0.5:
-                    pen += 60
+                    pen += 75
+                if p.type in WET and exterior(placed[i]) < 0.45:
+                    pen += 125
+                    notes.append(f"L{li} wet no exterior wall")
+                if p.type in WET and a > (8.2 if self.cover >= 300.0 else 7.0):
+                    pen += 45 + 12 * (a - (8.2 if self.cover >= 300.0 else 7.0))
                 hard_min = HARD_MIN_W.get(p.type, p.min_s)
                 if s < hard_min - 0.04:
                     pen += 80 * (hard_min - s) + 25
@@ -2329,9 +2343,14 @@ class ArchetypePlanner:
 
             K, Dn, L, Fy = by_t(T.KITCHEN), by_t(T.DINING), by_t(T.LIVING), by_t(T.FOYER)
             if K and Dn and max(adj[k][d] for k in K for d in Dn) < 1.0:
-                pen += 110
-            if L and Dn and max(adj[a][d] for a in L for d in Dn) < 1.6:
-                pen += 95
+                pen += 130
+            if L and Dn:
+                if max(adj[a][d] for a in L for d in Dn) < 1.6:
+                    pen += 95
+                la = (placed[L[0]][3] - placed[L[0]][1]) * (placed[L[0]][4] - placed[L[0]][2])
+                da = (placed[Dn[0]][3] - placed[Dn[0]][1]) * (placed[Dn[0]][4] - placed[Dn[0]][2])
+                if da > 0.88 * la:
+                    pen += 65 + 8 * (da - 0.88 * la)
             if Fy and L and max(adj[f_i][l_i] for f_i in Fy for l_i in L) < 1.0:
                 pen += 75
             for pj in by_t(T.PUJA):
@@ -2357,7 +2376,7 @@ class ArchetypePlanner:
                             for b in wet_below
                         )
                         if bad > 0.2 * a:
-                            pen += 110
+                            pen += 240
                             notes.append(f"L{li} wet over kitchen/puja/dining")
                         pen -= 8 * min(1.0, good / a)
             if li == 0:
@@ -2435,11 +2454,11 @@ class ArchetypePlanner:
                                     kind=kind, flip_u=flip_u, master_front=mf,
                                     bed_down=bd, width_frac=wf_rot, stair_rot=True,
                                 ))
-        if self.D < 10.6 or self.W < 8.0:
+        if self.D < 10.6 or self.W < 8.0 or self.cover < 75.0:
             for flip_u in (False, True):
                 for mf in ((True, False) if multi else (True,)):
                     for bd in bed_downs:
-                        for sr in ((False, True) if (multi and self.W >= 7.0) else (False,)):
+                        for sr in ((False, True) if (multi and self.W >= 5.5) else (False,)):
                             for wf in (0.85, 0.94, 1.0):
                                 configs.append(ArchConfig(kind="compact_2band", flip_u=flip_u, master_front=mf, bed_down=bd, width_frac=wf, stair_rot=sr))
 
@@ -2467,7 +2486,7 @@ class ArchetypePlanner:
                         self.W,
                         26.8 if self.cover >= 420.0
                         else 24.8 if (self.beds >= 5 or self.cover >= 240.0)
-                        else 17.5 if self.cover >= 190.0
+                        else 21.0 if self.cover >= 190.0
                         else 14.5,
                     )
                     max_wh_for_dh = min(self.W, max_human_w, target_plate / min_dh_3) if self.D >= min_dh_3 else min(self.W, max_human_w)
