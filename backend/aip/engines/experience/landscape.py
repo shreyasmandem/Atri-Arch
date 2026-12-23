@@ -361,16 +361,45 @@ def ground_cover(plan: FloorPlan) -> dict:
                     (fx - diag * px, fy - diag * py),
                 ])
 
-            # Pick the side (rear first, else largest yard) that yields the cleanest contiguous patch.
-            lo_c, hi_c = p_min, p_max
-            for _ in range(28):
-                mid_c = (lo_c + hi_c) / 2.0
-                cand = usable.intersection(_halfplane(mid_c))
-                if cand.area > want:
-                    lo_c = mid_c
+            # When a backyard pool is present, anchor the lawn right behind the house
+            # around the pool (expanding rearward from the house's rear apron) so the
+            # pool sits IN the green lawn instead of stranded in concrete 10 m away!
+            if placed is not None:
+                h_pts = list(house.exterior.coords) if hasattr(house, "exterior") else [c for g in getattr(house, "geoms", []) for c in g.exterior.coords]
+                rear_start = max((x * bx + y * by for x, y in h_pts), default=p_min) + 0.4
+                rear_zone = usable.intersection(_halfplane(rear_start)).buffer(0)
+                if rear_zone.area >= want:
+                    # Sweep rearward from rear_start until the band behind the house equals `want`.
+                    lo_r, hi_r = rear_start, p_max
+                    for _ in range(28):
+                        mid_r = (lo_r + hi_r) / 2.0
+                        band = rear_zone.difference(_halfplane(mid_r))
+                        if band.area < want:
+                            lo_r = mid_r
+                        else:
+                            hi_r = mid_r
+                    lawn = rear_zone.difference(_halfplane(hi_r)).buffer(0)
                 else:
-                    hi_c = mid_c
-            lawn = usable.intersection(_halfplane(lo_c)).buffer(0)
+                    lo_c, hi_c = p_min, p_max
+                    for _ in range(28):
+                        mid_c = (lo_c + hi_c) / 2.0
+                        cand = usable.intersection(_halfplane(mid_c))
+                        if cand.area > want:
+                            lo_c = mid_c
+                        else:
+                            hi_c = mid_c
+                    lawn = usable.intersection(_halfplane(lo_c)).buffer(0)
+            else:
+                # Pick the side (rear first, else largest yard) that yields the cleanest contiguous patch.
+                lo_c, hi_c = p_min, p_max
+                for _ in range(28):
+                    mid_c = (lo_c + hi_c) / 2.0
+                    cand = usable.intersection(_halfplane(mid_c))
+                    if cand.area > want:
+                        lo_c = mid_c
+                    else:
+                        hi_c = mid_c
+                lawn = usable.intersection(_halfplane(lo_c)).buffer(0)
             # If the rear strip ended up split into tiny fragments while a uniform
             # apron cut is cleaner, verify area accuracy.
             if abs(lawn.area - want) > max(1.5, 0.08 * want):
