@@ -301,7 +301,7 @@ def _place_room(
         return any(_overlaps(candidate, obstacle.box) for obstacle in obstacles)
 
     for item in catalogue:
-        result = _try_place(item, room, box, windows, placed, collides, brief)
+        result = _try_place(item, room, box, windows, placed, collides, brief, obstacles)
 
         if result is None and item.essential:
             # Second pass for essentials only. A designer facing a narrow room
@@ -316,7 +316,7 @@ def _place_room(
                 side_clearance=item.side_clearance * 0.35,
                 front_clearance=max(0.55, item.front_clearance * 0.8),
             )
-            result = _try_place(relaxed, room, box, windows, placed, collides, brief)
+            result = _try_place(relaxed, room, box, windows, placed, collides, brief, obstacles)
             if result is not None:
                 result.notes = (
                     (result.notes + " ") if result.notes else ""
@@ -368,6 +368,7 @@ def _try_place(
     placed: list[PlacedFurniture],
     collides,
     brief: ClientBrief,
+    obstacles: list[_Obstacle] | tuple[_Obstacle, ...] = (),
 ) -> PlacedFurniture | None:
     """Find the best legal position for one item, or None."""
     best: tuple[float, PlacedFurniture] | None = None
@@ -518,7 +519,7 @@ def _try_place(
                     continue
 
                 score = _score_position(
-                    item, room, candidate, name, normal, windows, placed, box, brief
+                    item, room, candidate, name, normal, windows, placed, box, brief, obstacles
                 ) - turn_penalty
                 # Clearance landing on another item's body is workable for nightstands,
                 # but sanitary fixtures (WC, basin, shower) must NEVER crowd each other!
@@ -611,6 +612,7 @@ def _score_position(
     placed: list[PlacedFurniture],
     box: BoundingBox,
     brief: ClientBrief,
+    obstacles: list[_Obstacle] | tuple[_Obstacle, ...] = (),
 ) -> float:
     """Rank a legal position by how well it serves the item's purpose."""
     score = 1.0
@@ -681,9 +683,20 @@ def _score_position(
             else:
                 score -= 1.2
         else:
-            # Placed first: favour a solid wall with generous viewing depth across the room.
+            # Placed first: favour a solid wall with generous viewing depth across the room,
+            # and orient the TV↔Sofa axis so the room's doorway sits to the viewer's RIGHT
+            # (never vice versa, keeping the entry clear on the right side of the TV wall).
             depth_across = box.height if abs(normal.y) > 0.5 else box.width
             score += 0.6 if 2.8 <= depth_across <= 5.5 else 0.1
+            if obstacles:
+                # Viewer sits opposite the TV looking along -normal; viewer's RIGHT is (-normal.y, normal.x).
+                right_vec = Vec2(-normal.y, normal.x)
+                door_c = obstacles[0].box.centre
+                side_dot = (door_c - box.centre).dot(right_vec)
+                if side_dot > 0.25:
+                    score += 1.4
+                elif side_dot < -0.25:
+                    score -= 1.0
 
     # Corner items genuinely want a corner.
     if item.placement is Placement.CORNER:
