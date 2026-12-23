@@ -162,6 +162,14 @@ def test_3d_lawn_area_scales_with_requested_share_and_respects_garden_mode():
     sc_lush0 = build_scene(base_plan, include_furniture=False, design_id=Exterior(garden="lush").id)
     assert _material_triangle_area_xz(sc_lush0, "lawn") == 0.0
 
+    # Even when a pool is requested with 0% lawn, 3D scene must still render strictly 0 m² of grass
+    req0_pool = SimpleBriefRequest(
+        plot_width=50 * FT, plot_depth=80 * FT, levels=2, bedrooms=4,
+        road_direction="N", lawn_share=0.0, pool="plunge",
+    )
+    plan0_pool = LayoutGenerator(req0_pool.to_brief(), GeneratorConfig(seed=3)).generate(count=1)[0]
+    assert _material_triangle_area_xz(build_scene(plan0_pool, include_furniture=False), "lawn") == 0.0
+
     # Selecting Garden=Paved ("none") on a 30% plan removes all 3D lawn grass,
     # while "lush" keeps the exact lawn area and enriches tree/foliage planting.
     req30 = SimpleBriefRequest(plot_width=40 * FT, plot_depth=60 * FT, levels=2, bedrooms=3, lawn_share=0.30)

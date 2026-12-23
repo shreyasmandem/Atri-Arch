@@ -1495,7 +1495,10 @@ def _site(b: Builder, plan: FloorPlan, footprint, road: Vec2 | None) -> None:
             (x0, y0), (x1, y1) = pc.coords[0], pc.coords[-1]
             mid = Vec2((x0 + x1) / 2, (y0 + y1) / 2)
             yaw = math.atan2(y1 - y0, x1 - x0)
-            _boundary(b, getattr(b.p, "boundary", ""), Vec2(x0, y0), Vec2(x1, y1), mid, pc.length, yaw)
+            bkind = getattr(b.p, "boundary", "")
+            if cover["lawn"].is_empty and bkind == "hedge":
+                bkind = "plaster"
+            _boundary(b, bkind, Vec2(x0, y0), Vec2(x1, y1), mid, pc.length, yaw)
 
     # Drive from the gate to the building.
     drive = None
@@ -1541,13 +1544,8 @@ def _site(b: Builder, plan: FloorPlan, footprint, road: Vec2 | None) -> None:
         # Explicit Paved garden choice: all open yard cleanly paved, zero grass.
         paved_geom = cover["paved"].union(cover["lawn"]).buffer(0)
     elif cover["lawn"].is_empty:
-        if pool is not None:
-            # A backyard pool should sit in lush green lawn with a neat stone footpath
-            # around the house & pool — never a giant barren grey concrete parking lot!
-            lawn_geom = cover["paved"].difference(footpath_geom).buffer(0)
-            paved_geom = cover["paved"].intersection(footpath_geom).buffer(0)
-        elif garden_mode == "minimal":
-            # 0% lawn asked in Brief (no pool): zero grass, tidy footpath + gravel setbacks.
+        # 0% lawn asked in Brief: strictly ZERO grass (even with a pool) — clean paved terrace/walks!
+        if garden_mode == "minimal":
             paved_geom = footpath_geom.intersection(cover["paved"])
             gravel_geom = cover["paved"].difference(footpath_geom).buffer(0)
     else:
@@ -1580,20 +1578,19 @@ def _site(b: Builder, plan: FloorPlan, footprint, road: Vec2 | None) -> None:
                         b.slab("site", "sill", [Vec2(x, y) for x, y in list(g.exterior.coords)[:-1]], 0.0, 0.036)
     lawn_only = lawn_geom
 
-    # The garden feature the design carries, in its traditional quarter.
+    # The garden feature the design carries, in its traditional quarter (only when there is a lawn).
     from aip.engines.experience.landscape import yard_spot
 
-    yard = yard_spot(plan, getattr(b.p, "yard", "")) if getattr(b.p, "yard", "") else None
+    yard = yard_spot(plan, getattr(b.p, "yard", "")) if (getattr(b.p, "yard", "") and not lawn_only.is_empty) else None
     if yard is not None:
         _yard(b, b.p.yard, yard[0], yard[1])
 
     # A lawn is lived on: lamps along the drive, and stones across the grass to the garden's feature.
-    if garden_mode != "none" and (not lawn_only.is_empty or garden_mode == "lush") and footprint is not None and gate_c is not None:
+    if garden_mode != "none" and not lawn_only.is_empty and footprint is not None and gate_c is not None:
         _lawn_life(b, plot, footprint, gate_c, pool[0] if pool is not None else None, yard, lawn_zone=lawn_only)
 
-    # A lush garden plants the inside of the boundary too, which a tight
-    # city plot has room for even when its setbacks take no tree.
-    if garden_mode == "lush":
+    # A lush garden plants the inside of the boundary too, only inside an actual lawn.
+    if garden_mode == "lush" and not lawn_only.is_empty:
         edge = plot.buffer(-0.5)
         keep_off = (footprint.buffer(0.6) if footprint is not None else Polygon()).union(
             drive.buffer(0.4) if drive is not None else Polygon())
