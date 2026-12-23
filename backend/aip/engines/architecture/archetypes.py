@@ -2134,10 +2134,10 @@ class ArchetypePlanner:
                     for idx_f, fb in enumerate(front_b):
                         fb_bath = suites.get(id(fb))
                         mn_f = _min_w_for(fb, df, compact=tight)
-                        # On rotated-stair 2-band upper floors with 2 front bedrooms, ensure the
-                        # left front bedroom reaches past st_w + 0.85m so it directly meets Lobby!
-                        if idx_f == 0 and len(front_b) >= 2 and st_w > 0 and fb_bath is None and Wh >= st_w + 4.0:
-                            mn_f = max(mn_f, min(st_w + 0.90, Wh * 0.48))
+                        # Ensure the left front bedroom always reaches >= 1.15 m past st_w
+                        # so it meets Lobby cleanly and NEVER enters from Staircase!
+                        if idx_f == 0 and st_w > 0 and fb_bath is None and Wh >= st_w + 2.5:
+                            mn_f = max(mn_f, min(st_w + 1.18, Wh * (0.48 if len(front_b) >= 2 else 0.72)))
                         is_mas = fb.type is T.MASTER_BEDROOM
                         boost = 1.28 if is_mas else 1.0
                         cap_a_f = 22.0 if is_mas else 13.8
@@ -2158,15 +2158,14 @@ class ArchetypePlanner:
                             f_items.append(f_entry)
                     rem_f1 = Wh - sum(x[3] for x in f_items)
                     if rem_f1 >= 1.22:
-                        # Keep Front bedrooms crisp (<= 14 m² non-master, <= 1.62:1) via Balcony / Terrace!
-                        f_has_bath_right = isinstance(f_items[-1][0], P) and f_items[-1][0].type in WET
-                        bal_name = "Balcony" if len(front_b) == 1 and front_b[0].type is T.MASTER_BEDROOM else "Terrace"
-                        bal_t = T.BALCONY if bal_name == "Balcony" else T.TERRACE
-                        bal_f = P(bal_t, min(rem_f1, 2.8) * df, name=bal_name, filler=True, scale=self.min_scale)
-                        if f_has_bath_right and len(front_b) == 1 and bal_t is T.BALCONY:
-                            f_items.insert(0, (bal_f, min(rem_f1, 2.8), 1.20, max(3.2, rem_f1 + 0.3)))
-                            f_items[1], f_items[2] = f_items[2], f_items[1]
+                        # Fill remaining Front width cleanly: use an enclosed Upper lounge when
+                        # wide enough (>= 2.4 m) so it opens off Lobby without Balcony/Terrace
+                        # dead-end chains, else a compact Terrace.
+                        if rem_f1 >= 2.4:
+                            ul_f = P(T.FAMILY, min(rem_f1, 4.2) * df, name="Upper lounge", filler=True, scale=self.min_scale)
+                            f_items.append((ul_f, min(rem_f1, 4.2), 2.1, max(4.6, rem_f1 + 0.3)))
                         else:
+                            bal_f = P(T.TERRACE, min(rem_f1, 2.8) * df, name="Terrace", filler=True, scale=self.min_scale)
                             f_items.append((bal_f, min(rem_f1, 2.8), 1.20, max(3.2, rem_f1 + 0.3)))
                     elif rem_f1 > 0.02:
                         fp_, fn_, fmn_, fmx_ = f_items[-1]
@@ -2211,8 +2210,8 @@ class ArchetypePlanner:
                         else:
                             return None
                     else:
-                        lob_w = 1.45 if Wh < 8.5 else max(2.25, min(2.75, lob_u1_est - st_w + 0.45))
-                        r_items.append((P(lob_t, lob_w * db, name=lob_n, scale=self.min_scale), lob_w, 1.22, 2.75))
+                        lob_w = 1.38 if (Wh < 11.2 or db < 2.8) else max(2.25, min(2.75, lob_u1_est - st_w + 0.45))
+                        r_items.append((P(lob_t, lob_w * db, name=lob_n, scale=self.min_scale), lob_w, 1.20, 2.75))
                         if cb is not None and cb is not use_bath:
                             r_items.append((cb, max(HARD_MIN_W[T.BATHROOM], cb.area / db), HARD_MIN_W[T.BATHROOM], 2.1))
                         rem_r = Wh - st_w - lob_w - mn_b2 - need_others - (HARD_MIN_W[T.BATHROOM] if use_bath else 0.0)

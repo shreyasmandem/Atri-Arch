@@ -49,9 +49,10 @@ def auto_setbacks(
 
     Small urban plots take byelaw relaxations (about 1.5 m front and 0.9 m sides
     for a 30 x 40 ft plot); large plots keep the full 2.5 / 1.5 / 1.2."""
-    if short_side is not None and short_side <= 7.0:
-        # A row-house plot (23 ft or less across): the side walls are shared with the neighbours.
-        base = (1.2, 0.8, 0.0, 0.0) if area < 60 else (1.5, 1.0, 0.0, 0.0)
+    if short_side is not None and short_side <= 7.8:
+        # Compact urban / row-house plot (<= 25 ft across, e.g. 20x30, 25x35, 25x40):
+        # zero side setbacks per Indian municipal byelaws (BDA/HMDA/DTCP/CMDA).
+        base = (1.2, 0.8, 0.0, 0.0) if area < 60 else (1.5, 0.9, 0.0, 0.0)
     elif area < 60:
         base = (1.0, 0.8, 0.6, 0.6)
     elif area < 150:
