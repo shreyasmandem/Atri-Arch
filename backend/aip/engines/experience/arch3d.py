@@ -170,6 +170,7 @@ class Palette:
             "tyre": Material("tyre", (0.06, 0.06, 0.06), 0.9),
             # A deep grass green: the sun on open ground lifts it a long way.
             "lawn": Material("lawn", (0.21, 0.36, 0.14), 1.0),
+            "roof_lawn": Material("roof_lawn", (0.21, 0.36, 0.14), 1.0),
             "paving": Material("paving", (0.70, 0.67, 0.62), 0.9),
             "compound": Material("compound_wall", (0.86, 0.84, 0.80), 0.95),
             "trunk": Material("tree_trunk", (0.33, 0.24, 0.17), 0.95),
@@ -179,7 +180,7 @@ class Palette:
             "pool_water": Material("pool_water", (0.22, 0.62, 0.70), 0.06, 0.1, 0.9),
             "pool_tile": Material("pool_tile", (0.55, 0.78, 0.82), 0.3),
             "bamboo": Material("bamboo_pole", (0.71, 0.60, 0.38), 0.6),
-            "yard_gravel": Material("yard_gravel", (0.38, 0.35, 0.30), 0.95),
+            "yard_gravel": Material("yard_gravel", (0.64, 0.62, 0.58), 0.92),
             "boulder": Material("boulder_stone", (0.48, 0.46, 0.42), 0.9),
             "f_wood": Material("floor_timber", (0.58, 0.42, 0.28), 0.6),
             "f_stone": Material("floor_stone", floor, 0.35),
@@ -219,8 +220,8 @@ class Palette:
             "flower_yellow": Material("flower_yellow", (0.95, 0.77, 0.22), 0.9),
             "flower_white": Material("flower_white", (0.95, 0.94, 0.90), 0.9),
             "soil": Material("garden_soil", (0.30, 0.21, 0.14), 1.0),
-            # Warm architectural sandstone for the perimeter footpath & courtyard walkways.
-            "terrace": Material("terrace_paving", (0.34, 0.31, 0.27), 0.9),
+            # Crisp warm architectural limestone for the perimeter footpath & courtyard walkways.
+            "terrace": Material("terrace_paving", (0.76, 0.74, 0.70), 0.88),
             # Landscaped residential boulevard road & curbs outside the front gate.
             "asphalt": Material("street_asphalt", (0.20, 0.21, 0.23), 0.92),
             "curb": Material("street_curb", (0.68, 0.65, 0.60), 0.85),
@@ -1164,7 +1165,7 @@ def _roof_garden(b: Builder, top: Level, footprint, y: float) -> None:
     for g in getattr(bed, "geoms", [bed]):
         if g.is_empty or g.geom_type != "Polygon" or g.area < 2.0:
             continue
-        b.slab("roof", "lawn", [Vec2(px, py) for px, py in list(g.exterior.coords)[:-1]], y, y + 0.12)
+        b.slab("roof", "roof_lawn", [Vec2(px, py) for px, py in list(g.exterior.coords)[:-1]], y, y + 0.12)
         ring_ = g.exterior
         k = max(2, int(ring_.length / 1.6))
         for i in range(k):

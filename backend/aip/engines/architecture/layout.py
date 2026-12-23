@@ -4481,6 +4481,17 @@ class LayoutGenerator:
         """
         tol = 1e-6
         by_id = {room.id: room for room in rooms}
+        # Also compute the actual outer bounding box of this floor's rooms so a house
+        # sitting inside a larger plot envelope still gets proper WallKind.EXTERIOR walls!
+        rooms_box = (
+            BoundingBox(
+                min(r.bbox.min_x for r in rooms),
+                min(r.bbox.min_y for r in rooms),
+                max(r.bbox.max_x for r in rooms),
+                max(r.bbox.max_y for r in rooms),
+            )
+            if rooms else envelope
+        )
         # (orientation, coordinate) -> [(from, to, room id)]
         lines: dict[tuple[str, float], list[tuple[float, float, str]]] = {}
         for room in rooms:
@@ -4510,7 +4521,9 @@ class LayoutGenerator:
                     start, end = Vec2(lo, coord), Vec2(hi, coord)
                 else:
                     start, end = Vec2(coord, lo), Vec2(coord, hi)
-                on_envelope = _is_on_envelope(start, end, envelope)
+                on_envelope = _is_on_envelope(start, end, envelope) or (
+                    len(ids) == 1 and _is_on_envelope(start, end, rooms_box)
+                )
                 height = 3.0
                 if on_envelope:
                     kind, thickness = WallKind.EXTERIOR, WALL_THICKNESS_EXTERIOR
