@@ -1089,6 +1089,10 @@ export class Viewer3D {
     const goldenT = Math.max(0, 1 - Math.abs(h - 17.25) / 1.85);
 
     // Sun arc from East (6 AM) through Zenith (12:30 PM) to low West (6:45 PM)
+    // Season adjusts solar declination: summer = high overhead, winter = low southern sun.
+    const season = this._sunSeason || "equinox";
+    const sElevMul = season === "summer" ? 1.18 : season === "winter" ? 0.72 : 1.0;
+    const sZShift = season === "summer" ? -0.35 : season === "winter" ? 0.95 : 0.35;
     const span = this.span || 22;
     const dayFrac = Math.max(0.03, Math.min(0.97, (h - 6.0) / 13.0));
     const elev = Math.sin(Math.PI * dayFrac);
@@ -1096,8 +1100,8 @@ export class Viewer3D {
     if (nightT < 0.9) {
       this.sun.position.set(
         Math.cos(azim) * span * 1.4,
-        Math.max(span * 0.22, elev * span * 1.45),
-        Math.sin(azim) * span * 0.95 + span * 0.35,
+        Math.max(span * 0.22, elev * span * 1.45 * sElevMul),
+        Math.sin(azim) * span * 0.95 + span * sZShift,
       );
     } else {
       // Soft architectural moonlight angle
@@ -1702,9 +1706,147 @@ export class Viewer3D {
     for (const cb of this._frameCbs) cb(ts);
   }
 
+  // ── Snaptrude-style Pro CAD Tools: Season Sun, Section Cut, 3D Tape Measure, Snapshot
+  setSunSeason(season) {
+    this._sunSeason = season || "equinox";
+    this.setTimeOfDay(this._timeHour ?? 15.0);
+  }
+
+  setSectionCut(axis, frac = 0.5, flip = false) {
+    if (!axis || !this.model) {
+      this._sectionCut = null;
+      if (!this.orthoKind) this.renderer.clippingPlanes = [];
+      return null;
+    }
+    const box = new THREE.Box3().setFromObject(this.model);
+    if (box.isEmpty()) return null;
+    const pad = 0.15;
+    const min = box.min[axis] - pad;
+    const max = box.max[axis] + pad;
+    const f = Math.max(0.02, Math.min(0.98, Number(frac) || 0.5));
+    const pos = min + (max - min) * f;
+    const sign = flip ? 1 : -1;
+    const n = new THREE.Vector3(
+      axis === "x" ? sign : 0,
+      axis === "y" ? sign : 0,
+      axis === "z" ? sign : 0,
+    );
+    const constant = flip ? -pos : pos;
+    this.renderer.localClippingEnabled = true;
+    this.renderer.clippingPlanes = [new THREE.Plane(n, constant)];
+    this._sectionCut = { axis, frac: f, flip: !!flip, pos, min, max };
+    return this._sectionCut;
+  }
+
+  clearMeasure() {
+    if (this._measureGroup) {
+      this.scene.remove(this._measureGroup);
+      this._measureGroup.traverse((o) => {
+        o.geometry?.dispose?.();
+        o.material?.dispose?.();
+      });
+      this._measureGroup = null;
+    }
+    this._measurePts = [];
+    this._measureCb?.({ count: 0, distM: 0, distFt: 0, dx: 0, dy: 0, dz: 0 });
+  }
+
+  setMeasureMode(on, onUpdate) {
+    this._measureCb = onUpdate || null;
+    if (this._unbindMeasure) {
+      this._unbindMeasure();
+      this._unbindMeasure = null;
+    }
+    this._measureOn = !!on;
+    const dom = this.renderer?.domElement;
+    if (!on || !dom) {
+      if (dom) dom.style.cursor = "";
+      if (!on) this.clearMeasure();
+      return;
+    }
+    dom.style.cursor = "crosshair";
+    this._measurePts = this._measurePts || [];
+    let downX = 0, downY = 0;
+    const onDown = (e) => { downX = e.clientX; downY = e.clientY; };
+    const onUp = (e) => {
+      if (!this._measureOn || !this.model) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 5) return; // ignore orbit drags
+      const rect = dom.getBoundingClientRect();
+      const ndc = new THREE.Vector2(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      const rc = new THREE.Raycaster();
+      rc.setFromCamera(ndc, this.orthoKind ? this.ortho : this.camera);
+      const targets = [this.model];
+      if (this.ground) targets.push(this.ground);
+      const hits = rc.intersectObjects(targets, true).filter((h) => h.object.visible);
+      if (!hits.length) return;
+      const pt = hits[0].point.clone();
+      if (this._measurePts.length >= 2) this.clearMeasure();
+      this._measurePts.push(pt);
+      this._rebuildMeasureVisuals();
+    };
+    dom.addEventListener("pointerdown", onDown);
+    dom.addEventListener("pointerup", onUp);
+    this._unbindMeasure = () => {
+      dom.removeEventListener("pointerdown", onDown);
+      dom.removeEventListener("pointerup", onUp);
+      dom.style.cursor = "";
+    };
+  }
+
+  _rebuildMeasureVisuals() {
+    if (this._measureGroup) {
+      this.scene.remove(this._measureGroup);
+      this._measureGroup.traverse((o) => {
+        o.geometry?.dispose?.();
+        o.material?.dispose?.();
+      });
+    }
+    const g = new THREE.Group();
+    g.name = "_measure_overlay";
+    const dotGeo = new THREE.SphereGeometry(0.11, 14, 14);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0xf5c56b, depthTest: false });
+    for (const p of this._measurePts) {
+      const m = new THREE.Mesh(dotGeo, dotMat);
+      m.position.copy(p);
+      m.renderOrder = 999;
+      g.add(m);
+    }
+    let info = { count: this._measurePts.length, distM: 0, distFt: 0, dx: 0, dy: 0, dz: 0 };
+    if (this._measurePts.length === 2) {
+      const [a, b] = this._measurePts;
+      const lineGeo = new THREE.BufferGeometry().setFromPoints([a, b]);
+      const lineMat = new THREE.LineBasicMaterial({ color: 0xf5c56b, depthTest: false });
+      const line = new THREE.Line(lineGeo, lineMat);
+      line.renderOrder = 998;
+      g.add(line);
+      const distM = a.distanceTo(b);
+      info = {
+        count: 2,
+        distM,
+        distFt: distM * 3.28084,
+        dx: Math.abs(b.x - a.x),
+        dy: Math.abs(b.y - a.y),
+        dz: Math.abs(b.z - a.z),
+      };
+    }
+    this._measureGroup = g;
+    this.scene.add(g);
+    this._measureCb?.(info);
+  }
+
+  snapshotPng() {
+    this.renderer.render(this.scene, this.orthoKind ? this.ortho : this.camera);
+    try { return this.renderer.domElement.toDataURL("image/png"); } catch { return ""; }
+  }
+
   dispose() {
     this._unbindWalk?.();
     this._unbind360?.();
+    this._unbindMeasure?.();
+    this.clearMeasure();
     this._frameCbs.clear();
     this.clearVastu();
     cancelAnimationFrame(this.raf);

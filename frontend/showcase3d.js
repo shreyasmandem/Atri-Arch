@@ -14,7 +14,7 @@
    • VASTU 3D: One-click 3D Vastu mandala overlay on any floor.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { Viewer3D } from "./viewer3d.js?v=p18";
+import { Viewer3D } from "./viewer3d.js?v=p19";
 import { icon } from "./icons.js?v=i2";
 
 const el = (tag, cls, text) => {
@@ -284,7 +284,20 @@ export async function mountShowcase3D(container, {
   moonBtn.type = "button"; moonBtn.title = "Architectural night (8:30 PM)";
   moonBtn.append(moonSvg());
   timeBar.append(sunBtn, timeInput, moonBtn);
-  timeWrap.append(timeBubble, timeBar);
+  const seasonBar = el("div", "sc-seasons");
+  const seasonBtns = {};
+  for (const [sk, slabel] of [["summer", "Summer"], ["equinox", "Equinox"], ["winter", "Winter"]]) {
+    const sb = el("button", `sc-season-btn${sk === "equinox" ? " is-active" : ""}`, slabel);
+    sb.type = "button";
+    sb.addEventListener("click", () => {
+      for (const [k, btn] of Object.entries(seasonBtns)) btn.classList.toggle("is-active", k === sk);
+      viewer?.setSunSeason?.(sk);
+      statusPill.textContent = `Sun study · ${slabel} solstice/equinox · ${fmtHour(state.hour)}`;
+    });
+    seasonBtns[sk] = sb;
+    seasonBar.append(sb);
+  }
+  timeWrap.append(timeBubble, timeBar, seasonBar);
 
   // ── Bottom Arrival Viewpoint Tour Strip (matches 00:16–00:17) ──────────
   const arrivalStrip = el("div", "sc-arrival");
@@ -437,7 +450,144 @@ export async function mountShowcase3D(container, {
 
   modalHud.append(compassBox, dragHint, mClose, mFoot);
 
-  root.append(blurBg, canvasWrap, topBar, floorPick, extCard, timeWrap, arrivalStrip, walkHud, statusPill, modalHud);
+  // ── Snaptrude-style Pro CAD/BIM Tool Dock (Section Cut · Measure · Schedule · Snapshot)
+  const cadDock = el("div", "sc-cad-dock");
+  const btnSec = el("button", "sc-cad-btn", "✂ Section");
+  btnSec.type = "button"; btnSec.title = "Interactive 3D X/Y/Z Section Cut";
+  const btnMeas = el("button", "sc-cad-btn", "📏 Measure");
+  btnMeas.type = "button"; btnMeas.title = "Click any two 3D points to measure distance";
+  const btnSched = el("button", "sc-cad-btn", "📊 Schedule");
+  btnSched.type = "button"; btnSched.title = "Live-linked BIM Room Area & Cost Schedule";
+  const btnSnap = el("button", "sc-cad-btn", "📷 Snapshot");
+  btnSnap.type = "button"; btnSnap.title = "Download high-res PNG snapshot of current 3D view";
+  cadDock.append(btnSec, btnMeas, btnSched, btnSnap);
+
+  // 1) Interactive 3D Section Cut Popover
+  const secPop = el("div", "sc-cad-pop");
+  secPop.hidden = true;
+  const secState = { open: false, axis: "y", frac: 0.55, flip: false };
+  const secHead = el("div", "sc-cad-pop__head");
+  secHead.append(el("b", null, "3D SECTION CUT"));
+  const secRead = el("span", "sc-cad-pop__val", "Off");
+  secHead.append(secRead);
+  const secAxes = el("div", "sc-cad-seg");
+  const secAxisBtns = {};
+  for (const [ax, lbl] of [["y", "Y · Floor"], ["x", "X · Width"], ["z", "Z · Depth"]]) {
+    const b = el("button", `sc-cad-seg__btn${ax === "y" ? " is-active" : ""}`, lbl);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      secState.axis = ax;
+      for (const [k, btn] of Object.entries(secAxisBtns)) btn.classList.toggle("is-active", k === ax);
+      applySection();
+    });
+    secAxisBtns[ax] = b;
+    secAxes.append(b);
+  }
+  const secRange = el("input", "sc-cad-range");
+  secRange.type = "range"; secRange.min = "0.05"; secRange.max = "0.95"; secRange.step = "0.01"; secRange.value = String(secState.frac);
+  const secActs = el("div", "sc-cad-pop__acts");
+  const secFlip = el("button", "sc-cad-mini", "⇄ Flip"); secFlip.type = "button";
+  const secOff = el("button", "sc-cad-mini", "Reset / Off"); secOff.type = "button";
+  secActs.append(secFlip, secOff);
+  secPop.append(secHead, secAxes, secRange, secActs);
+
+  // 2) Interactive 3D Tape Measure Readout Pill
+  const measPop = el("div", "sc-cad-pop sc-cad-pop--meas");
+  measPop.hidden = true;
+  const measVal = el("b", "sc-meas-val", "Click 2 points on the 3D model");
+  const measSub = el("span", "sc-meas-sub", "Orbit freely; quick-click any wall, floor, or yard point");
+  const measClear = el("button", "sc-cad-mini", "Clear"); measClear.type = "button";
+  measPop.append(measVal, measSub, measClear);
+
+  // 3) Live-Linked BIM Area & Cost Schedule Drawer
+  const schedDrawer = el("aside", "sc-sched");
+  schedDrawer.hidden = true;
+  schedDrawer.setAttribute("aria-label", "Live BIM Area & Cost Schedule");
+  let schedUnit = "ft";
+  let schedFloor = "all";
+  const renderSchedule = () => {
+    schedDrawer.innerHTML = "";
+    const hd = el("div", "sc-sched__head");
+    const hdL = el("div");
+    hdL.append(el("b", null, "AREA & ROOM SCHEDULE"), el("span", "sc-sched__sub", `${schemeName} · Live-linked to 3D`));
+    const hdR = el("div", "sc-sched__acts");
+    const uBtn = el("button", "sc-cad-mini", schedUnit === "ft" ? "ft / sq ft" : "m / m²");
+    uBtn.type = "button";
+    uBtn.addEventListener("click", () => { schedUnit = schedUnit === "ft" ? "m" : "ft"; renderSchedule(); });
+    const csvBtn = el("button", "sc-cad-mini", "⬇ CSV");
+    csvBtn.type = "button";
+    csvBtn.addEventListener("click", () => {
+      const rows = [["Floor", "Room", "Type", "Width (m)", "Depth (m)", "Area (m2)", "Area (sq ft)"]];
+      for (const lv of levelsData) {
+        for (const r of lv.rooms) {
+          rows.push([lv.code, r.label, r.type, r.w.toFixed(2), r.d.toFixed(2), r.area.toFixed(2), (r.area * 10.7639).toFixed(1)]);
+        }
+      }
+      const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+      const blob = new Blob([csv], { type: "text/csv" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `atri-arch-${schemeName.toLowerCase().replace(/\s+/g, "-")}-schedule.csv`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      toast?.("Exported BIM room schedule CSV.");
+    });
+    const xBtn = el("button", "sc-cad-mini", "✕");
+    xBtn.type = "button";
+    xBtn.addEventListener("click", () => { schedDrawer.hidden = true; btnSched.classList.remove("is-active"); });
+    hdR.append(uBtn, csvBtn, xBtn);
+    hd.append(hdL, hdR);
+
+    const plotArea = Number(plan?.site?.plot_area) || (siteW * siteD) || 0;
+    const fpArea = Number(plan?.footprint_area) || levelsData[0]?.area || 0;
+    const covPct = plotArea > 0 ? `${Math.round((fpArea / plotArea) * 100)}%` : "—";
+    const fmtA = (m2) => schedUnit === "ft" ? `${Math.round(m2 * 10.7639).toLocaleString()} sq ft` : `${m2.toFixed(1)} m²`;
+    const fmtD = (w, d) => schedUnit === "ft" ? `${(w * 3.28084).toFixed(1)} × ${(d * 3.28084).toFixed(1)} ft` : `${w.toFixed(1)} × ${d.toFixed(1)} m`;
+
+    const kpis = el("div", "sc-sched__kpis");
+    kpis.append(
+      el("div", "sc-sched__kpi", null),
+    );
+    kpis.innerHTML = `
+      <div class="sc-sched__kpi"><span>Total Built</span><b>${fmtA(builtArea)}</b></div>
+      <div class="sc-sched__kpi"><span>Coverage</span><b>${covPct}</b></div>
+      <div class="sc-sched__kpi"><span>Estimate</span><b>${planStats.cost || "—"}</b></div>
+    `;
+
+    const tabs = el("div", "sc-sched__tabs");
+    for (const [fk, fl] of [["all", "All Floors"], ...levelsData.map((l) => [String(l.index), l.code])]) {
+      const tb = el("button", `sc-cad-mini${schedFloor === fk ? " is-active" : ""}`, fl);
+      tb.type = "button";
+      tb.addEventListener("click", () => { schedFloor = fk; renderSchedule(); });
+      tabs.append(tb);
+    }
+
+    const list = el("div", "sc-sched__list");
+    const visibleLevels = schedFloor === "all" ? levelsData : levelsData.filter((l) => String(l.index) === schedFloor);
+    for (const lv of visibleLevels) {
+      const grp = el("div", "sc-sched__grp", `${lv.name} · ${fmtA(lv.area)}`);
+      list.append(grp);
+      for (const r of lv.rooms) {
+        const row = el("button", "sc-sched__row");
+        row.type = "button";
+        row.title = `Click to inspect ${r.label} in 3D`;
+        row.innerHTML = `
+          <span class="sc-sched__rn"><b>${r.label}</b><i>${fmtD(r.w, r.d)}</i></span>
+          <span class="sc-sched__ra">${fmtA(r.area)}</span>
+        `;
+        row.addEventListener("click", async () => {
+          schedDrawer.hidden = true;
+          btnSched.classList.remove("is-active");
+          await setMode("cutaway", lv.index);
+          openRoom360(r);
+        });
+        list.append(row);
+      }
+    }
+    schedDrawer.append(hd, kpis, tabs, list);
+  };
+
+  root.append(blurBg, canvasWrap, topBar, floorPick, extCard, timeWrap, cadDock, secPop, measPop, schedDrawer, arrivalStrip, walkHud, statusPill, modalHud);
   container.append(root);
 
   // ── Mount Three.js Viewer3D in Showcase Mode ───────────────────────────
@@ -1201,12 +1351,76 @@ export async function mountShowcase3D(container, {
     }
   };
 
+  const applySection = () => {
+    const res = viewer.setSectionCut(secState.axis, secState.frac, secState.flip);
+    if (res) {
+      const m = res.pos - res.min;
+      secRead.textContent = `${m.toFixed(1)} m (${(m * 3.28084).toFixed(1)} ft)`;
+      statusPill.textContent = `Section Cut (${secState.axis.toUpperCase()}) at ${m.toFixed(1)} m · Drag slider to slice through building`;
+    }
+  };
+  secRange.addEventListener("input", () => { secState.frac = parseFloat(secRange.value); applySection(); });
+  secFlip.addEventListener("click", () => { secState.flip = !secState.flip; applySection(); });
+  secOff.addEventListener("click", () => {
+    secState.open = false;
+    secPop.hidden = true;
+    btnSec.classList.remove("is-active");
+    secRead.textContent = "Off";
+    viewer.setSectionCut(null);
+    statusPill.textContent = "Section cut cleared";
+  });
+  btnSec.addEventListener("click", () => {
+    secState.open = !secState.open;
+    secPop.hidden = !secState.open;
+    btnSec.classList.toggle("is-active", secState.open);
+    if (secState.open) applySection();
+    else { viewer.setSectionCut(null); secRead.textContent = "Off"; }
+  });
+
+  let measureOn = false;
+  btnMeas.addEventListener("click", () => {
+    measureOn = !measureOn;
+    btnMeas.classList.toggle("is-active", measureOn);
+    measPop.hidden = !measureOn;
+    viewer.setMeasureMode(measureOn, (info) => {
+      if (info.count === 0) {
+        measVal.textContent = "Click 2 points on the 3D model";
+        measSub.textContent = "Quick-click any wall, floor, or yard point";
+      } else if (info.count === 1) {
+        measVal.textContent = "Point 1 placed — click Point 2";
+        measSub.textContent = "Select destination point to measure distance";
+      } else {
+        measVal.textContent = `${info.distM.toFixed(2)} m  ·  ${info.distFt.toFixed(1)} ft`;
+        measSub.textContent = `ΔX ${info.dx.toFixed(2)} m · ΔY ${info.dy.toFixed(2)} m · ΔZ ${info.dz.toFixed(2)} m`;
+      }
+    });
+    if (measureOn) statusPill.textContent = "3D Tape Measure active · Click any two points";
+  });
+  measClear.addEventListener("click", () => viewer.clearMeasure());
+
+  btnSched.addEventListener("click", () => {
+    const show = schedDrawer.hidden;
+    schedDrawer.hidden = !show;
+    btnSched.classList.toggle("is-active", show);
+    if (show) renderSchedule();
+  });
+
+  btnSnap.addEventListener("click", () => {
+    const url = viewer.snapshotPng();
+    if (!url) return toast?.("Could not capture snapshot.");
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `atri-arch-${schemeName.toLowerCase().replace(/\s+/g, "-")}.png`;
+    a.click();
+    toast?.("3D PNG snapshot downloaded.");
+  });
+
   // Interactive hover & click directly on 3D floors in EXTERIOR mode!
   let downPt = null;
   const dom = viewer.renderer.domElement;
   dom.addEventListener("pointerdown", (e) => { downPt = [e.clientX, e.clientY]; });
   dom.addEventListener("pointermove", (e) => {
-    if (state.mode !== "exterior" || state.room360 || e.buttons) return;
+    if (measureOn || state.mode !== "exterior" || state.room360 || e.buttons) return;
     const hitLv = viewer.levelAt(e.clientX, e.clientY);
     dom.style.cursor = hitLv !== null ? "pointer" : "";
     viewer.highlightLevel(hitLv);
@@ -1219,7 +1433,7 @@ export async function mountShowcase3D(container, {
     if (state.mode === "exterior") viewer.highlightLevel(null);
   });
   dom.addEventListener("click", (e) => {
-    if (state.mode !== "exterior" || state.room360) return;
+    if (measureOn || state.mode !== "exterior" || state.room360) return;
     if (downPt && Math.hypot(e.clientX - downPt[0], e.clientY - downPt[1]) > 5) return;
     const hitLv = viewer.levelAt(e.clientX, e.clientY);
     if (hitLv !== null) setMode("cutaway", hitLv);

@@ -2297,7 +2297,7 @@ async function renderModel() {
   const url = `${API}/plans/${id}/model.glb?${q}`;
 
   try {
-    const { mountShowcase3D } = await import("./showcase3d.js?v=sc9");
+    const { mountShowcase3D } = await import("./showcase3d.js?v=sc10");
     if (S.view !== "model" || S.activeId !== id) return;
     S.viewer = await mountShowcase3D(p, {
       api: API,
