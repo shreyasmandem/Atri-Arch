@@ -14,7 +14,7 @@
    • VASTU 3D: One-click 3D Vastu mandala overlay on any floor.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { Viewer3D } from "./viewer3d.js?v=p19";
+import { Viewer3D } from "./viewer3d.js?v=p20";
 import { icon } from "./icons.js?v=i2";
 
 const el = (tag, cls, text) => {
@@ -97,6 +97,42 @@ function compassSvg() {
   dot.setAttribute("class", "sc-compass__dot");
   svg.append(bg, wedge, dot);
   return { svg, wedge };
+}
+
+function svgIco(pathD, size = 14) {
+  const ns = "http://www.w3.org/2000/svg";
+  const s = document.createElementNS(ns, "svg");
+  s.setAttribute("viewBox", "0 0 24 24");
+  s.setAttribute("width", String(size));
+  s.setAttribute("height", String(size));
+  s.setAttribute("fill", "none");
+  s.setAttribute("stroke", "currentColor");
+  s.setAttribute("stroke-width", "1.65");
+  s.setAttribute("stroke-linecap", "round");
+  s.setAttribute("stroke-linejoin", "round");
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = pathD;
+  return s;
+}
+
+const ICONS = {
+  section: '<path d="M3 12h18"/><path d="M6 6h12v4H6z" opacity=".5"/><path d="M6 14h12v4H6z"/>',
+  measure: '<path d="M3 17L17 3l4 4L7 21z"/><path d="M14 6l2 2M11 9l2 2M8 12l2 2"/>',
+  schedule: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/>',
+  camera: '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  play: '<polygon points="6,4 20,12 6,20" fill="currentColor" stroke="none"/>',
+  pause: '<rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/>',
+  volOn: '<polygon points="11,5 6,9 2,9 2,15 6,15 11,19"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+  volOff: '<polygon points="11,5 6,9 2,9 2,15 6,15 11,19"/><path d="M22 9l-6 6M16 9l6 6"/>',
+  flip: '<path d="M7 16V4M7 4L3 8M7 4l4 4M17 8v12M17 20l4-4M17 20l-4-4"/>',
+  download: '<path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+};
+
+function setBtnLabel(btn, icoKey, text) {
+  btn.innerHTML = "";
+  if (icoKey && ICONS[icoKey]) btn.append(svgIco(ICONS[icoKey], 13));
+  if (text) btn.append(document.createTextNode(text));
 }
 
 function sunSvg() {
@@ -202,44 +238,29 @@ export async function mountShowcase3D(container, {
 
   const nav = el("div", "sc-nav");
   nav.setAttribute("role", "tablist");
-  nav.setAttribute("aria-label", "3D Experience mode");
+  nav.setAttribute("aria-label", "3D view mode");
   const navBtns = {};
   for (const [k, label] of [
     ["exterior", "Exterior"],
     ["cutaway", "Floor Plan"],
     ["walkthrough", "Walkthrough"],
-    ["arrival", "Arrival"],
-    ["vastu", "Vastu 3D"],
   ]) {
     const b = el("button", "sc-nav__btn", label);
     b.type = "button";
     b.setAttribute("role", "tab");
-    b.addEventListener("click", () => setMode(k, k === "cutaway" || k === "vastu" ? state.floor : 0));
+    b.addEventListener("click", () => setMode(k, k === "cutaway" ? state.floor : 0));
     navBtns[k] = b;
     nav.append(b);
   }
 
   const topRight = el("div", "sc-top-r");
-  const btnExt = el("button", "sc-glass-btn", "Exterior Style");
-  btnExt.type = "button";
-  btnExt.addEventListener("click", () => onOpenExterior?.());
-
-  const btnNar = el("button", "sc-glass-btn", "Tour");
-  btnNar.type = "button";
-  btnNar.title = "Play spoken architectural tour";
-  btnNar.disabled = true;
-
   const dlGlb = el("a", "sc-glass-btn sc-glass-btn--ico");
   dlGlb.href = `${api}/plans/${planId}/model.glb?interior_mode=true`;
   dlGlb.download = "";
   dlGlb.title = "Download 3D GLB model";
   dlGlb.append(icon("download"), document.createTextNode("GLB"));
 
-  const btnInt = el("button", "sc-cta-btn", "Interior Studio");
-  btnInt.type = "button";
-  btnInt.addEventListener("click", () => onOpenInterior?.(null));
-
-  topRight.append(btnExt, btnNar, dlGlb, btnInt);
+  topRight.append(dlGlb);
   topBar.append(brand, nav, topRight);
 
   // ── Top-Right "Choose a floor" Dropdown (matches 00:08 & 00:14) ────────
@@ -320,12 +341,19 @@ export async function mountShowcase3D(container, {
   const walkChap = el("div", "sc-wchap");
   const walkEye = el("span", "sc-wchap__eye", "STREET APPROACH");
   const walkTitle = el("h3", "sc-wchap__title", "Boulevard & Facade");
-  const walkSub = el("span", "sc-wchap__sub", "Scroll down the street toward the entrance");
-  walkChap.append(walkEye, walkTitle, walkSub);
+  const walkSub = el("span", "sc-wchap__sub", "Approaching your residence from the street");
+  const walkNarLine = el("p", "sc-wnar", "");
+  walkChap.append(walkEye, walkTitle, walkSub, walkNarLine);
 
   const walkDock = el("div", "sc-wdock");
-  const walkAutoBtn = el("button", "sc-wauto", "▶ Auto-Walk");
+  const walkAutoBtn = el("button", "sc-wauto");
   walkAutoBtn.type = "button";
+  setBtnLabel(walkAutoBtn, "play", "Play Tour");
+  let walkVoiceOn = true;
+  const walkVoiceBtn = el("button", "sc-wspd is-active");
+  walkVoiceBtn.type = "button";
+  walkVoiceBtn.title = "Toggle spoken room narration";
+  setBtnLabel(walkVoiceBtn, "volOn", "Voice");
   const walkSpdBtn = el("button", "sc-wspd", "1×");
   walkSpdBtn.type = "button";
   walkSpdBtn.title = "Cycle walkthrough pace (0.6× Slow / 1× Cinema / 1.5× Brisk)";
@@ -337,12 +365,12 @@ export async function mountShowcase3D(container, {
     walkSpdBtn.textContent = lbl;
     viewer?.setWalkthroughSpeed?.(mult);
   });
-  const walkPrompt = el("span", "sc-wprompt", "Scroll down the street");
+  const walkPrompt = el("span", "sc-wprompt", "Guided architectural tour");
   const walkTrack = el("div", "sc-wtrack");
   const walkFill = el("i", "sc-wtrack__fill");
   const walkDots = el("div", "sc-wdots");
   walkTrack.append(walkFill);
-  walkDock.append(walkAutoBtn, walkSpdBtn, walkPrompt, walkTrack, walkDots);
+  walkDock.append(walkAutoBtn, walkVoiceBtn, walkSpdBtn, walkPrompt, walkTrack, walkDots);
 
   // Finale decision card: "Is this your home?" -> Luxury Villa Summary Card (00:22-00:23 in 2.mp4)
   const finaleWrap = el("div", "sc-finale");
@@ -450,16 +478,20 @@ export async function mountShowcase3D(container, {
 
   modalHud.append(compassBox, dragHint, mClose, mFoot);
 
-  // ── Snaptrude-style Pro CAD/BIM Tool Dock (Section Cut · Measure · Schedule · Snapshot)
+  // ── Pro CAD/BIM Tool Dock (Section Cut · Measure · Schedule · Snapshot — crisp SVG icons)
   const cadDock = el("div", "sc-cad-dock");
-  const btnSec = el("button", "sc-cad-btn", "✂ Section");
+  const btnSec = el("button", "sc-cad-btn");
   btnSec.type = "button"; btnSec.title = "Interactive 3D X/Y/Z Section Cut";
-  const btnMeas = el("button", "sc-cad-btn", "📏 Measure");
+  setBtnLabel(btnSec, "section", "Section");
+  const btnMeas = el("button", "sc-cad-btn");
   btnMeas.type = "button"; btnMeas.title = "Click any two 3D points to measure distance";
-  const btnSched = el("button", "sc-cad-btn", "📊 Schedule");
+  setBtnLabel(btnMeas, "measure", "Measure");
+  const btnSched = el("button", "sc-cad-btn");
   btnSched.type = "button"; btnSched.title = "Live-linked BIM Room Area & Cost Schedule";
-  const btnSnap = el("button", "sc-cad-btn", "📷 Snapshot");
+  setBtnLabel(btnSched, "schedule", "Schedule");
+  const btnSnap = el("button", "sc-cad-btn");
   btnSnap.type = "button"; btnSnap.title = "Download high-res PNG snapshot of current 3D view";
+  setBtnLabel(btnSnap, "camera", "Snapshot");
   cadDock.append(btnSec, btnMeas, btnSched, btnSnap);
 
   // 1) Interactive 3D Section Cut Popover
@@ -486,8 +518,8 @@ export async function mountShowcase3D(container, {
   const secRange = el("input", "sc-cad-range");
   secRange.type = "range"; secRange.min = "0.05"; secRange.max = "0.95"; secRange.step = "0.01"; secRange.value = String(secState.frac);
   const secActs = el("div", "sc-cad-pop__acts");
-  const secFlip = el("button", "sc-cad-mini", "⇄ Flip"); secFlip.type = "button";
-  const secOff = el("button", "sc-cad-mini", "Reset / Off"); secOff.type = "button";
+  const secFlip = el("button", "sc-cad-mini"); secFlip.type = "button"; setBtnLabel(secFlip, "flip", "Flip");
+  const secOff = el("button", "sc-cad-mini", "Reset"); secOff.type = "button";
   secActs.append(secFlip, secOff);
   secPop.append(secHead, secAxes, secRange, secActs);
 
@@ -514,8 +546,9 @@ export async function mountShowcase3D(container, {
     const uBtn = el("button", "sc-cad-mini", schedUnit === "ft" ? "ft / sq ft" : "m / m²");
     uBtn.type = "button";
     uBtn.addEventListener("click", () => { schedUnit = schedUnit === "ft" ? "m" : "ft"; renderSchedule(); });
-    const csvBtn = el("button", "sc-cad-mini", "⬇ CSV");
+    const csvBtn = el("button", "sc-cad-mini");
     csvBtn.type = "button";
+    setBtnLabel(csvBtn, "download", "CSV");
     csvBtn.addEventListener("click", () => {
       const rows = [["Floor", "Room", "Type", "Width (m)", "Depth (m)", "Area (m2)", "Area (sq ft)"]];
       for (const lv of levelsData) {
@@ -530,10 +563,12 @@ export async function mountShowcase3D(container, {
       a.download = `atri-arch-${schemeName.toLowerCase().replace(/\s+/g, "-")}-schedule.csv`;
       a.click();
       URL.revokeObjectURL(a.href);
-      toast?.("Exported BIM room schedule CSV.");
+      toast?.("Exported room schedule CSV.");
     });
-    const xBtn = el("button", "sc-cad-mini", "✕");
+    const xBtn = el("button", "sc-cad-mini");
     xBtn.type = "button";
+    xBtn.setAttribute("aria-label", "Close schedule");
+    setBtnLabel(xBtn, "close", "");
     xBtn.addEventListener("click", () => { schedDrawer.hidden = true; btnSched.classList.remove("is-active"); });
     hdR.append(uBtn, csvBtn, xBtn);
     hd.append(hdL, hdR);
@@ -1008,23 +1043,47 @@ export async function mountShowcase3D(container, {
       return { postX, postY, dnx, dny };
     };
 
-    // Full-room panoramic sweep: enters through door gap, pans smoothly left & right across ENTIRE room!
-    const pushRoomSweep = (wps, rm, entryInfo) => {
-      const tag = rm.label.split(" ")[0];
+    // Architectural room-by-room spoken narration script tailored to each real space!
+    const ROAD_FULL = { N: "north", NE: "north-east", E: "east", SE: "south-east", S: "south", SW: "south-west", W: "west", NW: "north-west" };
+    const roadWord = ROAD_FULL[roadCode] || "north";
+    const builtSqft = Math.round(builtArea * 10.7639).toLocaleString();
+    const describeRoom = (rm, floorTitle) => {
+      const wFt = Math.round(rm.w * 3.28084), dFt = Math.round(rm.d * 3.28084);
+      const sqFt = Math.round(rm.area * 10.7639);
+      const meta = state.interiorsByRoom.get(rm.id);
+      const themeNote = meta?.theme ? ` Finished in ${meta.theme}.` : "";
+      const t = rm.type;
+      if (t === "foyer" || t === "verandah") return `You enter through the ${rm.label}, a ${wFt} by ${dFt} foot arrival space that transitions cleanly into the main living hall.`;
+      if (t === "living" || t === "drawing") return `Here is the ${rm.label} on the ${floorTitle}, spanning ${wFt} by ${dFt} feet, about ${sqFt} square feet, with a dedicated media wall facing the main seating group and natural daylight.${themeNote}`;
+      if (t === "dining") return `Moving into the ${rm.label}, ${wFt} by ${dFt} feet, opening through wide cased archways between the living room and kitchen for easy everyday entertaining.${themeNote}`;
+      if (t === "kitchen") return `The ${rm.label} spans ${wFt} by ${dFt} feet with an ergonomic modular counter run, clear work aisles, and natural ventilation.${themeNote}`;
+      if (t === "family") return `The ${rm.label} on the ${floorTitle} offers ${sqFt} square feet of relaxed family lounge space connecting the surrounding bedrooms.${themeNote}`;
+      if (t === "puja") return `A quiet ${rm.label} of ${sqFt} square feet, tucked thoughtfully off the main circulation.`;
+      if (t === "master_bedroom") return `Welcome to the ${rm.label} on the ${floorTitle}, a generous ${wFt} by ${dFt} foot private suite with its own wardrobe wall, natural light, and attached bath.${themeNote}`;
+      if (t.includes("bedroom")) return `This ${rm.label} on the ${floorTitle} measures ${wFt} by ${dFt} feet, about ${sqFt} square feet, proportioned for a full bed, wardrobe, and study desk.${themeNote}`;
+      if (t === "study" || t === "home_office") return `The ${rm.label} provides ${sqFt} square feet of quiet workspace positioned for glare-free natural daylight.`;
+      if (t === "home_theatre") return `The dedicated ${rm.label} offers ${sqFt} square feet for private screenings and acoustic comfort.`;
+      return `Now viewing the ${rm.label} on the ${floorTitle}, measuring ${wFt} by ${dFt} feet.${themeNote}`;
+    };
+
+    // Full-room panoramic sweep (works on ANY floor level yBase!): enters cleanly, sweeps wide -42° -> 0° -> +42°!
+    const pushRoomSweep = (wps, rm, entryInfo, yEye = eyeH, floorTitle = "Ground Floor") => {
+      const tag = rm.level > 0 ? `L${rm.level} ${rm.label.split(" ")[0]}` : rm.label.split(" ")[0];
       const inMeta = state.interiorsByRoom.get(rm.id);
-      const subText = inMeta ? `${rm.w.toFixed(1)}×${rm.d.toFixed(1)} m · ${inMeta.theme}` : `${rm.w.toFixed(1)} × ${rm.d.toFixed(1)} m`;
+      const wFt = (rm.w * 3.28084).toFixed(0), dFt = (rm.d * 3.28084).toFixed(0);
+      const subText = inMeta ? `${wFt}×${dFt} ft (${rm.area.toFixed(0)} m²) · ${inMeta.theme}` : `${wFt}×${dFt} ft · ${rm.area.toFixed(1)} m²`;
+      const narText = describeRoom(rm, floorTitle);
       const isCompact = rm.area < 7.5 || rm.type === "foyer" || rm.type === "puja";
 
-      // Anchor eye just inside doorway/corner so a wide 70° lens captures the WHOLE room!
       let baseX, baseY, fwdX, fwdY;
       if (entryInfo) {
-        baseX = inB(entryInfo.postX, rm.box.x0, rm.box.x1, 0.48);
-        baseY = inB(entryInfo.postY, rm.box.y0, rm.box.y1, 0.48);
+        baseX = inB(entryInfo.postX, rm.box.x0, rm.box.x1, 0.52);
+        baseY = inB(entryInfo.postY, rm.box.y0, rm.box.y1, 0.52);
         fwdX = entryInfo.dnx; fwdY = entryInfo.dny;
       } else {
         const sx = rm.cx < cx ? -1 : 1, sy = rm.cy < cy ? -1 : 1;
-        baseX = inB(rm.cx - sx * Math.min(1.1, rm.w * 0.30), rm.box.x0, rm.box.x1, 0.50);
-        baseY = inB(rm.cy - sy * Math.min(1.1, rm.d * 0.30), rm.box.y0, rm.box.y1, 0.50);
+        baseX = inB(rm.cx - sx * Math.min(1.25, rm.w * 0.34), rm.box.x0, rm.box.x1, 0.52);
+        baseY = inB(rm.cy - sy * Math.min(1.25, rm.d * 0.34), rm.box.y0, rm.box.y1, 0.52);
         const dx = rm.cx - baseX, dy = rm.cy - baseY, m = Math.hypot(dx, dy) || 1;
         fwdX = dx / m; fwdY = dy / m;
       }
@@ -1032,60 +1091,43 @@ export async function mountShowcase3D(container, {
         const r = (deg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
         return [vx * c - vy * s, vx * s + vy * c];
       };
-      const lookDist = Math.max(2.0, Math.min(rm.w, rm.d) * 0.9);
-      const [l1x, l1y] = rotVec(fwdX, fwdY, -34);
-      const [l2x, l2y] = rotVec(fwdX, fwdY, 34);
+      const lookDist = Math.max(2.2, Math.min(rm.w, rm.d) * 0.95);
+      const [l1x, l1y] = rotVec(fwdX, fwdY, -40);
+      const [l2x, l2y] = rotVec(fwdX, fwdY, 40);
+      const eyb = `${floorTitle.toUpperCase()} · ${Math.round(rm.area * 10.7639)} SQ FT`;
 
       if (isCompact) {
         wps.push({
-          tag,
-          eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
-          title: rm.label,
-          sub: subText,
-          prompt: `Viewing ${rm.label}`,
-          pos: [baseX, eyeH, baseY],
-          look: [rm.cx, eyeH - 0.14, rm.cy],
-          indoor: true,
-          slow: true,
-          sweep: true,
+          tag, eyebrow: eyb, title: rm.label, sub: subText, narrate: narText,
+          prompt: `Touring ${rm.label}`,
+          pos: [baseX, yEye, baseY],
+          look: [rm.cx, yEye - 0.14, rm.cy],
+          indoor: true, slow: true, sweep: true,
         });
         return;
       }
-      // 3-point panoramic room showcase: sweep left corner -> center reveal -> right corner
-      const driftX = -fwdY * Math.min(0.32, rm.w * 0.12);
-      const driftY = fwdX * Math.min(0.32, rm.d * 0.12);
+      const driftX = -fwdY * Math.min(0.36, rm.w * 0.12);
+      const driftY = fwdX * Math.min(0.36, rm.d * 0.12);
       wps.push({
-        tag,
-        eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
-        title: rm.label,
-        sub: subText,
-        prompt: "Panning across the left side of the room",
-        pos: [inB(baseX - driftX, rm.box.x0, rm.box.x1, 0.46), eyeH, inB(baseY - driftY, rm.box.y0, rm.box.y1, 0.46)],
-        look: [baseX + l1x * lookDist, eyeH - 0.16, baseY + l1y * lookDist],
-        indoor: true,
-        sweep: true,
+        tag, eyebrow: eyb, title: rm.label, sub: subText, narrate: narText,
+        prompt: `Entering ${rm.label}`,
+        pos: [inB(baseX - driftX, rm.box.x0, rm.box.x1, 0.48), yEye, inB(baseY - driftY, rm.box.y0, rm.box.y1, 0.48)],
+        look: [baseX + l1x * lookDist, yEye - 0.16, baseY + l1y * lookDist],
+        indoor: true, sweep: true,
       });
       wps.push({
-        tag,
-        eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
-        title: rm.label,
-        sub: subText,
-        prompt: "Full room panorama",
-        pos: [inB(baseX + fwdX * Math.min(0.45, rm.w * 0.14), rm.box.x0, rm.box.x1, 0.46), eyeH, inB(baseY + fwdY * Math.min(0.45, rm.d * 0.14), rm.box.y0, rm.box.y1, 0.46)],
-        look: [rm.cx, eyeH - 0.14, rm.cy],
-        indoor: true,
-        sweep: true,
+        tag, eyebrow: eyb, title: rm.label, sub: subText, narrate: narText,
+        prompt: `${rm.label} · Wide view`,
+        pos: [inB(baseX + fwdX * Math.min(0.48, rm.w * 0.15), rm.box.x0, rm.box.x1, 0.48), yEye, inB(baseY + fwdY * Math.min(0.48, rm.d * 0.15), rm.box.y0, rm.box.y1, 0.48)],
+        look: [rm.cx, yEye - 0.14, rm.cy],
+        indoor: true, sweep: true,
       });
       wps.push({
-        tag,
-        eyebrow: `GROUND FLOOR · ${rm.area.toFixed(1)} m²`,
-        title: rm.label,
-        sub: subText,
-        prompt: "Panning across the opposite wall & windows",
-        pos: [inB(baseX + driftX, rm.box.x0, rm.box.x1, 0.46), eyeH, inB(baseY + driftY, rm.box.y0, rm.box.y1, 0.46)],
-        look: [baseX + l2x * lookDist, eyeH - 0.16, baseY + l2y * lookDist],
-        indoor: true,
-        sweep: true,
+        tag, eyebrow: eyb, title: rm.label, sub: subText, narrate: narText,
+        prompt: `${rm.label} · Opposite elevation`,
+        pos: [inB(baseX + driftX, rm.box.x0, rm.box.x1, 0.48), yEye, inB(baseY + driftY, rm.box.y0, rm.box.y1, 0.48)],
+        look: [baseX + l2x * lookDist, yEye - 0.16, baseY + l2y * lookDist],
+        indoor: true, sweep: true,
       });
     };
 
@@ -1097,51 +1139,53 @@ export async function mountShowcase3D(container, {
     const wps = [
       {
         tag: "Street",
-        eyebrow: "RESIDENTIAL BOULEVARD · APPROACH",
-        title: "Boulevard Arrival",
-        sub: "Gliding slowly down the landscaped street toward your home",
-        prompt: "Scroll down the street",
+        eyebrow: "RESIDENTIAL APPROACH",
+        title: `${schemeName} Exterior`,
+        sub: `${Math.round(plotW * 3.281)}×${Math.round(plotD * 3.281)} ft ${roadWord}-facing plot · ${builtSqft} sq ft`,
+        narrate: `Welcome to ${schemeName}. This ${levelsData.length}-storey residence sits on a ${Math.round(plotW * 3.281)} by ${Math.round(plotD * 3.281)} foot ${roadWord}-facing plot with ${builtSqft} square feet of built-up area.`,
+        prompt: "Street approach",
         pos: [stX, 1.85, stY],
         look: [cx + nx * (halfOut * 0.35), 2.8, cy + ny * (halfOut * 0.35)],
         indoor: false,
       },
       {
         tag: "Facade",
-        eyebrow: "STREET ELEVATION · ENTRANCE GATE",
-        title: `${schemeName} Facade`,
-        sub: `${Math.round(plotW * 3.281)}×${Math.round(plotD * 3.281)} ft plot · front gates opening`,
-        prompt: "Approaching entrance gate & facade",
+        eyebrow: "STREET ELEVATION · ENTRANCE",
+        title: "Front Elevation & Gate",
+        sub: `${levelsData.length} ${levelsData.length === 1 ? "Storey" : "Storeys"} · Front entry & setback`,
+        narrate: `Approaching the main elevation, the facade balances natural shading, crisp proportions, and a sheltered entry portico.`,
+        prompt: "Approaching entrance",
         pos: [midStX, 2.0, midStY],
         look: [entryX, 2.5, entryY],
         indoor: false,
       },
       {
         tag: "Entry",
-        eyebrow: "MAIN PORTICO · PIVOT DOOR",
-        title: "Grand Entrance",
-        sub: "Main door swinging open straight ahead",
-        prompt: "Opening main door",
+        eyebrow: "MAIN ENTRANCE",
+        title: "Threshold",
+        sub: "Stepping inside the home",
+        narrate: `Stepping through the main doorway into the ground floor.`,
+        prompt: "Entering home",
         pos: [porchX, eyeH + 0.06, porchY],
         look: [entryX - nx * 2.4, eyeH - 0.08, entryY - ny * 2.4],
-        indoor: false,
-        slow: true,
+        indoor: false, slow: true,
       },
       {
         tag: "Entry",
-        eyebrow: "ENTERING THROUGH MAIN DOOR",
+        eyebrow: "GROUND FLOOR ENTRY",
         title: "Inside the Threshold",
-        sub: "Gliding straight through the open front doorway",
+        sub: "Gliding through the front doorway",
+        narrate: `Stepping through the main doorway into the ground floor.`,
         prompt: "Stepping inside",
         pos: [entryX, eyeH, entryY],
         look: [entryRoom ? entryRoom.cx : entryX - nx * 2.4, eyeH - 0.12, entryRoom ? entryRoom.cy : entryY - ny * 2.4],
-        indoor: true,
-        slow: true,
+        indoor: true, slow: true,
       },
     ];
 
     let curRoom = entryRoom;
     let lastEntryInfo = frontDoor ? { postX: entryX - nx * 0.8, postY: entryY - ny * 0.8, dnx: -nx, dny: -ny } : null;
-    if (curRoom) pushRoomSweep(wps, curRoom, lastEntryInfo);
+    if (curRoom) pushRoomSweep(wps, curRoom, lastEntryInfo, eyeH, "Ground Floor");
 
     for (let i = 1; i < stops.length; i++) {
       const target = stops[i];
@@ -1155,15 +1199,52 @@ export async function mountShowcase3D(container, {
           const tname = toRm ? toRm.label : target.label;
           entryInfo = pushDoorCrossing(wps, fromRm, toRm, ed, tag, tname);
         }
-        pushRoomSweep(wps, target, entryInfo);
+        pushRoomSweep(wps, target, entryInfo, eyeH, "Ground Floor");
       } else {
-        pushRoomSweep(wps, target, null);
+        pushRoomSweep(wps, target, null, eyeH, "Ground Floor");
       }
       curRoom = target;
     }
 
-    // Compute actual ground-floor house bounds so the Garden camera stands at a dramatic
-    // 3/4 rear perspective cleanly clear of walls & boundary trees, showing lawn + pool + villa!
+    // Tour Upper Floors (Level 1 & Level 2) so Master Suite & Upper Lounge are showcased too!
+    const upperOrder = ["family", "master_bedroom", "bedroom", "study", "home_theatre"];
+    for (let li = 1; li < levelsData.length; li++) {
+      const uLv = levelsData[li];
+      const uRooms = uLv.rooms || [];
+      const uEyeH = floorY + li * 3.15 + 1.48;
+      const picked = [];
+      const seenU = new Set();
+      for (const tp of upperOrder) {
+        for (const r of uRooms) {
+          if (r.type === tp && !seenU.has(r.id) && r.area >= 6.0) {
+            seenU.add(r.id);
+            picked.push(r);
+          }
+        }
+      }
+      const upperStops = picked.slice(0, li === 1 ? 3 : 2);
+      if (upperStops.length) {
+        const stair = (gRooms.find((r) => r.type === "staircase") || uRooms.find((r) => r.type === "staircase"));
+        if (stair) {
+          wps.push({
+            tag: `L${li}`,
+            eyebrow: `ASCENDING TO ${uLv.name.toUpperCase()}`,
+            title: uLv.name,
+            sub: `${Math.round(uLv.area * 10.7639)} sq ft · Private bedrooms & upper lounge`,
+            narrate: `Heading upstairs to the ${uLv.name}, which houses the private sleeping quarters and family lounge.`,
+            prompt: `Moving up to ${uLv.name}`,
+            pos: [stair.cx, floorY + (li - 0.45) * 3.15 + 1.35, stair.cy],
+            look: [upperStops[0].cx, uEyeH - 0.1, upperStops[0].cy],
+            indoor: true, slow: true,
+          });
+        }
+        for (const ur of upperStops) {
+          pushRoomSweep(wps, ur, null, uEyeH, uLv.name);
+        }
+      }
+    }
+
+    // Outdoor Garden & Poolside + Hero Overview Finale
     const hx0 = gRooms.length ? Math.min(...gRooms.map((r) => r.box.x0)) : cx - halfAlong * 0.5;
     const hx1 = gRooms.length ? Math.max(...gRooms.map((r) => r.box.x1)) : cx + halfAlong * 0.5;
     const hy0 = gRooms.length ? Math.min(...gRooms.map((r) => r.box.y0)) : cy - halfOut * 0.5;
@@ -1172,22 +1253,31 @@ export async function mountShowcase3D(container, {
     const bx = -nx, by = -ny;
     const gardX = bx > 0 ? Math.max(hx1 + 3.8, plotW + 0.6) : bx < 0 ? Math.min(hx0 - 3.8, -0.6) : Math.min(plotW + 0.4, hx1 + 2.2);
     const gardY = by > 0 ? Math.max(hy1 + 3.8, plotD + 0.6) : by < 0 ? Math.min(hy0 - 3.8, -0.6) : Math.min(plotD + 0.4, hy1 + 2.2);
+    const hasLawn = Number(plan?.site?.garden_share || 0) > 0;
+    const hasPool = Boolean(plan?.site?.pool);
+    const yardTitle = hasPool ? "Poolside & Garden" : hasLawn ? "Backyard Lawn" : "Paved Courtyard & Setbacks";
+    const yardNar = hasPool
+      ? "Stepping outside to the rear garden, the swimming pool sits directly behind the house surrounded by your planned lawn and stone walkways."
+      : hasLawn
+        ? "Outside, the rear lawn gives you dedicated green outdoor living space framed by clean stone walkways."
+        : "Around the perimeter, clean paved setbacks and walkways keep the plot crisp and low-maintenance.";
     wps.push({
       tag: "Garden",
-      eyebrow: "OUTDOOR LIVING · LAWN & FOOTPATHS",
-      title: "Garden & Poolside",
-      sub: "Stepping out onto stone footpaths, green lawn & sunset sky",
-      prompt: "Touring outdoor garden & lawn",
+      eyebrow: "OUTDOOR SPACE",
+      title: yardTitle,
+      sub: hasPool ? "Pool deck, lawn & perimeter walkways" : hasLawn ? "Dedicated green lawn & stone footpaths" : "Clean architectural paving & setbacks",
+      narrate: yardNar,
+      prompt: "Outdoor overview",
       pos: [gardX, 3.25, gardY],
       look: [hCentX, 2.1, hCentY],
-      indoor: false,
-      slow: true,
+      indoor: false, slow: true,
     });
     wps.push({
-      tag: "Home",
-      eyebrow: `${schemeName.toUpperCase()} · OVERVIEW`,
+      tag: "Overview",
+      eyebrow: `${schemeName.toUpperCase()} · COMPLETE`,
       title: "Your Finished Home",
-      sub: `${builtArea} m² · ${levelsData.length} ${levelsData.length === 1 ? "Storey" : "Storeys"}`,
+      sub: `${builtSqft} sq ft (${builtArea} m²) · ${levelsData.length} ${levelsData.length === 1 ? "Storey" : "Storeys"}`,
+      narrate: `That completes the tour of ${schemeName}. You can pause on any room, switch to Floor Plan for 360 degree views, or customise finishes in Interior Studio.`,
       prompt: "Tour complete",
       pos: [heroX, 5.2, heroY],
       look: [cx, 2.6, cy],
@@ -1195,6 +1285,47 @@ export async function mountShowcase3D(container, {
     });
     return wps;
   };
+
+  // Synchronized Architect Voice Narration Engine (speaks once per room stop, never overlaps!)
+  let lastSpokenTag = "";
+  const pickVoice = () => {
+    const vs = window.speechSynthesis?.getVoices?.() || [];
+    return (
+      vs.find((v) => /Samantha|Daniel|Karen|Moira|Google UK English|Google US English/i.test(v.name) && /^en/i.test(v.lang))
+      || vs.find((v) => /^en-(IN|GB|US)/i.test(v.lang))
+      || vs.find((v) => /^en/i.test(v.lang))
+      || null
+    );
+  };
+  const speakWaypoint = (wp) => {
+    const text = wp?.narrate || "";
+    walkNarLine.textContent = text;
+    if (!text || !walkVoiceOn || !("speechSynthesis" in window)) return;
+    if (wp.tag === lastSpokenTag) return;
+    lastSpokenTag = wp.tag;
+    try {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      const voice = pickVoice();
+      if (voice) u.voice = voice;
+      u.rate = 0.96;
+      u.pitch = 1.0;
+      window.speechSynthesis.speak(u);
+    } catch {}
+  };
+
+  walkVoiceBtn.addEventListener("click", () => {
+    walkVoiceOn = !walkVoiceOn;
+    walkVoiceBtn.classList.toggle("is-active", walkVoiceOn);
+    setBtnLabel(walkVoiceBtn, walkVoiceOn ? "volOn" : "volOff", walkVoiceOn ? "Voice" : "Muted");
+    if (!walkVoiceOn) {
+      window.speechSynthesis?.cancel();
+    } else {
+      lastSpokenTag = "";
+      const wp = walkWaypoints[Math.max(0, lastChapIdx)];
+      if (wp) speakWaypoint(wp);
+    }
+  });
 
   const renderWalkthroughDots = () => {
     walkDots.innerHTML = "";
@@ -1208,9 +1339,11 @@ export async function mountShowcase3D(container, {
       const frac = i / Math.max(1, walkWaypoints.length - 1);
       b.addEventListener("click", () => {
         walkAuto = false;
-        walkAutoBtn.textContent = "▶ Auto-Walk";
+        setBtnLabel(walkAutoBtn, "play", "Play Tour");
         viewer.setWalkthroughAuto(false);
+        lastSpokenTag = "";
         viewer.setWalkthroughProgress(frac, false);
+        speakWaypoint(wp);
         if (frac < 0.92) { finaleWrap.hidden = true; askCard.hidden = false; summaryCard.hidden = true; }
       });
       walkDots.append(b);
@@ -1219,8 +1352,9 @@ export async function mountShowcase3D(container, {
 
   walkAutoBtn.addEventListener("click", () => {
     walkAuto = !walkAuto;
-    walkAutoBtn.textContent = walkAuto ? "❚❚ Pause" : "▶ Auto-Walk";
+    setBtnLabel(walkAutoBtn, walkAuto ? "pause" : "play", walkAuto ? "Pause" : "Play Tour");
     if (walkAuto) { finaleWrap.hidden = true; askCard.hidden = false; summaryCard.hidden = true; }
+    else { window.speechSynthesis?.cancel(); }
     viewer.setWalkthroughAuto(walkAuto);
   });
 
@@ -1235,20 +1369,23 @@ export async function mountShowcase3D(container, {
     askCard.hidden = false;
     summaryCard.hidden = true;
     walkAuto = true;
-    walkAutoBtn.textContent = "❚❚ Pause";
+    lastSpokenTag = "";
+    setBtnLabel(walkAutoBtn, "pause", "Pause");
     viewer.setWalkthroughProgress(0, true);
     viewer.setWalkthroughAuto(true);
   };
   askNo.addEventListener("click", restartWalk);
   vsumAgain.addEventListener("click", restartWalk);
 
-  // ── Mode Switching (EXTERIOR / FLOOR PLAN / WALKTHROUGH / ARRIVAL / VASTU 3D)
+  // ── Mode Switching (EXTERIOR / FLOOR PLAN / WALKTHROUGH — zero duplicate tabs!)
   const setMode = async (mode, floorIdx = state.floor) => {
     if (state.room360) closeRoom360(true);
     if (state.mode === "walkthrough" && mode !== "walkthrough") {
       viewer.stopWalkthroughPath();
+      window.speechSynthesis?.cancel();
       walkAuto = false;
-      walkAutoBtn.textContent = "▶ Auto-Walk";
+      lastSpokenTag = "";
+      setBtnLabel(walkAutoBtn, "play", "Play Tour");
     }
     state.mode = mode;
     state.floor = Math.max(0, Math.min(levelsData.length - 1, floorIdx));
@@ -1257,13 +1394,21 @@ export async function mountShowcase3D(container, {
       b.setAttribute("aria-selected", String(k === mode));
     }
     extCard.hidden = mode !== "exterior";
-    arrivalStrip.hidden = mode !== "arrival";
+    arrivalStrip.hidden = true;
     walkHud.hidden = mode !== "walkthrough";
     brand.hidden = mode === "walkthrough";
-    floorPick.hidden = mode === "walkthrough";
+    // Show floor dropdown ONLY in Floor Plan cutaway mode (Exterior already has the floor card!)
+    floorPick.hidden = mode !== "cutaway";
+    timeWrap.hidden = mode === "walkthrough";
+    cadDock.hidden = mode === "walkthrough";
+    if (mode === "walkthrough") {
+      secPop.hidden = true;
+      measPop.hidden = true;
+      schedDrawer.hidden = true;
+    }
     drawFloorMenu();
 
-    if (mode !== "vastu") viewer.clearVastu();
+    viewer.clearVastu();
 
     if (mode === "exterior") {
       hotspotLayer.innerHTML = "";
@@ -1286,14 +1431,17 @@ export async function mountShowcase3D(container, {
       askCard.hidden = false;
       summaryCard.hidden = true;
       lastChapIdx = -1;
+      lastSpokenTag = "";
       walkWaypoints = buildWalkthroughWaypoints();
       renderWalkthroughDots();
+      walkAuto = true;
+      setBtnLabel(walkAutoBtn, "pause", "Pause");
       viewer.startWalkthroughPath(walkWaypoints, {
         onProgress: (t, isAuto) => {
           walkFill.style.width = `${(t * 100).toFixed(1)}%`;
           if (walkAuto !== isAuto) {
             walkAuto = isAuto;
-            walkAutoBtn.textContent = walkAuto ? "❚❚ Pause" : "▶ Auto-Walk";
+            setBtnLabel(walkAutoBtn, walkAuto ? "pause" : "play", walkAuto ? "Pause" : "Play Tour");
           }
           const idx = Math.min(walkWaypoints.length - 1, Math.round(t * (walkWaypoints.length - 1)));
           if (idx !== lastChapIdx) {
@@ -1307,47 +1455,21 @@ export async function mountShowcase3D(container, {
             void walkChap.offsetWidth;
             walkChap.classList.add("is-pop");
             walkDots.querySelectorAll(".sc-wdot").forEach((d) => d.classList.toggle("is-active", d.dataset.tag === wp.tag));
+            speakWaypoint(wp);
           }
-          if (t >= 0.945) {
+          if (t >= 0.96) {
             finaleWrap.hidden = false;
-          } else if (t < 0.90 && !finaleWrap.hidden) {
+          } else if (t < 0.92 && !finaleWrap.hidden) {
             finaleWrap.hidden = true;
             askCard.hidden = false;
             summaryCard.hidden = true;
           }
         },
       });
+      // Immediately start auto-walking with narration!
+      viewer.setWalkthroughAuto(true);
+      if (walkWaypoints[0]) speakWaypoint(walkWaypoints[0]);
       statusPill.textContent = "";
-    } else if (mode === "arrival") {
-      hotspotLayer.innerHTML = "";
-      hotspotEls = [];
-      viewer.highlightLevel(null);
-      drawArrivalStrip();
-      viewer.flyToViewpoint(state.arrivalView, roadVec, false);
-      viewer.setTimeOfDay(state.hour);
-      statusPill.textContent = "Select a viewpoint below to glide around the house";
-    } else if (mode === "vastu") {
-      hotspotLayer.innerHTML = "";
-      hotspotEls = [];
-      viewer.highlightLevel(null);
-      viewer.setMode("interior", state.floor);
-      viewer.setTimeOfDay(state.hour);
-      statusPill.textContent = "Loading Vastu 3D overlay…";
-      try {
-        state.vastu ||= await fetch(`${api}/plans/${planId}/vastu3d`).then((r) => {
-          if (!r.ok) throw new Error(`HTTP ${r.status}`);
-          return r.json();
-        });
-        if (!disposed && state.mode === "vastu") {
-          viewer.setVastu(state.vastu, state.floor);
-          const here = state.vastu.rooms.filter((r) => r.level === state.floor);
-          const off = here.filter((r) => r.target).length;
-          statusPill.textContent = `Vastu ${state.vastu.score.toFixed(0)}/100 · ${here.length} rooms · ${off ? `${off} suggested improvements` : "well aligned"}`;
-        }
-      } catch (err) {
-        statusPill.textContent = `Vastu overlay unavailable (${err.message})`;
-        toast?.(`Vastu placements could not be loaded (${err.message}).`);
-      }
     }
   };
 
@@ -1460,7 +1582,7 @@ export async function mountShowcase3D(container, {
     loading.textContent = `3D model could not be loaded (${err.message}).`;
   }
 
-  // Background fetch: enrich 360° modal captions with Interior Studio theme & furniture counts
+  // Background fetch: enrich 360° modal & walkthrough narration with Interior Studio themes
   fetch(`${api}/plans/${planId}/interiors`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (disposed || !d?.rooms) return;
     for (const r of d.rooms) {
@@ -1470,31 +1592,6 @@ export async function mountShowcase3D(container, {
       });
     }
     if (state.room360) renderRoomModalMeta();
-  }).catch(() => {});
-
-  // Background fetch: enable spoken architectural narration
-  fetch(`${api}/plans/${planId}/walkthrough`).then((r) => (r.ok ? r.json() : null)).then((d) => {
-    if (disposed || !d) return;
-    const lines = (d.narration || []).map((l) => l.text);
-    btnNar.disabled = !lines.length;
-    btnNar.addEventListener("click", () => {
-      if (!("speechSynthesis" in window)) return toast?.("Speech synthesis unavailable in this browser.");
-      if (state.narrating) {
-        speechSynthesis.cancel();
-        state.narrating = false;
-        btnNar.textContent = "Tour";
-        return;
-      }
-      speechSynthesis.cancel();
-      state.narrating = true;
-      btnNar.textContent = "Stop Tour";
-      lines.forEach((text, i) => {
-        const u = new SpeechSynthesisUtterance(text);
-        u.onstart = () => { statusPill.textContent = text; };
-        if (i === lines.length - 1) u.onend = () => { state.narrating = false; btnNar.textContent = "Tour"; };
-        speechSynthesis.speak(u);
-      });
-    });
   }).catch(() => {});
 
   return {

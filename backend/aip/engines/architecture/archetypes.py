@@ -199,6 +199,7 @@ class ArchetypePlanner:
         elders: bool = False,
         seed: int = 0,
         compact_stair: bool = False,
+        pool: str = "",
     ) -> None:
         self.env = envelope
         r = (road.cardinal if road is not None else Direction.N).value
@@ -229,8 +230,24 @@ class ArchetypePlanner:
         self.vastu_w = vastu_weight
         self.elders = elders
         self.seed = seed
+        self.pool = pool or ""
         self.beds = 3
         self.notes: list[tuple] = []
+
+    def _anchor_box(self, Wh: float, Dh: float, front_frac: float = 0.18, front_cap: float = 2.4) -> tuple[float, float]:
+        """Anchor the house cleanly inside (self.W, self.D). When a pool is
+        requested, keep the house flush to the front setback so the private
+        rear yard is maximised, and bias side margin on wide-shallow plots so a
+        side-yard pool also fits cleanly."""
+        gap = max(0.0, self.D - Dh)
+        v_top = self.D if self.pool else (self.D - min(gap * front_frac, front_cap))
+        v_off = v_top - Dh
+        side_gap = max(0.0, self.W - Wh)
+        if self.pool and gap < 5.2 and side_gap >= 5.2:
+            u_off = side_gap * 0.25
+        else:
+            u_off = side_gap * 0.5
+        return u_off, v_off
 
     # ------------------------------------------------------------ coordinates --
 
@@ -431,10 +448,7 @@ class ArchetypePlanner:
         v2 = db + dc
         v3 = Dh
 
-        gap = max(0.0, self.D - Dh)
-        v_top = self.D - min(gap * 0.18, 2.4)
-        u_off = (self.W - Wh) * 0.5
-        v_off = v_top - Dh
+        u_off, v_off = self._anchor_box(Wh, Dh, 0.18, 2.4)
 
         # Compact vestibule strictly capped at <= 1.78 m wide (NEVER a "room" or hotel hall!)
         vest_w = max(1.30, min(1.75, Wh * 0.145))
@@ -1702,10 +1716,7 @@ class ArchetypePlanner:
         if rem_d > 13.6:
             rem_d = 13.6
             Dh = dc + rem_d
-        gap = max(0.0, self.D - Dh)
-        v_top = self.D - min(gap * 0.18, 2.4)
-        u_off = (self.W - Wh) * 0.5
-        v_off = v_top - Dh
+        u_off, v_off = self._anchor_box(Wh, Dh, 0.18, 2.4)
         df = rem_d * 0.50
         db = rem_d - df
         v1, v2, v3 = db, db + dc, Dh
@@ -1928,10 +1939,7 @@ class ArchetypePlanner:
             if df < (2.45 if Dh < 6.4 else 2.85) or db < (2.65 if Dh < 6.4 else 3.0):
                 return None
 
-        gap = max(0.0, self.D - Dh)
-        v_top = self.D - min(gap * 0.15, 1.5)
-        u_off = (self.W - Wh) * 0.5
-        v_off = v_top - Dh
+        u_off, v_off = self._anchor_box(Wh, Dh, 0.15, 1.5)
         narrow_upper = self.W <= 6.2
 
         floors_out: list[list] = []
@@ -2201,11 +2209,16 @@ class ArchetypePlanner:
                         (cb is use_bath and db >= 3.22 and Wh - st_w - need_others >= mn_b2 + HARD_MIN_W[T.BATHROOM])
                         or (Wh - st_w - mn_b2 - need_others < 1.22 + HARD_MIN_W[T.BATHROOM])
                     ):
-                        vw = 1.56 if Wh - st_w - mn_b2 - need_others >= 1.56 else max(HARD_MIN_W[T.BATHROOM], min(1.85, Wh - st_w - mn_b2 - need_others))
+                        # When two bedrooms share the front band, extend Lobby past their seam
+                        # by >= 1.05 m so BOTH front bedrooms open directly off Lobby!
+                        fb0_end = next((a1 for (fp, a0, b0, a1, b1) in best_ftp if fp is front_b[0]), st_w + 1.1) if len(front_b) >= 2 else 0.0
+                        need_vw = max(1.56, fb0_end + 1.05 - st_w) if len(front_b) >= 2 else 1.56
+                        max_vw_avail = Wh - st_w - mn_b2 - need_others
+                        vw = min(need_vw, max_vw_avail) if max_vw_avail >= HARD_MIN_W[T.BATHROOM] else max(HARD_MIN_W[T.BATHROOM], min(1.85, max_vw_avail))
                         if vw >= HARD_MIN_W[T.BATHROOM] - 0.02:
                             lp = P(lob_t, vw * 1.25, name=lob_n, scale=self.min_scale)
                             lp.fixed_d = max(1.22, db - max(1.65, min(2.25, use_bath.area / vw)))
-                            r_items.append(([lp, use_bath], vw, HARD_MIN_W[T.BATHROOM], max(1.85, vw)))
+                            r_items.append(([lp, use_bath], vw, HARD_MIN_W[T.BATHROOM], max(2.65, vw)))
                             r_items.append((b2, min(mx_b2, max(mn_b2, b2.area / db)), mn_b2, mx_b2))
                         else:
                             return None
@@ -2576,7 +2589,12 @@ class ArchetypePlanner:
                     Wh = min(self.W, lo_w + (hi_w - lo_w) * cfg.width_frac)
                     Dh_max = min(self.D, self.cover / max(Wh, 1.0))
                     Dh_want = max(min_dh_3 if Dh_max >= min_dh_3 else 7.4, target_plate / max(Wh, 1.0))
-                    if self.D >= 11.4 and target_plate >= 95.0 and Dh_max >= 11.35:
+                    if self.pool and self.D >= 13.0:
+                        # Leave a contiguous rear band for the requested pool + deck.
+                        pool_need = 6.2 if self.pool == "family" else 5.2
+                        Dh_pool_cap = max(min_dh_3, self.D - pool_need)
+                        Dh_want = min(Dh_want, Dh_pool_cap)
+                    elif self.D >= 11.4 and target_plate >= 95.0 and Dh_max >= 11.35:
                         Dh_want = max(Dh_want, 11.35)
                     elif (self.compact_stair or self.W < 6.8) and self.D >= 9.4 and Dh_max >= self.D - 0.1:
                         Dh_want = max(Dh_want, self.D)

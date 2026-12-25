@@ -1493,13 +1493,15 @@ def _site(b: Builder, plan: FloorPlan, footprint, road: Vec2 | None) -> None:
     if footprint is not None:
         b.slab("site", "plinth", _poly_pts(footprint.buffer(0.15, join_style=2)), 0.0, PLINTH)
 
-    # Compound wall with a gate on the road.
-    minx, miny, maxx, maxy = plot.bounds
+    # Compound wall with a gate aligned cleanly with the main entrance door.
+    from aip.engines.experience.landscape import _gate as _landscape_gate
+
     ring = list(plot.exterior.coords)
     gate_c = None
     if road is not None:
-        cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
-        gate_c = Vec2(cx + road.x * (maxx - minx) / 2, cy + road.y * (maxy - miny) / 2)
+        gpt = _landscape_gate(plan, plot)
+        if gpt is not None:
+            gate_c = Vec2(gpt.x, gpt.y)
     for (xa, ya), (xb, yb) in zip(ring, ring[1:]):
         seg = LineString([(xa, ya), (xb, yb)])
         pieces = [seg]

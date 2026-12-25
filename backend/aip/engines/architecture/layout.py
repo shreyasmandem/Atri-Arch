@@ -1908,7 +1908,8 @@ class LayoutGenerator:
                                        north_angle=site.north_angle, prefer=self._vastu_direction,
                                        vastu_weight=self.brief.vastu.tradition_weight, elders=elders,
                                        seed=(self.config.seed or 0) + 17 * k,
-                                       compact_stair=self._compact_stair) for k in sides]
+                                       compact_stair=self._compact_stair,
+                                       pool=site.pool or "") for k in sides]
         partis = [PartiPlanner(outer or self._envelope, road, len(levels) > 1, cover=cover, side=k,
                                north_angle=site.north_angle, prefer=self._vastu_direction,
                                vastu_weight=self.brief.vastu.tradition_weight, elders=elders,
@@ -4699,12 +4700,59 @@ class LayoutGenerator:
                     fins = room.type.is_habitable and face in HOT_FACES
                     if fins:
                         room.metadata["shading_factor"] = max(float(room.metadata["shading_factor"]), 0.75)
+
+                    # Collision-safe placement: _place_doors() already cut MAIN_DOOR /
+                    # SLIDING_DOOR / DOOR openings on this wall, so never overlap them!
+                    wlen = max(wall.length, 0.1)
+                    pier = 0.25
+                    win_pos = 0.5
+                    win_w = width
+                    if wall.openings:
+                        # A glazed sliding door onto a balcony/verandah already supplies
+                        # daylight + ventilation across the wall; only add a side window
+                        # if a wide >= 1.0 m pier-separated span remains.
+                        has_sliding = any(o.kind is OpeningKind.SLIDING_DOOR for o in wall.openings)
+                        main_idx = next((idx for idx, o in enumerate(wall.openings) if o.kind is OpeningKind.MAIN_DOOR), None)
+                        if main_idx is not None:
+                            md = wall.openings[main_idx]
+                            new_md_pos = min(0.75, max(0.18, (0.35 + md.width / 2) / wlen))
+                            rem_start = new_md_pos * wlen + md.width / 2 + pier
+                            rem_len = (wlen - 0.25) - rem_start
+                            if rem_len >= 0.65:
+                                wall.openings[main_idx] = md.model_copy(update={"position": round(new_md_pos, 4)})
+                                win_w = min(width, rem_len)
+                                win_pos = (rem_start + win_w / 2) / wlen
+                            else:
+                                continue
+                        else:
+                            # Find the widest free interval on [0.25, wlen - 0.25] outside
+                            # every existing opening (+ 0.25 m masonry pier on each side).
+                            blocked = sorted(
+                                (max(0.25, o.position * wlen - o.width / 2 - pier),
+                                 min(wlen - 0.25, o.position * wlen + o.width / 2 + pier))
+                                for o in wall.openings
+                            )
+                            free_spans: list[tuple[float, float]] = []
+                            cur = 0.25
+                            for bs, be in blocked:
+                                if bs - cur > 0.05:
+                                    free_spans.append((cur, bs))
+                                cur = max(cur, be)
+                            if (wlen - 0.25) - cur > 0.05:
+                                free_spans.append((cur, wlen - 0.25))
+                            min_span = 1.0 if has_sliding else 0.60
+                            best = max(free_spans, key=lambda sp: sp[1] - sp[0], default=None)
+                            if best is None or (best[1] - best[0]) < min_span:
+                                continue
+                            win_w = min(width, best[1] - best[0])
+                            win_pos = ((best[0] + best[1]) / 2) / wlen
+
                     wall.openings.append(
                         Opening(
                             kind=kind,
                             wall_id=wall.id,
-                            position=0.5,
-                            width=round(width, 3),
+                            position=round(win_pos, 4),
+                            width=round(win_w, 3),
                             height=height,
                             sill_height=1.8 if wet_vent else 1.05 if kitchen else 0.9,
                             notes="fins" if fins else "",

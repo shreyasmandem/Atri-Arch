@@ -1636,20 +1636,20 @@ export class Viewer3D {
       const curIdx = Math.min(w.waypoints.length - 1, Math.floor(w.curT * (w.waypoints.length - 1) + 0.35));
       const curWp = w.waypoints[curIdx];
       if (w.auto) {
-        // Deliberate cinematic pacing: linger during full-room pans & wait smoothly as doors swing open
-        const doorSlow = this._doorSwinging ? 0.52 : 1.0;
-        const paceMul = (curWp?.sweep ? 0.58 : curWp?.slow ? 0.50 : curWp?.indoor ? 0.72 : 1.0) * (w.speed || 1.0) * doorSlow;
-        // Scale base rate by total waypoint count so larger homes still walk smoothly (~1.4s-2.2s per waypoint)
-        const baseRate = Math.min(0.019, Math.max(0.0095, 0.36 / Math.max(10, w.waypoints.length)));
+        // Deliberate cinematic pacing: linger during full-room sweeps & wait smoothly as doors open
+        const doorSlow = this._doorSwinging ? 0.50 : 1.0;
+        const paceMul = (curWp?.sweep ? 0.52 : curWp?.slow ? 0.48 : curWp?.indoor ? 0.70 : 1.0) * (w.speed || 1.0) * doorSlow;
+        // Scale base rate by waypoint count so multi-floor narrated tours stay calm (~2.4-3.2s per stop)
+        const baseRate = Math.min(0.013, Math.max(0.0055, 0.25 / Math.max(12, w.waypoints.length)));
         w.targetT = Math.min(1, w.targetT + dt * baseRate * paceMul);
         if (w.targetT >= 1) w.auto = false;
       }
-      w.curT += (w.targetT - w.curT) * Math.min(1, dt * 4.4);
+      w.curT += (w.targetT - w.curT) * Math.min(1, dt * 4.0);
       const t = Math.max(0, Math.min(1, w.curT));
       const pos = w.eyeCurve.getPoint(t);
       const look = w.lookCurve.getPoint(t);
       // Gentle natural walk cadence
-      pos.y += Math.sin(t * 96.0) * 0.009;
+      pos.y += Math.sin(t * 96.0) * 0.007;
       // Subtle living parallax when moving cursor
       const dir = look.clone().sub(pos);
       const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
@@ -1659,8 +1659,8 @@ export class Viewer3D {
       this.camera.position.copy(pos);
       this.camera.lookAt(targetLook);
 
-      // Smoothly adjust lens FOV (wide 70° interior lens reveals full rooms floor-to-ceiling!)
-      const wantFov = curWp?.indoor ? 70 : 50;
+      // Smoothly adjust lens FOV (wide 72° interior lens reveals full rooms floor-to-ceiling!)
+      const wantFov = curWp?.indoor ? 72 : 48;
       if (Math.abs(this.camera.fov - wantFov) > 0.12) {
         this.camera.fov += (wantFov - this.camera.fov) * 0.07;
         this.camera.updateProjectionMatrix();

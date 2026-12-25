@@ -1824,7 +1824,7 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     ["furniture", "Parts"],
     ["finishes", "Finishes"],
     ["designs", "Themes"],
-    ["chat", "Ask AI"],
+    ["chat", "Describe"],
   ];
 
   const renderFinishesTab = (panel) => {

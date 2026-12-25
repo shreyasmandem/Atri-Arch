@@ -2664,8 +2664,8 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 /* ── Bottom-Right Status Pill ───────────────────────────────────────── */
 .sc-status {
   position: absolute;
-  right: 16px;
-  bottom: 20px;
+  right: 20px;
+  bottom: 72px;
   z-index: 9;
   padding: 6px 12px;
   border-radius: 999px;
@@ -2850,37 +2850,40 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 
 .sc-wchap {
   position: absolute;
-  left: 20px;
-  bottom: 92px;
+  left: 16px;
+  bottom: 124px;
   display: grid;
   gap: 3px;
-  padding: 12px 16px;
+  padding: 13px 16px;
   border-radius: 14px;
-  background: linear-gradient(135deg, rgba(12, 11, 10, 0.72), rgba(12, 11, 10, 0.42));
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: linear-gradient(135deg, rgba(12, 11, 10, 0.78), rgba(12, 11, 10, 0.52));
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
   pointer-events: none;
-  max-width: 340px;
+  max-width: 430px;
 }
 .sc-wchap.is-pop { animation: sc-pop .38s cubic-bezier(.22,1,.36,1); }
 @keyframes sc-pop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .sc-wchap__eye { font: 600 9.5px/1 var(--ui); letter-spacing: 0.16em; color: #e2be84; text-transform: uppercase; }
-.sc-wchap__title { margin: 0; font: 500 28px/1.05 var(--display); color: #fff; }
+.sc-wchap__title { margin: 0; font: 500 26px/1.05 var(--display); color: #fff; }
 .sc-wchap__sub { font: 400 11.5px/1.25 var(--ui); color: rgba(237, 230, 220, 0.78); }
 
 .sc-wdock {
   position: absolute;
-  left: 274px;
+  left: 16px;
   right: 16px;
   bottom: 16px;
+  max-width: calc(100% - 32px);
+  box-sizing: border-box;
+  overflow: hidden;
   display: grid;
-  grid-template-columns: auto auto 1fr;
+  grid-template-columns: auto auto auto minmax(0, 1fr);
   align-items: center;
-  gap: 6px 12px;
-  padding: 9px 14px;
+  gap: 8px 10px;
+  padding: 10px 14px;
   border-radius: 16px;
-  background: rgba(14, 13, 12, 0.76);
+  background: rgba(14, 13, 12, 0.82);
   border: 1px solid rgba(255, 255, 255, 0.15);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
@@ -2924,21 +2927,19 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 .sc-wdots {
   grid-column: 1 / -1;
   display: flex;
-  gap: 5px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  flex-wrap: wrap;
+  gap: 4px;
 }
-.sc-wdots::-webkit-scrollbar { display: none; }
 .sc-wdot {
   flex: none;
   height: 22px;
-  padding: 0 9px;
+  padding: 0 7px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   background: rgba(255, 255, 255, 0.04);
   color: rgba(237, 230, 220, 0.72);
-  font: 600 9.5px/1 var(--ui);
-  letter-spacing: 0.06em;
+  font: 600 9px/1 var(--ui);
+  letter-spacing: 0.04em;
   cursor: pointer;
   transition: background .15s, color .15s, border-color .15s;
 }
@@ -3193,6 +3194,7 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 7px;
+  white-space: nowrap;
   cursor: pointer;
 }
 .sc-cad-mini:hover { background: rgba(255, 255, 255, 0.14); }
@@ -3287,3 +3289,117 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 .sc-sched__rn b { display: block; font-size: 12.5px; font-weight: 600; }
 .sc-sched__rn i { display: block; font-style: normal; font-size: 11px; color: rgba(245, 238, 224, 0.62); }
 .sc-sched__ra { font-size: 12.5px; font-weight: 700; color: #f8d48c; white-space: nowrap; }
+
+
+/* ═══ Bespoke SVG Icon Alignment & Narrated Walkthrough Subtitle Polish ═══ */
+.sc-cad-btn,
+.sc-cad-mini,
+.sc-wauto,
+.sc-wspd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.sc-cad-btn svg,
+.sc-cad-mini svg,
+.sc-wauto svg,
+.sc-wspd svg {
+  flex-shrink: 0;
+  opacity: 0.9;
+}
+.sc-wspd.is-active {
+  background: rgba(233, 196, 123, 0.2);
+  border-color: rgba(233, 196, 123, 0.65);
+  color: #f8d48c;
+}
+.sc-wnar {
+  margin: 8px 0 0;
+  max-width: 460px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: rgba(248, 241, 228, 0.88);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+.sc-wnar:empty { display: none; }
+
+
+/* ═══ Sleek Interactive Quick-Pick Pills, Collapsible Advanced Drawer & Live Plot Gate/Pool ═══ */
+.quick-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.qpill {
+  border: 1px solid rgba(245, 238, 224, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(245, 238, 224, 0.82);
+  font: 500 12px/1 var(--ui);
+  padding: 7px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.qpill:hover {
+  border-color: rgba(233, 196, 123, 0.55);
+  color: #fff;
+  background: rgba(233, 196, 123, 0.10);
+}
+.qpill.is-on {
+  background: #f4efe6;
+  border-color: #f4efe6;
+  color: #141210;
+  font-weight: 600;
+}
+
+.spec__adv {
+  margin-top: 8px;
+  border: 1px solid rgba(245, 238, 224, 0.12);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  overflow: hidden;
+}
+.spec__adv > summary {
+  padding: 12px 14px;
+  font: 500 12px/1.2 var(--ui);
+  letter-spacing: 0.04em;
+  color: rgba(245, 238, 224, 0.72);
+  cursor: pointer;
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.spec__adv > summary::-webkit-details-marker { display: none; }
+.spec__adv > summary::after {
+  content: "+";
+  font-size: 15px;
+  color: #e9c47b;
+}
+.spec__adv[open] > summary::after { content: "−"; }
+.spec__adv-body {
+  padding: 4px 14px 14px;
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid rgba(245, 238, 224, 0.08);
+}
+
+.pf-gate-line {
+  stroke: #e9c47b;
+  stroke-width: 4;
+  stroke-linecap: round;
+}
+.pf-t--gate {
+  fill: #e9c47b;
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-anchor: middle;
+}
+.pf-pool {
+  fill: rgba(114, 196, 214, 0.75);
+  stroke: #8fd6e6;
+  stroke-width: 1.2;
+  transition: all 0.25s ease;
+}

@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Atri Arch Studio</title>
-<meta name="description" content="Brief a house, watch a studio of architects and thirteen specialists design it, and defend the scheme they choose.">
+<meta name="description" content="Architectural floor plans, 3D models, interior layouts, Vastu compliance, and cost schedules from your plot dimensions.">
 <meta name="theme-color" content="#0b0a09">
 <link rel="preload" href="fonts/Archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
-<link rel="stylesheet" href="rabbit.css?v=r70">
+<link rel="stylesheet" href="rabbit.css?v=r74">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -97,7 +97,18 @@
     <form id="brief" class="spec" autocomplete="off" novalidate>
 
       <section class="spec__group" aria-labelledby="g-site">
-        <h2 class="spec__h" id="g-site">Site</h2>
+        <h2 class="spec__h" id="g-site">Site &amp; Plot</h2>
+
+        <div class="row row--stack">
+          <div class="quick-pills" id="plot-presets" role="group" aria-label="Common residential plot sizes">
+            <button type="button" class="qpill" data-w="25" data-d="40">25×40 ft</button>
+            <button type="button" class="qpill" data-w="30" data-d="40">30×40 ft</button>
+            <button type="button" class="qpill" data-w="30" data-d="50">30×50 ft</button>
+            <button type="button" class="qpill is-on" data-w="40" data-d="60">40×60 ft</button>
+            <button type="button" class="qpill" data-w="50" data-d="80">50×80 ft</button>
+            <button type="button" class="qpill" data-w="60" data-d="90">60×90 ft</button>
+          </div>
+        </div>
 
         <div class="row">
           <span class="row__k">Plot</span>
@@ -110,7 +121,7 @@
         </div>
 
         <div class="row">
-          <span class="row__k" id="k-road">Road on the</span>
+          <span class="row__k" id="k-road">Road facing</span>
           <div class="row__v">
             <div class="rose" id="direction-grid" role="radiogroup" aria-labelledby="k-road">
               <label class="dir-radio" data-val="NW"><input type="radio" name="road_direction" value="NW"><span>NW</span></label>
@@ -127,37 +138,24 @@
         </div>
 
         <div class="row">
-          <span class="row__k">Setbacks</span>
-          <div class="row__v row__v--trio">
-            <label class="num"><input type="number" name="setback_front" value="" placeholder="auto" step="0.5" min="0" aria-label="Front setback in metres"><i>m front</i></label>
-            <label class="num"><input type="number" name="setback_rear" value="" placeholder="auto" step="0.5" min="0" aria-label="Rear setback in metres"><i>m rear</i></label>
-            <label class="num"><input type="number" name="setback_side" value="" placeholder="auto" step="0.2" min="0" aria-label="Side setbacks in metres"><i>m sides</i></label>
-          </div>
-        </div>
-
-        <div class="row">
-          <label class="row__k" for="inp-levels">Storeys</label>
+          <span class="row__k">Storeys</span>
           <div class="row__v">
-            <select name="levels" id="inp-levels">
-              <option value="1">Ground only</option>
-              <option value="2" selected>Ground + 1</option>
-              <option value="3">Ground + 2</option>
-              <option value="4">Stilt + 3</option>
-            </select>
+            <input type="hidden" name="levels" id="inp-levels" value="2">
+            <div class="quick-pills" id="level-pills" role="radiogroup" aria-label="Number of storeys">
+              <button type="button" class="qpill" data-lv="1">Ground</button>
+              <button type="button" class="qpill is-on" data-lv="2">G + 1</button>
+              <button type="button" class="qpill" data-lv="3">G + 2</button>
+              <button type="button" class="qpill" data-lv="4">Stilt + 3</button>
+            </div>
           </div>
-        </div>
-
-        <div class="row">
-          <label class="row__k" for="inp-locality">City</label>
-          <div class="row__v"><input type="text" name="locality" id="inp-locality" value="Bengaluru, Karnataka" maxlength="120" class="text"></div>
         </div>
       </section>
 
       <section class="spec__group" aria-labelledby="g-prog">
-        <h2 class="spec__h" id="g-prog">Programme</h2>
+        <h2 class="spec__h" id="g-prog">Rooms</h2>
 
         <div class="row">
-          <span class="row__k">Rooms</span>
+          <span class="row__k">Layout</span>
           <div class="row__v row__v--pair">
             <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer bedroom">−</button><input type="number" name="bedrooms" id="inp-bedrooms" value="3" min="1" max="8" aria-label="Bedrooms"><button type="button" class="step" data-step="1" aria-label="One more bedroom">+</button><i>bedrooms</i></label>
             <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer bathroom">−</button><input type="number" name="bathrooms" id="inp-bathrooms" value="3" min="1" max="8" aria-label="Bathrooms"><button type="button" class="step" data-step="1" aria-label="One more bathroom">+</button><i>bathrooms</i></label>
@@ -165,21 +163,10 @@
         </div>
 
         <div class="row">
-          <label class="row__k" for="inp-kitchen">Kitchen</label>
-          <div class="row__v">
-            <select name="kitchen_type" id="inp-kitchen">
-              <option value="open_modular" selected>Open modular</option>
-              <option value="closed">Closed, traditional</option>
-              <option value="wet_dry">Wet and dry, separate</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="row">
-          <span class="row__k">Also</span>
+          <span class="row__k">Spaces</span>
           <div class="row__v">
             <div class="toggles">
-              <label class="amenity-chip is-checked"><input type="checkbox" name="amenity_pooja" value="1" checked><span>Pooja room</span></label>
+              <label class="amenity-chip is-checked"><input type="checkbox" name="amenity_pooja" value="1" checked><span>Pooja</span></label>
               <label class="amenity-chip is-checked"><input type="checkbox" name="amenity_dining" value="1" checked><span>Dining</span></label>
               <label class="amenity-chip"><input type="checkbox" name="amenity_study" value="1"><span>Study</span></label>
               <label class="amenity-chip is-checked"><input type="checkbox" name="amenity_utility" value="1" checked><span>Utility</span></label>
@@ -188,68 +175,40 @@
             </div>
           </div>
         </div>
-
-        <div class="row">
-          <span class="row__k">Living here</span>
-          <div class="row__v row__v--trio">
-            <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer adult">−</button><input type="number" name="occupant_adults" value="2" min="1" max="10" aria-label="Adults"><button type="button" class="step" data-step="1" aria-label="One more adult">+</button><i>adults</i></label>
-            <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer child">−</button><input type="number" name="occupant_children" value="1" min="0" max="8" aria-label="Children"><button type="button" class="step" data-step="1" aria-label="One more child">+</button><i>children</i></label>
-            <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer elder">−</button><input type="number" name="occupant_elders" value="1" min="0" max="6" aria-label="Elders"><button type="button" class="step" data-step="1" aria-label="One more elder">+</button><i>elders</i></label>
-          </div>
-        </div>
-
-        <div class="row">
-          <span class="row__k">Access</span>
-          <div class="row__v">
-            <label class="amenity-chip is-checked"><input type="checkbox" name="elderly_access" value="1" checked><span>Step-free for elders</span></label>
-          </div>
-        </div>
       </section>
 
       <section class="spec__group" aria-labelledby="g-out">
-        <h2 class="spec__h" id="g-out">Outdoors</h2>
+        <h2 class="spec__h" id="g-out">Lawn &amp; Pool</h2>
         <div class="row">
           <label class="row__k" for="inp-lawn">Lawn</label>
           <div class="row__v row__v--stack">
+            <div class="quick-pills" id="lawn-pills" role="group" aria-label="Lawn percentage presets">
+              <button type="button" class="qpill is-on" data-lawn="0">0%</button>
+              <button type="button" class="qpill" data-lawn="5">5%</button>
+              <button type="button" class="qpill" data-lawn="10">10%</button>
+              <button type="button" class="qpill" data-lawn="20">20%</button>
+              <button type="button" class="qpill" data-lawn="30">30%</button>
+            </div>
             <input type="range" class="stance" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-describedby="lawn-words">
             <span class="row__note" id="lawn-words" aria-live="polite">0% — No lawn (clean paved setbacks and walks around the house)</span>
           </div>
         </div>
         <div class="row">
-          <label class="row__k" for="inp-pool">Pool</label>
+          <span class="row__k">Pool</span>
           <div class="row__v">
-            <select name="pool" id="inp-pool">
-              <option value="" selected>No pool</option>
-              <option value="plunge">Plunge pool, about 3 × 6 m</option>
-              <option value="family">Family pool, about 4 × 8 m</option>
-              <option value="lap">Lap pool, about 2.5 × 14 m</option>
-            </select>
-          </div>
-        </div>
-      </section>
-
-      <section class="spec__group" aria-labelledby="g-money">
-        <h2 class="spec__h" id="g-money">Budget</h2>
-        <div class="row">
-          <label class="row__k" for="inp-budget">Ceiling</label>
-          <div class="row__v row__v--pair">
-            <label class="num num--wide"><i class="num__pre">₹</i><input type="number" name="budget" id="inp-budget" value="" placeholder="optional" min="0" step="50000"><i id="budget-words">no budget set</i></label>
-          </div>
-        </div>
-        <div class="row">
-          <label class="row__k" for="inp-finish-tier">Finish</label>
-          <div class="row__v">
-            <select name="finish_tier" id="inp-finish-tier">
-              <option value="standard">Standard</option>
-              <option value="premium" selected>Premium</option>
-              <option value="luxury">Luxury, bespoke</option>
-            </select>
+            <input type="hidden" name="pool" id="inp-pool" value="">
+            <div class="quick-pills" id="pool-pills" role="radiogroup" aria-label="Swimming pool">
+              <button type="button" class="qpill is-on" data-pool="">None</button>
+              <button type="button" class="qpill" data-pool="plunge">Plunge</button>
+              <button type="button" class="qpill" data-pool="family">Family</button>
+              <button type="button" class="qpill" data-pool="lap">Lap</button>
+            </div>
           </div>
         </div>
       </section>
 
       <section class="spec__group" aria-labelledby="g-vastu">
-        <h2 class="spec__h" id="g-vastu">Vastu</h2>
+        <h2 class="spec__h" id="g-vastu">Vastu &amp; Style</h2>
         <div class="row row--stack">
           <div class="seg" id="stance-scale" role="radiogroup" aria-labelledby="g-vastu">
             <label><input type="radio" name="vastu_slider" value="0"><span>Modern</span></label>
@@ -260,12 +219,8 @@
           </div>
           <p class="row__note" id="stance-note">Classical rules and modern building science carry equal weight.</p>
         </div>
-      </section>
-
-      <section class="spec__group" aria-labelledby="g-style">
-        <h2 class="spec__h" id="g-style">Style</h2>
         <div class="row">
-          <label class="row__k" for="inp-styles">Language</label>
+          <label class="row__k" for="inp-styles">Style</label>
           <div class="row__v">
             <select name="styles" id="inp-styles">
               <option value="tropical_modern" selected>Tropical modern</option>
@@ -282,13 +237,71 @@
         </div>
       </section>
 
+      <details class="spec__adv">
+        <summary>Optional details · Setbacks, Budget, Kitchen &amp; Family</summary>
+        <div class="spec__adv-body">
+          <div class="row">
+            <span class="row__k">Setbacks</span>
+            <div class="row__v row__v--trio">
+              <label class="num"><input type="number" name="setback_front" value="" placeholder="auto" step="0.5" min="0" aria-label="Front setback in metres"><i>m front</i></label>
+              <label class="num"><input type="number" name="setback_rear" value="" placeholder="auto" step="0.5" min="0" aria-label="Rear setback in metres"><i>m rear</i></label>
+              <label class="num"><input type="number" name="setback_side" value="" placeholder="auto" step="0.2" min="0" aria-label="Side setbacks in metres"><i>m sides</i></label>
+            </div>
+          </div>
+          <div class="row">
+            <label class="row__k" for="inp-locality">City</label>
+            <div class="row__v"><input type="text" name="locality" id="inp-locality" value="Bengaluru, Karnataka" maxlength="120" class="text"></div>
+          </div>
+          <div class="row">
+            <label class="row__k" for="inp-kitchen">Kitchen</label>
+            <div class="row__v">
+              <select name="kitchen_type" id="inp-kitchen">
+                <option value="open_modular" selected>Open modular</option>
+                <option value="closed">Closed, traditional</option>
+                <option value="wet_dry">Wet and dry, separate</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <label class="row__k" for="inp-budget">Budget</label>
+            <div class="row__v row__v--pair">
+              <label class="num num--wide"><i class="num__pre">₹</i><input type="number" name="budget" id="inp-budget" value="" placeholder="optional" min="0" step="50000"><i id="budget-words">no budget set</i></label>
+            </div>
+          </div>
+          <div class="row">
+            <label class="row__k" for="inp-finish-tier">Finish</label>
+            <div class="row__v">
+              <select name="finish_tier" id="inp-finish-tier">
+                <option value="standard">Standard</option>
+                <option value="premium" selected>Premium</option>
+                <option value="luxury">Luxury, bespoke</option>
+              </select>
+            </div>
+          </div>
+          <div class="row">
+            <span class="row__k">Family</span>
+            <div class="row__v row__v--trio">
+              <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer adult">−</button><input type="number" name="occupant_adults" value="2" min="1" max="10" aria-label="Adults"><button type="button" class="step" data-step="1" aria-label="One more adult">+</button><i>adults</i></label>
+              <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer child">−</button><input type="number" name="occupant_children" value="1" min="0" max="8" aria-label="Children"><button type="button" class="step" data-step="1" aria-label="One more child">+</button><i>children</i></label>
+              <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer elder">−</button><input type="number" name="occupant_elders" value="1" min="0" max="6" aria-label="Elders"><button type="button" class="step" data-step="1" aria-label="One more elder">+</button><i>elders</i></label>
+            </div>
+          </div>
+          <div class="row">
+            <span class="row__k">Access</span>
+            <div class="row__v">
+              <label class="amenity-chip is-checked"><input type="checkbox" name="elderly_access" value="1" checked><span>Step-free for elders</span></label>
+            </div>
+          </div>
+        </div>
+      </details>
+
       <div class="go">
         <p class="go__sum" id="sum-line">216 m² plot · 3 bedrooms · ₹65 lakh · Vastu balanced</p>
         <button type="submit" class="btn btn--cream btn--go" id="convene">
-          <span class="convene__title-text">Convene the studio</span>
+          <span class="convene__title-text">Generate plans</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
         </button>
-        <p class="go__fine" id="convene-sub">13 specialists · 3 schemes · costs nothing to run</p>
+        <p class="go__fine" id="convene-sub">3 floor-plan options · 2D CAD, 3D walkthrough & cost schedule</p>
       </div>
     </form>
 
@@ -364,39 +377,39 @@
   </div>
 
   <div class="explain" aria-label="How it works">
-    <h2 class="explain__h">From a sentence to a set of drawings, in about a minute</h2>
+    <h2 class="explain__h">From plot dimensions to CAD drawings and 3D walkthrough</h2>
     <ol class="steps">
-      <li class="step-card"><span class="step-card__n">01</span><b>Say it your way</b><p>Plot size in feet or metres, road side, floors, rooms - and anything you'd love. The studio asks only for what you left out.</p><i class="viz viz--type" aria-hidden="true"><em></em></i></li>
-      <li class="step-card"><span class="step-card__n">02</span><b>Three schemes, drawn live</b><p>Living in front, a dining hub at the heart, the stair stacked floor to floor, every bedroom by its bath. Three real schemes, drawn as the studio works them out.</p><i class="viz viz--plan" aria-hidden="true"><em></em><em></em><em></em><em></em></i></li>
-      <li class="step-card"><span class="step-card__n">03</span><b>Thirteen specialists argue</b><p>The engineer, the architects and their specialists - code, structure, daylight, airflow, Vastu, cost - argue over every scheme, then pick one and say why.</p><i class="viz viz--talk" aria-hidden="true"><em></em><em></em><em></em></i></li>
-      <li class="step-card"><span class="step-card__n">04</span><b>Explore, then change it</b><p>Walk the 3D house, switch facades and colours, watch the breeze move through it - then change anything: tap a suggestion or say it, and the studio redraws.</p><i class="viz viz--air" aria-hidden="true"><em></em><em></em><em></em></i></li>
+      <li class="step-card"><span class="step-card__n">01</span><b>Enter plot & programme</b><p>Set plot width, depth, road side, setbacks, floors, rooms, lawn share, and Vastu preference.</p><i class="viz viz--type" aria-hidden="true"><em></em></i></li>
+      <li class="step-card"><span class="step-card__n">02</span><b>Measured floor plans</b><p>Three code-checked schemes with proper room proportions, aligned staircases, and zero wasted corridors.</p><i class="viz viz--plan" aria-hidden="true"><em></em><em></em><em></em><em></em></i></li>
+      <li class="step-card"><span class="step-card__n">03</span><b>Engineering & Vastu</b><p>Verified against NBC 2016 room sizes, setbacks, daylight, cross-ventilation, Vastu zones, and itemised BOQ.</p><i class="viz viz--talk" aria-hidden="true"><em></em><em></em><em></em></i></li>
+      <li class="step-card"><span class="step-card__n">04</span><b>3D, interiors & CAD export</b><p>Slice sections, measure in 3D, customise every room in 360°, walk through with narration, and export DXF or GLB.</p><i class="viz viz--air" aria-hidden="true"><em></em><em></em><em></em></i></li>
     </ol>
 
     <div class="show">
       <div class="show__head">
-        <h2 class="explain__h">Everything a client meeting needs</h2>
-        <p class="show__lede">Real output for the house above, not mock-ups: measured drawings, a solved breeze, a model you can walk, a priced bill of quantities.</p>
+        <h2 class="explain__h">Built for real residential planning</h2>
+        <p class="show__lede">Measured 2D drawings, live 3D section cuts, sun studies, room-by-room interiors, and itemised cost estimates.</p>
       </div>
       <div class="show__grid">
-        <figure class="tile tile--plan"><img src="demo/plan.svg" alt="Ground floor plan of the demo house" loading="lazy"><figcaption><b>Drawings</b><span>Plans, elevations, sections, roof and site - DXF for your CAD.</span></figcaption></figure>
-        <figure class="tile tile--air"><div class="tile__live" id="show-air"></div><figcaption><b>Airflow</b><span>The breeze solved through every floor; stuffy rooms flagged.</span></figcaption></figure>
+        <figure class="tile tile--plan"><img src="demo/plan.svg" alt="Ground floor plan of the demo house" loading="lazy"><figcaption><b>CAD Drawings</b><span>Floor plans, elevations, sections, and site plan — exportable to DXF & SVG.</span></figcaption></figure>
+        <figure class="tile tile--air"><div class="tile__live" id="show-air"></div><figcaption><b>Daylight & Airflow</b><span>Cross-ventilation and seasonal sun-path analysis across every level.</span></figcaption></figure>
         <figure class="tile tile--facts"><div class="facts">
-          <div><b>13</b><span>specialists review every scheme</span></div>
-          <div><b>3</b><span>schemes, ranked by consensus</span></div>
-          <div><b>84+</b><span>exterior and colour combinations per plan</span></div>
-          <div><b>₹</b><span>itemised cost, phased cash-flow</span></div>
-        </div><figcaption><b>Decided in the open</b><span>Every score explained; every conflict negotiated, not averaged.</span></figcaption></figure>
+          <div><b>3</b><span>ranked architectural schemes per brief</span></div>
+          <div><b>360°</b><span>isolated room interior studio</span></div>
+          <div><b>DXF</b><span>AutoCAD & 3D GLB downloads</span></div>
+          <div><b>₹</b><span>itemised BOQ & area schedule</span></div>
+        </div><figcaption><b>Transparent specifications</b><span>Every room dimension, setback, and cost line computed from actual geometry.</span></figcaption></figure>
       </div>
     </div>
 
-    <div class="board">
-      <h2 class="explain__h">The committee</h2>
+    <div class="board" hidden>
+      <h2 class="explain__h">Specialists</h2>
       <ol class="board__grid" id="board-grid"></ol>
     </div>
 
     <div class="cta">
-      <h2 class="cta__h">Start with a sentence.</h2>
-      <button type="button" class="btn btn--cream cta__go" id="cta-go">Describe your home</button>
+      <h2 class="cta__h">Start with your plot size.</h2>
+      <button type="button" class="btn btn--cream cta__go" id="cta-go">Create floor plan</button>
     </div>
   </div>
 </section>
@@ -485,6 +498,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r82" type="module"></script>
+<script src="studio.js?v=r86" type="module"></script>
 </body>
 </html>

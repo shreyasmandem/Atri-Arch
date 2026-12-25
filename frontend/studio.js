@@ -169,7 +169,7 @@ function backToBrief() {
     btn.classList.remove("is-loading");
     btn.disabled = false;
     const txt = btn.querySelector(".convene__title-text");
-    if (txt) txt.textContent = "Convene the studio";
+    if (txt) txt.textContent = "Generate plans";
   }
   const up = $("review-btn");
   if (up) { up.classList.remove("is-loading"); up.disabled = false; }
@@ -221,15 +221,27 @@ function renderBrief() {
       : `${lawnPct}% of the plot kept as lawn, about ${lawnSize} ${lawnUnit}`);
   setText("stance-note", stance[2]);
   setText("sum-line", `${unit === "ft" ? `${Math.round(rw * rd)} sq ft` : `${Math.round(w * d)} m²`} plot · ${beds} bed · ${budget ? `₹${lakh(budget)}` : "no set budget"} · Vastu ${stance[0].toLowerCase()}`);
-  drawPlot({ w, d, rw, rd, unit, road, levels, lawn,
+  const pool = v("pool") || "";
+  drawPlot({ w, d, rw, rd, unit, road, levels, lawn, pool,
     ...(() => { const sb = autoSetbacks(w * d, +v("setback_front") || null, +v("setback_rear") || null, +v("setback_side") || null, Math.min(w, d));
       return { front: sb[0], rear: sb[1], side: sb[2] }; })() });
+  // Keep interactive preset pills synced with form values!
+  document.querySelectorAll("#plot-presets .qpill").forEach((b) => {
+    b.classList.toggle("is-on", unit === "ft" && Math.round(rw) === +b.dataset.w && Math.round(rd) === +b.dataset.d);
+  });
+  document.querySelectorAll("#level-pills .qpill").forEach((b) => {
+    b.classList.toggle("is-on", +b.dataset.lv === levels);
+  });
+  document.querySelectorAll("#lawn-pills .qpill").forEach((b) => {
+    b.classList.toggle("is-on", +b.dataset.lawn === lawnPct);
+  });
+  document.querySelectorAll("#pool-pills .qpill").forEach((b) => {
+    b.classList.toggle("is-on", (b.dataset.pool || "") === pool);
+  });
 }
 
-// The plot to scale: boundary, setback envelope, the road on its side, the
-// floors stacked behind, dimensions and a north point. Geometry is set with
-// CSS-transitionable attributes so a change of input redraws smoothly.
-function drawPlot({ w, d, rw = w, rd = d, unit = "m", road, levels, front, rear, side, lawn = 0 }) {
+// The plot to scale: boundary, setback envelope, gate on road side, pool & lawn preview.
+function drawPlot({ w, d, rw = w, rd = d, unit = "m", road, levels, front, rear, side, lawn = 0, pool = "" }) {
   const svg = $("plot-svg");
   if (!svg) return;
   const VW = 420, VH = 340, M = 56;
@@ -254,6 +266,8 @@ function drawPlot({ w, d, rw = w, rd = d, unit = "m", road, levels, front, rear,
       <rect class="pf-lawn" />
       <text class="pf-t pf-t--lawn"></text>
       <rect class="pf-env" />
+      <rect class="pf-pool" />
+      <g class="pf-gate"></g>
       <g class="pf-road"></g>
       <g class="pf-dims">
         <line class="pf-dim" data-d="w" /><text class="pf-t" data-d="w"></text>
@@ -266,10 +280,50 @@ function drawPlot({ w, d, rw = w, rd = d, unit = "m", road, levels, front, rear,
   }
   const set = (el, a) => { for (const [n, val] of Object.entries(a)) el.setAttribute(n, typeof val === "number" ? val.toFixed(1) : val); };
   set(svg.querySelector(".pf-plot"), { x: x0, y: y0, width: pw, height: pd });
+
+  // Reserve the requested lawn band (and rear pool strip when chosen) cleanly so the house envelope never overlaps them.
+  const back = road.includes("N") ? "b" : road.includes("S") ? "t" : road.includes("E") ? "l" : "r";
+  const across = back === "t" || back === "b";
+  const depth = (across ? pd : pw) * Math.min(1, Math.max(0, lawn));
+  const poolReserve = pool ? Math.max(depth, Math.min((across ? pd : pw) * 0.24, (pool === "lap" ? 3.8 : 4.6) * k)) : depth;
+  const ex0 = x0 + Math.max(inset.l * k, back === "l" ? poolReserve + 4 : 0);
+  const ey0 = y0 + Math.max(inset.t * k, back === "t" ? poolReserve + 4 : 0);
+  const ex1 = x0 + pw - Math.max(inset.r * k, back === "r" ? poolReserve + 4 : 0);
+  const ey1 = y0 + pd - Math.max(inset.b * k, back === "b" ? poolReserve + 4 : 0);
   set(svg.querySelector(".pf-env"), {
-    x: x0 + inset.l * k, y: y0 + inset.t * k,
-    width: Math.max(0, pw - (inset.l + inset.r) * k), height: Math.max(0, pd - (inset.t + inset.b) * k),
+    x: ex0, y: ey0, width: Math.max(0, ex1 - ex0), height: Math.max(0, ey1 - ey0),
   });
+
+  // Gate marker centered on the primary road-facing compound wall!
+  const gateG = svg.querySelector(".pf-gate");
+  gateG.innerHTML = "";
+  const gw = Math.min(28, Math.max(14, 3.6 * k));
+  const mkGate = (x1, y1, x2, y2, tx, ty) => {
+    const l = document.createElementNS("http://www.w3.org/2000/svg", "line");
+    set(l, { x1, y1, x2, y2, class: "pf-gate-line" });
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "text");
+    set(t, { x: tx, y: ty, class: "pf-t pf-t--gate" });
+    t.textContent = "GATE";
+    gateG.append(l, t);
+  };
+  if (has("N")) mkGate(x0 + pw / 2 - gw / 2, y0, x0 + pw / 2 + gw / 2, y0, x0 + pw / 2, y0 + 11);
+  else if (has("S")) mkGate(x0 + pw / 2 - gw / 2, y0 + pd, x0 + pw / 2 + gw / 2, y0 + pd, x0 + pw / 2, y0 + pd - 5);
+  else if (has("E")) mkGate(x0 + pw, y0 + pd / 2 - gw / 2, x0 + pw, y0 + pd / 2 + gw / 2, x0 + pw - 16, y0 + pd / 2 + 3);
+  else if (has("W")) mkGate(x0, y0 + pd / 2 - gw / 2, x0, y0 + pd / 2 + gw / 2, x0 + 16, y0 + pd / 2 + 3);
+
+  // Live pool preview in the rear yard when selected
+  const poolRect = svg.querySelector(".pf-pool");
+  if (pool && poolRect) {
+    const dims = pool === "lap" ? [2.5, 10] : pool === "family" ? [4, 8] : [3, 6];
+    const plW = Math.min((across ? dims[1] : dims[0]) * k * 0.72, pw * 0.6);
+    const plH = Math.min((across ? dims[0] : dims[1]) * k * 0.72, pd * 0.36);
+    const bandD = Math.max(poolReserve, across ? plH + 10 : plW + 10);
+    const px = back === "l" ? x0 + Math.max(6, (bandD - plW) / 2) : back === "r" ? x0 + pw - Math.max(6 + plW, (bandD + plW) / 2) : x0 + pw / 2 - plW / 2;
+    const py = back === "t" ? y0 + Math.max(6, (bandD - plH) / 2) : back === "b" ? y0 + pd - Math.max(6 + plH, (bandD + plH) / 2) : y0 + pd / 2 - plH / 2;
+    set(poolRect, { x: px, y: py, width: plW, height: plH, rx: 3, opacity: 0.92 });
+  } else if (poolRect) {
+    set(poolRect, { opacity: 0, width: 0, height: 0 });
+  }
 
   // Upper floors, stacked behind like sheets on a table.
   const floors = svg.querySelector(".pf-floors");
@@ -312,9 +366,6 @@ function drawPlot({ w, d, rw = w, rd = d, unit = "m", road, levels, front, rear,
   // The lawn asked for, at its true share of the plot: a band across the back,
   // away from the road, the way the studio lays the garden out (ground_cover).
   const lw = svg.querySelector(".pf-lawn"), lt = svg.querySelector(".pf-t--lawn");
-  const back = road.includes("N") ? "b" : road.includes("S") ? "t" : road.includes("E") ? "l" : "r";
-  const across = back === "t" || back === "b";
-  const depth = (across ? pd : pw) * Math.min(1, Math.max(0, lawn));
   const r = {
     t: [x0, y0, pw, depth], b: [x0, y0 + pd - depth, pw, depth],
     l: [x0, y0, depth, pd], r: [x0 + pw - depth, y0, depth, pd],
@@ -345,6 +396,27 @@ function initBrief() {
     unit = next;
     renderBrief();
   }));
+  // Quick-pick interactive pills: Plot presets, Storeys, Lawn %, and Pool!
+  f.querySelectorAll("#plot-presets .qpill").forEach((b) => b.addEventListener("click", () => {
+    const ftRadio = f.querySelector('input[name="plot_unit"][value="ft"]');
+    if (ftRadio && !ftRadio.checked) { ftRadio.checked = true; unit = "ft"; }
+    f.elements.plot_width.value = b.dataset.w;
+    f.elements.plot_depth.value = b.dataset.d;
+    renderBrief();
+  }));
+  f.querySelectorAll("#level-pills .qpill").forEach((b) => b.addEventListener("click", () => {
+    f.elements.levels.value = b.dataset.lv;
+    renderBrief();
+  }));
+  f.querySelectorAll("#lawn-pills .qpill").forEach((b) => b.addEventListener("click", () => {
+    f.elements.lawn_share.value = b.dataset.lawn;
+    renderBrief();
+  }));
+  f.querySelectorAll("#pool-pills .qpill").forEach((b) => b.addEventListener("click", () => {
+    f.elements.pool.value = b.dataset.pool;
+    renderBrief();
+  }));
+
   // Steppers: the − and + beside a number.
   f.querySelectorAll(".step").forEach((b) => b.addEventListener("click", () => {
     const input = b.parentElement.querySelector("input");
@@ -567,7 +639,7 @@ async function initHome() {
         ]);
         S.committee = c.committee || [];
         setText("ledger-cost", (h.total_model_cost_usd || 0).toFixed(2));
-        setText("convene-sub", `${S.committee.length || 13} specialists · 3 schemes · costs nothing to run`);
+        setText("convene-sub", "3 schemes · 2D CAD plans, 3D model, Vastu & BOQ");
         const critStat = $("convene-critics-status");
         if (critStat) {
           critStat.textContent = `${S.committee.length} PARALLEL CRITICS ARMED`;
@@ -735,8 +807,8 @@ async function onSubmit(e, preset = null) {
       btn.classList.remove("is-loading");
       btn.disabled = false;
       const txt = btn.querySelector(".convene__title-text");
-      if (txt) txt.textContent = "Convene the studio";
-      setText("convene-sub", `${S.committee.length || 13} specialists · 3 schemes · costs nothing to run`);
+      if (txt) txt.textContent = "Generate plans";
+      setText("convene-sub", "3 schemes · 2D CAD plans, 3D model, Vastu & BOQ");
       if (dot) dot.dataset.tone = "ok";
       if (note) {
         note.dataset.tone = "ok";
@@ -2297,7 +2369,7 @@ async function renderModel() {
   const url = `${API}/plans/${id}/model.glb?${q}`;
 
   try {
-    const { mountShowcase3D } = await import("./showcase3d.js?v=sc10");
+    const { mountShowcase3D } = await import("./showcase3d.js?v=sc12");
     if (S.view !== "model" || S.activeId !== id) return;
     S.viewer = await mountShowcase3D(p, {
       api: API,
@@ -2338,9 +2410,6 @@ async function renderExterior() {
   stage.append(cap);
   const elevHead = el("div", "exw__elevhead");
   elevHead.append(el("h3", "ex__h", "Elevations"));
-  const open3d = el("button", "ghost-btn", "Open in 3D"); open3d.type = "button";
-  open3d.addEventListener("click", () => showView("model"));
-  elevHead.append(open3d);
   const elev = el("div", "exw__elev");
   side.append(stage, elevHead, elev);
   wrap.append(card, side);
@@ -3675,7 +3744,7 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
     };
   };
 
-  const TABS = [["designs", "Designs"], ["colours", "Colours"], ["customise", "Customise"], ["chat", "Ask AI"]];
+  const TABS = [["designs", "Designs"], ["colours", "Colours"], ["customise", "Customise"], ["chat", "Describe"]];
   const draw = () => {
     const s = list[Math.max(0, list.findIndex((x) => x.id === pal.id))];
     if (!s) return;

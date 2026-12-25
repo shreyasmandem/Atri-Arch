@@ -80,7 +80,24 @@ DRIVE_HALF = 1.6
 POOL_DECK = 0.9
 
 
+def main_door_point(plan: FloorPlan) -> Vec2 | None:
+    """Centre of the ground-floor main entrance door, or None if not found."""
+    from aip.domain.plan import OpeningKind
+
+    ground = plan.level_at(0) if plan.levels else None
+    if ground is None:
+        return None
+    for wall in ground.walls:
+        for op in wall.openings:
+            if op.kind is OpeningKind.MAIN_DOOR:
+                return wall.point_at(op.position)
+    return None
+
+
 def _gate(plan: FloorPlan, plot):
+    """Place the front compound gate on the road edge aligned directly with the
+    house's main entrance door (clamped safely inside plot corners), so the
+    driveway runs straight from the street gate to the front steps."""
     from shapely.geometry import Point
 
     road = road_vector(plan)
@@ -88,7 +105,15 @@ def _gate(plan: FloorPlan, plot):
         return None
     minx, miny, maxx, maxy = plot.bounds
     cx, cy = (minx + maxx) / 2, (miny + maxy) / 2
-    return Point(cx + road.x * (maxx - minx) / 2, cy + road.y * (maxy - miny) / 2)
+    door = main_door_point(plan)
+    pad = min(2.2, (maxx - minx) * 0.28, (maxy - miny) * 0.28)
+    if abs(road.y) >= abs(road.x):
+        gx = max(minx + pad, min(maxx - pad, door.x)) if door is not None else cx
+        gy = maxy if road.y > 0 else miny
+        return Point(gx, gy)
+    gx = maxx if road.x > 0 else minx
+    gy = max(miny + pad, min(maxy - pad, door.y)) if door is not None else cy
+    return Point(gx, gy)
 
 
 class _PoolSite:

@@ -816,12 +816,43 @@ def site_plan_svg(plan: FloorPlan, *, style: DrawingStyle | None = None) -> str:
 
     canvas.polygon(site.boundary, fill="#eef2ec", stroke=style.wall_stroke, width=2.0)
 
-    from aip.domain.geometry import shrink_polygon
+    # True directional setback envelope (front on road side, rear opposite, side setbacks on flanks).
+    road = site.road_directions[0] if site.road_directions else Direction.N
+    r_str = road.value
+    inset_n = site.setback_front if "N" in r_str else (site.setback_rear if "S" in r_str else site.setback_left)
+    inset_s = site.setback_front if "S" in r_str else (site.setback_rear if "N" in r_str else site.setback_right)
+    inset_w = site.setback_front if "W" in r_str else (site.setback_rear if "E" in r_str else site.setback_left)
+    inset_e = site.setback_front if "E" in r_str else (site.setback_rear if "W" in r_str else site.setback_right)
 
-    setback = min(site.setback_front, site.setback_rear, site.setback_left, site.setback_right)
-    envelope = shrink_polygon(site.boundary, setback)
-    if envelope:
-        canvas.polygon(envelope, fill="none", stroke=style.accent, width=1.1, extra='stroke-dasharray="7 5"')
+    # The lawn as asked, paved terrace/walks, and aligned driveway (landscape.ground_cover).
+    from aip.engines.experience.landscape import (
+        POOL_NAMES,
+        _gate as _landscape_gate,
+        ground_cover,
+        main_door_point,
+        pool_rect,
+        road_vector,
+        simple_parts,
+    )
+    from shapely.geometry import Polygon as SPoly
+
+    cover = ground_cover(plan)
+    for g in simple_parts(cover["lawn"]):
+        canvas.polygon([Vec2(x, y) for x, y in list(g.exterior.coords)[:-1]], fill="#cfe0c4", opacity=0.92)
+    for g in simple_parts(cover["paved"]):
+        canvas.polygon([Vec2(x, y) for x, y in list(g.exterior.coords)[:-1]], fill="#e8e2d8", stroke="#c9c1b3", width=0.5)
+    for g in simple_parts(cover.get("drive")):
+        canvas.polygon([Vec2(x, y) for x, y in list(g.exterior.coords)[:-1]], fill="#d4cec4", stroke="#9e9589", width=0.7)
+
+    # Draw dashed setback envelope ABOVE paving/lawn so it always stays legible.
+    if box.max_x - box.min_x > inset_w + inset_e and box.max_y - box.min_y > inset_s + inset_n:
+        env_pts = [
+            Vec2(box.min_x + inset_w, box.min_y + inset_s),
+            Vec2(box.max_x - inset_e, box.min_y + inset_s),
+            Vec2(box.max_x - inset_e, box.max_y - inset_n),
+            Vec2(box.min_x + inset_w, box.max_y - inset_n),
+        ]
+        canvas.polygon(env_pts, fill="none", stroke=style.accent, width=1.1, extra='stroke-dasharray="7 5"')
 
     ground = plan.level_at(0)
     if ground:
@@ -829,17 +860,8 @@ def site_plan_svg(plan: FloorPlan, *, style: DrawingStyle | None = None) -> str:
             canvas.polygon(
                 room.polygon,
                 fill=style.wall_fill if not room.type.is_outdoor else "#d7e4d2",
-                opacity=0.9 if not room.type.is_outdoor else 0.6,
+                opacity=0.92 if not room.type.is_outdoor else 0.65,
             )
-
-    # The lawn as asked and the paved terrace round the house (landscape.ground_cover).
-    from aip.engines.experience.landscape import POOL_NAMES, ground_cover, pool_rect, simple_parts
-
-    cover = ground_cover(plan)
-    for g in simple_parts(cover["lawn"]):
-        canvas.polygon([Vec2(x, y) for x, y in list(g.exterior.coords)[:-1]], fill="#cfe0c4", opacity=0.9)
-    for g in simple_parts(cover["paved"]):
-        canvas.polygon([Vec2(x, y) for x, y in list(g.exterior.coords)[:-1]], fill="#e4ded3", stroke="#c9c1b3", width=0.5)
 
     pool = pool_rect(plan)
     if pool is not None:
@@ -849,8 +871,31 @@ def site_plan_svg(plan: FloorPlan, *, style: DrawingStyle | None = None) -> str:
         c = rect.centroid
         canvas.text(Vec2(c.x, c.y), POOL_NAMES[kind].upper(), size=8.5, weight="700", fill="#1f4f59")
 
+    # Draw the front compound GATE aligned with the house's main entrance door!
+    plot_poly = SPoly([(p.x, p.y) for p in site.boundary]).buffer(0)
+    gpt = _landscape_gate(plan, plot_poly)
+    if gpt is not None:
+        gw = 1.8
+        if abs(gpt.y - box.max_y) < 0.25 or abs(gpt.y - box.min_y) < 0.25:
+            canvas.line(Vec2(gpt.x - gw, gpt.y), Vec2(gpt.x + gw, gpt.y), "#ffffff", 4.0)
+            canvas.line(Vec2(gpt.x - gw, gpt.y), Vec2(gpt.x + gw, gpt.y), style.accent, 2.2)
+            lbl_y = gpt.y + (0.45 if abs(gpt.y - box.max_y) < 0.25 else -0.55)
+            canvas.text(Vec2(gpt.x, lbl_y), "GATE", size=7.5, weight="700", fill=style.accent)
+        else:
+            canvas.line(Vec2(gpt.x, gpt.y - gw), Vec2(gpt.x, gpt.y + gw), "#ffffff", 4.0)
+            canvas.line(Vec2(gpt.x, gpt.y - gw), Vec2(gpt.x, gpt.y + gw), style.accent, 2.2)
+            lbl_x = gpt.x + (0.65 if abs(gpt.x - box.max_x) < 0.25 else -0.65)
+            canvas.text(Vec2(lbl_x, gpt.y), "GATE", size=7.5, weight="700", fill=style.accent)
+
+    door_pt = main_door_point(plan)
+    if door_pt is not None:
+        rv = road_vector(plan) or Vec2(0.0, 1.0)
+        # Draw a crisp accent entry threshold on the facade and place ENTRY on the bright driveway.
+        tx, ty = -rv.y * 0.55, rv.x * 0.55
+        canvas.line(Vec2(door_pt.x - tx, door_pt.y - ty), Vec2(door_pt.x + tx, door_pt.y + ty), style.accent, 2.8)
+        canvas.text(Vec2(door_pt.x + rv.x * 0.65, door_pt.y + rv.y * 0.65), "ENTRY", size=7.0, weight="700", fill=style.accent)
+
     # Road on the approach side.
-    road = site.road_directions[0] if site.road_directions else Direction.N
     _draw_road(canvas, box, road, style)
 
     canvas.text(
