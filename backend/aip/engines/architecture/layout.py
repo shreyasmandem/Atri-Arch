@@ -1745,7 +1745,14 @@ class LayoutGenerator:
                 else 0.0
             )
             plan.metadata["_lead"] = lead
-            scored.append((exact + lead - _QUALITY_WEIGHT * min(6.0, _severity(plan.metadata["quality"])), breakdown, plan))
+            # When the client asked for 0% (or tiny) lawn, penalize plans that leave huge
+            # unrequested empty yard instead of filling the legal buildable setback envelope!
+            under_pen = 0.0
+            if self._footprint_area and float(getattr(self.brief.site, "garden_share", 0.0) or 0.0) <= 0.05:
+                fill_ratio = plan.footprint_area / max(self._footprint_area, 1.0)
+                if fill_ratio < 0.78:
+                    under_pen = min(0.48, (0.78 - fill_ratio) * 1.6)
+            scored.append((exact + lead - under_pen - _QUALITY_WEIGHT * min(6.0, _severity(plan.metadata["quality"])), breakdown, plan))
             spine_clean += not plan.metadata["guardrail"]
         # Most of the time goes to searching; the rest is kept for repairing the
         # near-misses the search leaves (see `_repair`).
@@ -1909,7 +1916,8 @@ class LayoutGenerator:
                                        vastu_weight=self.brief.vastu.tradition_weight, elders=elders,
                                        seed=(self.config.seed or 0) + 17 * k,
                                        compact_stair=self._compact_stair,
-                                       pool=site.pool or "") for k in sides]
+                                       pool=site.pool or "",
+                                       lawn_share=float(getattr(site, "garden_share", 0.0) or 0.0)) for k in sides]
         partis = [PartiPlanner(outer or self._envelope, road, len(levels) > 1, cover=cover, side=k,
                                north_angle=site.north_angle, prefer=self._vastu_direction,
                                vastu_weight=self.brief.vastu.tradition_weight, elders=elders,
@@ -2011,10 +2019,8 @@ class LayoutGenerator:
                 made += 1
                 clean_yielded += not plan.metadata.get("guardrail")
                 yield plan
-        # Tier 2 fallback ONLY when hall-centric residential planners yielded fewer
-        # than 3 clean plans (so straight hotel-corridor spine plans NEVER crowd out
-        # real residential plans on standard plots).
-        if clean_yielded < 3:
+        # Tier 2 fallback ONLY when hall-centric residential planners yielded ZERO clean plans.
+        if clean_yielded == 0:
             for p_sp in planners:
                 for v in variants():
                     try:
@@ -2027,8 +2033,10 @@ class LayoutGenerator:
                     made += 1
                     clean_yielded += not plan.metadata.get("guardrail")
                     yield plan
-        # Tier 3 emergency fallback: corridor planner only if nothing else held.
-        if clean_yielded < 2:
+        # Tier 3 emergency fallback: corridor planner ONLY on ultra-narrow slot plots (< 5.2 m)
+        # where a hall-centric layout physically cannot fit — NEVER on normal residential plots!
+        narrow_slot = outer is not None and min(outer.width, outer.height) < 5.2
+        if clean_yielded == 0 and narrow_slot:
             corridors = []
             for k in sides:
                 cp = CorridorPlanner(outer or self._envelope, road, len(levels) > 1, outer=outer, side=k)
@@ -3167,14 +3175,19 @@ class LayoutGenerator:
             {RoomType.HOME_THEATRE: 1} if bedrooms_in(base) >= 4
             else {RoomType.STUDY: 1, RoomType.HOME_THEATRE: 1, RoomType.LIBRARY: 1}
         )
-        # Never over-stuff extras past what the lawn & pool leave open!
+        # Never over-stuff extras past what the lawn & pool leave open, and never dump
+        # 10 random unrequested rooms onto a 3-BHK (keep auto-extras focused & residential so
+        # primary rooms stay generous instead of turning into 16 skinny slots!).
         plate_budget = want if (lawn > 0.0 or self.brief.site.pool) else footprint
         fill_to = 0.92 * plate_budget if too_much_lawn else FILL_TARGET * footprint
-        while not filled and max(grown.target) * 1.08 < fill_to and pending:
+        max_auto_extras = 4 if plot_area < 450.0 else 6
+        while not filled and max(grown.target) * 1.08 < fill_to and pending and len(added) < max_auto_extras:
             kind, area, label, why = pending.pop(0)
             # When the client asked for no lawn ("full house inside plot"), skip punching an
-            # open-air courtyard hole out of the footprint — keep the ground plate full house.
-            if lawn <= 0.08 and kind is RoomType.COURTYARD:
+            # open-air courtyard/verandah hole out of the footprint — keep the ground plate full house.
+            if lawn <= 0.08 and kind in (RoomType.COURTYARD, RoomType.VERANDAH):
+                continue
+            if plot_area < 450.0 and kind in (RoomType.GARAGE, RoomType.GYM, RoomType.LIBRARY):
                 continue
             if any(r.type is kind for r in base):
                 continue
@@ -3216,7 +3229,7 @@ class LayoutGenerator:
         coverage = self._footprint_cap() or footprint
         goal_fill = min(0.95 * coverage, 0.97 * footprint, 0.97 * want)
         gap = goal_fill / 1.08 - grown.target[0]
-        if gap > 8.0 and auto and lawn > 0.08:
+        if gap > 8.0 and auto and (lawn > 0.08 or plot_area >= 450.0):
             # Only allocate modest verandah / courtyard past enclosed rooms when a garden exists;
             # on 0% lawn plots keep the full plate enclosed indoors!
             pin = 0 if levels > 1 else None
