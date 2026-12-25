@@ -431,12 +431,23 @@ const RULES = [
   [/^plaster$|compound_wall|concrete_band|roof_plate|roof_screed|stone_sill/, "plaster", 0.55],
 ];
 
+// Physical micro-relief depth in metres for tangent-space screen-derivative bump:
+// kept subtle (0.4 mm - 4 mm) so masonry/fluting catches sunlight cleanly while wood & fabric stay silky.
+const BUMP_STRENGTH = {
+  brick: 0.0040, stone: 0.0036, slate: 0.0042, fluted: 0.0034, tile: 0.0032, tiles: 0.0028,
+  timber: 0.0008, herringbone: 0.0010, concrete: 0.0012, corten: 0.0014, gravel: 0.0022,
+  paving: 0.0018, grass: 0.0018, subway: 0.0016, wainscot: 0.0018, seam: 0.0015,
+  terrazzo: 0.0006, marble: 0.0004, plaster: 0.0005, limewash: 0.0005,
+  fabric: 0.0006, rug_weave: 0.0012, drape: 0.0010, lawn: 0.0016, water: 0.0012,
+};
+
 const baked = {};
 function texture(kind) {
   return (baked[kind] ||= bake(PATTERNS[kind].fn()));
 }
 
-/** Give a model's material its real surface, if it is one we know. Idempotent. */
+/** Give a model's material its real surface with triplanar albedo, roughness &
+ *  screen-space bump relief (preserving Blender smooth vertex normals). Idempotent. */
 export function dress(mat) {
   if (!mat || mat.userData.dressed || !mat.isMeshStandardMaterial) return;
   const rule = RULES.find(([re]) => re.test(mat.name || ""));
@@ -445,30 +456,53 @@ export function dress(mat) {
   const [, kind, k] = rule;
   const tex = texture(kind);
   const scale = 1 / PATTERNS[kind].size;
+  const bump = (BUMP_STRENGTH[kind] ?? 0.08) * k;
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.triMap = { value: tex };
     sh.uniforms.triScale = { value: scale };
     sh.uniforms.triK = { value: k };
+    sh.uniforms.triBump = { value: bump };
     sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vTriP;")
-      .replace("#include <fog_vertex>", "#include <fog_vertex>\n  vTriP = (modelMatrix * vec4(transformed, 1.0)).xyz;");
+      .replace("#include <common>", "#include <common>\nvarying vec3 vTriP;\nvarying vec3 vTriN;")
+      .replace("#include <fog_vertex>", "#include <fog_vertex>\n  vTriP = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vTriN = normalize(mat3(modelMatrix) * objectNormal);");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D triMap;\nuniform float triScale;\nuniform float triK;\nvarying vec3 vTriP;")
+      .replace("#include <common>", `#include <common>
+uniform sampler2D triMap;
+uniform float triScale;
+uniform float triK;
+uniform float triBump;
+varying vec3 vTriP;
+varying vec3 vTriN;
+float sampleTriH(vec3 pos, vec3 wn) {
+  vec3 w = pow(abs(wn), vec3(6.0));
+  w /= max(w.x + w.y + w.z, 1e-5);
+  vec3 p = pos * triScale;
+  return texture2D(triMap, vec2(p.z, -p.y)).r * w.x
+       + texture2D(triMap, p.xz).r * w.y
+       + texture2D(triMap, vec2(p.x, -p.y)).r * w.z;
+}`)
       .replace("#include <map_fragment>", `#include <map_fragment>
-  {
-    // The face's own normal, from how its world position changes across the
-    // pixel: the model is flat-shaded and may carry no normals at all.
-    vec3 w = pow(abs(normalize(cross(dFdx(vTriP), dFdy(vTriP)))), vec3(8.0));
-    w /= (w.x + w.y + w.z);
-    vec3 p = vTriP * triScale;
-    float d = texture2D(triMap, vec2(p.z, -p.y)).r * w.x
-            + texture2D(triMap, p.xz).r * w.y
-            + texture2D(triMap, vec2(p.x, -p.y)).r * w.z;
-    diffuseColor.rgb *= mix(1.0, 0.3 + 1.4 * d, triK);
-  }`)
-      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\n  roughnessFactor = clamp(roughnessFactor + (0.5 - texture2D(triMap, vTriP.xz * triScale).r) * 0.2 * triK, 0.04, 1.0);");
+  float triH = sampleTriH(vTriP, normalize(vTriN));
+  diffuseColor.rgb *= mix(1.0, 0.34 + 1.32 * triH, triK);`)
+      .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
+  roughnessFactor = clamp(roughnessFactor + (0.5 - triH) * 0.24 * triK, 0.04, 1.0);`)
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+  if (triBump > 0.001) {
+    vec3 vPos = -vViewPosition;
+    vec3 dPdx = dFdx(vPos);
+    vec3 dPdy = dFdy(vPos);
+    vec3 r1 = cross(dPdy, normal);
+    vec3 r2 = cross(normal, dPdx);
+    float det = dot(dPdx, r1);
+    if (abs(det) > 1e-8) {
+      float dhx = dFdx(triH);
+      float dhy = dFdy(triH);
+      vec3 surfGrad = sign(det) * (dhx * r1 + dhy * r2);
+      normal = normalize(abs(det) * normal - triBump * surfGrad);
+    }
+  }`);
   };
-  mat.customProgramCacheKey = () => `tri-${kind}`;
+  mat.customProgramCacheKey = () => `tri-pbr2-${kind}`;
   mat.needsUpdate = true;
 }
 

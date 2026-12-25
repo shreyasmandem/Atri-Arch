@@ -599,6 +599,52 @@ def _try_place(
             if best is not None:
                 break
 
+    # Tall wardrobes should step down to a clean solid wall (1.8 m / 1.5 m)
+    # rather than blocking a bedroom window or crowding the foot of the bed.
+    if "wardrobe" in item.id and (best is None or best[0] < -1.0):
+        for alt_w in (1.8, 1.5):
+            if alt_w >= item.width:
+                continue
+            for name, start, end, normal in _wall_runs(room):
+                length = (end - start).length
+                if length < alt_w + 0.08:
+                    continue
+                unit = (end - start).normalised()
+                along_x = abs(unit.x) > 0.5
+                rotation = _rotation_for(normal)
+                w = alt_w if along_x else item.depth
+                d = item.depth if along_x else alt_w
+                steps = max(6, int(length / 0.12))
+                for step in range(steps + 1):
+                    centre_along = start + unit * ((step / steps) * length)
+                    offset = (d if along_x else w) / 2
+                    centre = centre_along + normal * offset
+                    candidate = BoundingBox(
+                        centre.x - w / 2, centre.y - d / 2, centre.x + w / 2, centre.y + d / 2
+                    )
+                    clearance = _clearance_zone(candidate, normal, item.front_clearance, item.side_clearance)
+                    if not _inside(candidate, box) or not _inside(clearance, box):
+                        continue
+                    if collides(candidate, candidate):
+                        continue
+                    score = _score_position(item, room, candidate, name, normal, windows, placed, box, brief, obstacles)
+                    for existing in placed:
+                        if _overlaps(clearance, existing.footprint):
+                            score -= 0.3
+                    if best is None or score > best[0]:
+                        best = (
+                            score,
+                            PlacedFurniture(
+                                item_id=item.id, name=item.name,
+                                x=round(centre.x, 3), y=round(centre.y, 3), rotation=rotation,
+                                width=alt_w, depth=item.depth, height=item.height,
+                                cost=round(item.cost * (alt_w / max(item.width, 0.5)), 0),
+                                against_wall=name,
+                                facing=_facing_label(normal),
+                                notes=(item.notes + f" Sized to {alt_w:.1f} m for solid wall.").strip(),
+                            ),
+                        )
+
     return best[1] if best else None
 
 
@@ -619,15 +665,21 @@ def _score_position(
     centre = candidate.centre
 
     # Prefer a solid wall behind tall/wall-mounted fixtures, not a window.
+    # Check the FULL candidate footprint (not just centre) so wide wardrobes & TVs
+    # never slide half-way across an exterior window!
     on_window = any(
-        min(a.x, b.x) - 0.3 <= centre.x <= max(a.x, b.x) + 0.3
-        and min(a.y, b.y) - 0.3 <= centre.y <= max(a.y, b.y) + 0.3
+        candidate.min_x < max(a.x, b.x) + 0.08
+        and candidate.max_x > min(a.x, b.x) - 0.08
+        and candidate.min_y < max(a.y, b.y) + 0.42
+        and candidate.max_y > min(a.y, b.y) - 0.42
         for a, b, _ in windows
     )
     if "tv" in item.id or "media" in item.id or "screen" in item.id:
-        score += 0.4 if not on_window else -3.0
-    elif any(k in item.id for k in ("bed", "sofa", "wardrobe", "tall_unit", "fridge", "mandir", "mirror", "dresser")):
-        score += 0.0 if not on_window else -1.40
+        score += 0.4 if not on_window else -3.8
+    elif any(k in item.id for k in ("wardrobe", "tall_unit", "fridge", "mandir", "mirror", "dresser")):
+        score += 0.2 if not on_window else -3.5
+    elif any(k in item.id for k in ("bed", "sofa")):
+        score += 0.0 if not on_window else -1.60
 
     # Desks want daylight in front, and north light specifically to avoid glare.
     if "desk" in item.id and windows:

@@ -6,7 +6,7 @@
    ═══════════════════════════════════════════════════════════════════════ */
 
 import { icon } from "./icons.js?v=i2";
-import { swatch as texSwatch } from "./materials.js?v=m7";
+import { swatch as texSwatch } from "./materials.js?v=m8";
 import { roomThumb } from "./thumbs.js?v=p6";
 import { Viewer3D } from "./viewer3d.js?v=p19";
 

@@ -459,6 +459,7 @@ async def get_model_glb(
     design: str | None = Query(default=None, description="Facade design language; the recommended one if omitted"),
     interior_theme: str | None = Query(default=None, max_length=60, description="Preview a specific interior theme without saving"),
     interior_mode: bool = Query(default=False, description="Render full Interior Studio room materials, ceilings & drapery"),
+    blender: bool = Query(default=False, description="Apply headless Blender edge-bevel & weighted-normal studio pass"),
     irev: str | None = Query(default=None, max_length=32, description="Interior studio revision cache-buster"),
 ) -> Response:
     """Binary glTF for the 3D viewer, VR walkthrough and AR placement."""
@@ -470,6 +471,10 @@ async def get_model_glb(
         palette_id=palette, colour_text=colours, design_id=design,
         interior_theme=interior_theme, interior_mode=interior_mode,
     )
+    if blender:
+        from aip.engines.experience.blender_assets import refine_glb_with_blender
+
+        data = await asyncio.to_thread(refine_glb_with_blender, data)
     cache = SVG_CACHE if (interior_theme and not irev) else "no-cache"
     return Response(
         content=data,

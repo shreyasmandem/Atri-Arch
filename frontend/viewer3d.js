@@ -8,17 +8,19 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m7";
+import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m9";
 import { iconHTML } from "./icons.js?v=i2";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-// A neutral "photo studio" environment, generated in code so nothing extra
-// has to be downloaded: a warm ceiling glow, a cool sky side, a dark floor.
+// Rich architectural photo-studio + sky reflection dome for crisp PBR highlights
+// on Blender-sculpted curves, brushed brass, honed marble, ceramic & architectural glass.
 export function studioEnvironment(renderer) {
   const env = new THREE.Scene();
-  const room = new THREE.Mesh(new THREE.BoxGeometry(20, 12, 20),
-    new THREE.MeshBasicMaterial({ color: 0x8a8580, side: THREE.BackSide }));
-  env.add(room);
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(24, 24, 16),
+    new THREE.MeshBasicMaterial({ color: 0x9aa9bc, side: THREE.BackSide })
+  );
+  env.add(dome);
   const panel = (color, intensity, w, h, pos, rot) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h),
       new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(intensity), side: THREE.DoubleSide }));
@@ -26,15 +28,19 @@ export function studioEnvironment(renderer) {
     m.rotation.set(...rot);
     env.add(m);
   };
-  panel(0xfff1dc, 4.0, 12, 8, [0, 5.9, 0], [Math.PI / 2, 0, 0]);
-  panel(0xbcd0ff, 1.6, 10, 6, [-9.9, 2, 0], [0, Math.PI / 2, 0]);
-  panel(0xfff6ea, 2.2, 8, 5, [9.9, 2.5, 3], [0, -Math.PI / 2, 0]);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(20, 20), new THREE.MeshBasicMaterial({ color: 0x1a1816 }));
+  // Overhead warm daylight key softbox + crisp sun disc + cool sky fill + warm horizon bounce
+  panel(0xfff4e2, 4.6, 14, 10, [0, 7.5, 0], [Math.PI / 2, 0, 0]);
+  panel(0xffe0b2, 7.5, 5, 5, [10, 8.5, 8], [Math.PI / 3, -Math.PI / 4, 0]);
+  panel(0xb8d4ff, 2.2, 14, 7, [-11, 3.2, -2], [0, Math.PI / 2, 0]);
+  panel(0xfff1dc, 2.6, 11, 6, [11, 3.0, 4], [0, -Math.PI / 2, 0]);
+  panel(0xe8d9c4, 1.5, 16, 5, [0, 1.8, -11], [0, 0, 0]);
+  panel(0xd8c8b4, 1.4, 16, 5, [0, 1.8, 11], [0, Math.PI, 0]);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), new THREE.MeshBasicMaterial({ color: 0x3b352d }));
   floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -5.9;
+  floor.position.y = -6.5;
   env.add(floor);
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const tex = pmrem.fromScene(env, 0.04).texture;
+  const tex = pmrem.fromScene(env, 0.035).texture;
   pmrem.dispose();
   return tex;
 }
@@ -85,10 +91,11 @@ export class Viewer3D {
     r.toneMappingExposure = 1.0;
     this.hemi = new THREE.HemisphereLight(0xf4ead8, 0x221c16, 0.7);
     scene.add(this.hemi);
-    const sun = (this.sun = new THREE.DirectionalLight(0xfff1dc, 2.1));
+    const sun = (this.sun = new THREE.DirectionalLight(0xfff1dc, 2.15));
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    sun.shadow.bias = -0.0005;
+    sun.shadow.bias = -0.0004;
+    sun.shadow.normalBias = 0.024;
     scene.add(sun, sun.target);
     const fill = (this.fill = new THREE.DirectionalLight(0xbcd0ff, 0.45));
     fill.position.set(-1, 0.6, -0.8);
@@ -188,9 +195,21 @@ export class Viewer3D {
       for (const mat of [].concat(o.material)) {
         if (mat && mat.transparent) {
           o.castShadow = false; mat.depthWrite = false;
-          if (mat.name === "glass") this.panes.push(mat);
+          if (mat.name === "glass") {
+            mat.roughness = Math.min(mat.roughness ?? 0.08, 0.06);
+            mat.metalness = Math.max(mat.metalness ?? 0.0, 0.14);
+            mat.envMapIntensity = 1.85;
+            this.panes.push(mat);
+          }
         }
-        if (mat && mat.name === "pool_water") this.waterMats.push(mat);
+        if (mat && mat.name === "pool_water") {
+          mat.roughness = 0.08;
+          mat.envMapIntensity = 1.7;
+          this.waterMats.push(mat);
+        }
+        if (mat && /^(ceramic|brass|metal|int_metal|gate_steel)/.test(mat.name || "")) {
+          mat.envMapIntensity = 1.4;
+        }
         if (mat && mat.name === "fire_glow") this.fireMats.push(mat);
         if (mat && mat.emissive && mat.emissive.getHex() !== 0) {
           o.castShadow = false;

@@ -14,7 +14,7 @@
    • VASTU 3D: One-click 3D Vastu mandala overlay on any floor.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { Viewer3D } from "./viewer3d.js?v=p20";
+import { Viewer3D } from "./viewer3d.js?v=p22";
 import { icon } from "./icons.js?v=i2";
 
 const el = (tag, cls, text) => {
@@ -255,9 +255,9 @@ export async function mountShowcase3D(container, {
 
   const topRight = el("div", "sc-top-r");
   const dlGlb = el("a", "sc-glass-btn sc-glass-btn--ico");
-  dlGlb.href = `${api}/plans/${planId}/model.glb?interior_mode=true`;
+  dlGlb.href = `${api}/plans/${planId}/model.glb?interior_mode=true&blender=1`;
   dlGlb.download = "";
-  dlGlb.title = "Download 3D GLB model";
+  dlGlb.title = "Download Blender-refined 3D GLB model";
   dlGlb.append(icon("download"), document.createTextNode("GLB"));
 
   topRight.append(dlGlb);

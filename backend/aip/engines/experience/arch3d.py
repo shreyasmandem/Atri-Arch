@@ -358,19 +358,51 @@ class Palette:
 # ---------------------------------------------------------------------------
 
 
+def _compute_normals(verts: np.ndarray, faces: np.ndarray) -> np.ndarray:
+    """Compute per-vertex normals from incident triangles (crisp flat normals
+    for unmerged architectural faces, smooth averages where vertices are shared)."""
+    v = np.asarray(verts, dtype=np.float64)
+    f = np.asarray(faces, dtype=np.int64)
+    norms = np.zeros_like(v)
+    if len(f):
+        v0 = v[f[:, 0]]
+        v1 = v[f[:, 1]]
+        v2 = v[f[:, 2]]
+        fn = np.cross(v1 - v0, v2 - v0)
+        np.add.at(norms, f[:, 0], fn)
+        np.add.at(norms, f[:, 1], fn)
+        np.add.at(norms, f[:, 2], fn)
+    lens = np.linalg.norm(norms, axis=1, keepdims=True)
+    bad = (lens[:, 0] < 1e-10)
+    norms = norms / np.maximum(lens, 1e-10)
+    if np.any(bad):
+        norms[bad] = np.array([0.0, 1.0, 0.0])
+    return norms
+
+
 class Builder:
-    """Collects triangles per (node, material) and emits a glTF scene."""
+    """Collects triangles & vertex normals per (node, material) and emits a glTF scene."""
 
     def __init__(self, palette: Palette) -> None:
         self.p = palette
-        self.buckets: dict[tuple[str, str], list[tuple[np.ndarray, np.ndarray]]] = defaultdict(list)
+        self.buckets: dict[tuple[str, str], list[tuple[np.ndarray, np.ndarray, np.ndarray]]] = defaultdict(list)
         # Animated sub-assemblies (doors, sliding gates): pivot_id -> {group, origin, items}
         self.pivots: dict[str, dict[str, Any]] = {}
         self._pivot_seq = 0
 
-    def add(self, node: str, mat: str, verts: np.ndarray, faces: np.ndarray) -> None:
+    def add(
+        self,
+        node: str,
+        mat: str,
+        verts: np.ndarray,
+        faces: np.ndarray,
+        normals: np.ndarray | None = None,
+    ) -> None:
         if len(faces):
-            self.buckets[(node, mat)].append((verts, faces))
+            v = np.asarray(verts, dtype=np.float64)
+            f = np.asarray(faces, dtype=np.int64)
+            n = np.asarray(normals, dtype=np.float64) if normals is not None else _compute_normals(v, f)
+            self.buckets[(node, mat)].append((v, f, n))
 
     def new_pivot(self, group: str, tag: str, origin: tuple[float, float, float]) -> str:
         """Register a local transform pivot (for hinged doors & sliding gates)."""
@@ -505,12 +537,18 @@ class Builder:
         for (node, key), parts in sorted(self.buckets.items()):
             mat = self.p.m[key]
             pbr = _pbr(key)
-            verts, faces, offset = [], [], 0
-            for v, f in parts:
+            verts, faces, norms, offset = [], [], [], 0
+            for v, f, n in parts:
                 verts.append(v)
                 faces.append(f + offset)
+                norms.append(n)
                 offset += len(v)
-            mesh = trimesh.Trimesh(np.vstack(verts), np.vstack(faces), process=False)
+            mesh = trimesh.Trimesh(
+                np.vstack(verts),
+                np.vstack(faces),
+                vertex_normals=np.vstack(norms),
+                process=False,
+            )
             mesh.visual = trimesh.visual.TextureVisuals(material=pbr)
             group = node.split("/")[0]
             if group not in parents:
@@ -533,12 +571,18 @@ class Builder:
             for key, parts in pv["buckets"].items():
                 mat = self.p.m[key]
                 pbr = _pbr(key)
-                verts, faces, offset = [], [], 0
+                verts, faces, norms, offset = [], [], [], 0
                 for v, f in parts:
                     verts.append(v)
                     faces.append(f + offset)
+                    norms.append(_compute_normals(v, f))
                     offset += len(v)
-                mesh = trimesh.Trimesh(np.vstack(verts), np.vstack(faces), process=False)
+                mesh = trimesh.Trimesh(
+                    np.vstack(verts),
+                    np.vstack(faces),
+                    vertex_normals=np.vstack(norms),
+                    process=False,
+                )
                 mesh.visual = trimesh.visual.TextureVisuals(material=pbr)
                 label = f"{group}/{pid}/{mat.name}/{key}".replace("/", "__")
                 scene.add_geometry(mesh, node_name=label, geom_name=label,
@@ -1373,30 +1417,38 @@ def _pool(b: Builder, rect) -> None:
     # The water clear of the tiles by a few millimetres, so no face is shared.
     b.box("site", "pool_water", ((x0 + x1) / 2, (0.026 + WATER) / 2, -(y0 + y1) / 2),
           (x1 - x0 - 0.13, WATER - 0.026, y1 - y0 - 0.13))
-    # Two loungers on the deck, along the long side, clear of the coping.
+    # Two sculpted Blender teak & linen sun loungers on the deck, facing the pool water.
+    from aip.engines.experience.blender_assets import stamp_asset
+
     along_x = (x1 - x0) >= (y1 - y0)
     mid = (COPE + d) / 2
     for k in (0.3, 0.62):
         if along_x:
             p = Vec2(x0 + (x1 - x0) * k, y1 + mid)
-            size, base = (0.55, 0.07, 1.75), (0.45, 0.2, 1.5)
+            if not stamp_asset(b, "site", "sun_lounger", (p.x, DECK, -p.y), (0.68, 0.72, 1.85), math.pi):
+                b.box("site", "timber", (p.x, DECK + 0.1, -p.y), (0.45, 0.2, 1.5))
+                b.box("site", "linen", (p.x, DECK + 0.235, -p.y), (0.55, 0.07, 1.75))
         else:
             p = Vec2(x1 + mid, y0 + (y1 - y0) * k)
-            size, base = (1.75, 0.07, 0.55), (1.5, 0.2, 0.45)
-        b.box("site", "timber", (p.x, DECK + 0.1, -p.y), base)
-        b.box("site", "linen", (p.x, DECK + 0.235, -p.y), size)
+            if not stamp_asset(b, "site", "sun_lounger", (p.x, DECK, -p.y), (0.68, 0.72, 1.85), math.pi / 2):
+                b.box("site", "timber", (p.x, DECK + 0.1, -p.y), (1.5, 0.2, 0.45))
+                b.box("site", "linen", (p.x, DECK + 0.235, -p.y), (1.75, 0.07, 0.55))
 
 
 def _boundary(b: Builder, kind: str, a: Vec2, c: Vec2, mid: Vec2, length: float, yaw: float) -> None:
     """One run of the boundary: a full wall (plaster, stone, brick), a low
-    wall under a clipped hedge, or a low wall under a metal grille."""
+    wall under a sculpted Blender hedge, or a low wall under a metal grille."""
     if kind == "hedge":
+        from aip.engines.experience.blender_assets import stamp_asset
+
         b.box("site", "compound", (mid.x, 0.3, -mid.y), (length, 0.6, 0.22), yaw)
         b.box("site", "slab", (mid.x, 0.62, -mid.y), (length + 0.05, 0.05, 0.28), yaw)
-        k = max(1, int(length / 0.55))
+        k = max(1, int(round(length / 1.45)))
+        seg_w = length / k
         for i in range(k):
             p = a + (c - a) * ((i + 0.5) / k)
-            b.blob("site", "leaf" if i % 2 else "leaf2", (p.x, 1.05, -p.y), 0.42, 0.95)
+            if not stamp_asset(b, "site", "hedge_unit", (p.x, 0.64, -p.y), (seg_w * 1.03, 0.76, 0.42), yaw):
+                b.blob("site", "leaf" if i % 2 else "leaf2", (p.x, 1.05, -p.y), 0.42, 0.95)
         return
     if kind == "grille":
         b.box("site", "compound", (mid.x, 0.35, -mid.y), (length, 0.7, 0.22), yaw)
@@ -1620,13 +1672,16 @@ def _site(b: Builder, plan: FloorPlan, footprint, road: Vec2 | None) -> None:
         if pool is not None:
             keep_off = keep_off.union(pool[0].buffer(1.3))
         if not edge.is_empty and edge.geom_type == "Polygon":
+            from aip.engines.experience.blender_assets import stamp_asset as _stamp_sh
+
             ring_ = edge.exterior
             k = int(ring_.length / 1.1)
             for i in range(k):
                 q = ring_.interpolate(i / k, normalized=True)
                 if keep_off.contains(q) or (not lawn_only.is_empty and not lawn_only.contains(q)):
                     continue
-                b.blob("site", "leaf" if i % 3 else "leaf2", (q.x, 0.45, -q.y), 0.48, 0.85)
+                if not _stamp_sh(b, "site", "shrub_organic", (q.x, 0.0, -q.y), (0.85, 0.72, 0.85), i * 1.3):
+                    b.blob("site", "leaf" if i % 3 else "leaf2", (q.x, 0.45, -q.y), 0.48, 0.85)
 
     # Trees and shrubs inside the actual lawn zone, kept clear of house, drive & pool.
     free = plot.buffer(-0.75)
@@ -1663,17 +1718,25 @@ def _site(b: Builder, plan: FloorPlan, footprint, road: Vec2 | None) -> None:
                 continue
             placed.append(p)
             if rng.random() < 0.65:
-                h = rng.uniform(2.6, 3.8) if small_lawn else rng.uniform(3.2, 5.5)
-                b.cylinder("site", "trunk", (p.x, 0.0, -p.y), 0.10 if small_lawn else 0.12, h * 0.55, 8)
-                for k in range(3):
-                    a = rng.uniform(0, 2 * math.pi)
-                    r = rng.uniform(0.0, 0.35 if small_lawn else 0.5)
-                    rad = rng.uniform(0.65, 0.95) if small_lawn else rng.uniform(0.9, 1.35)
-                    b.blob("site", "leaf" if k % 2 else "leaf2",
-                           (p.x + math.cos(a) * r, h * (0.62 + 0.12 * k), -(p.y + math.sin(a) * r)),
-                           rad, 0.85)
+                from aip.engines.experience.blender_assets import stamp_asset
+
+                h = rng.uniform(2.8, 4.0) if small_lawn else rng.uniform(3.4, 5.4)
+                span = h * (0.62 if small_lawn else 0.72)
+                if not stamp_asset(b, "site", "tree_tropical", (p.x, 0.0, -p.y), (span, h, span), rng.uniform(0, 2 * math.pi)):
+                    b.cylinder("site", "trunk", (p.x, 0.0, -p.y), 0.10 if small_lawn else 0.12, h * 0.55, 8)
+                    for k in range(3):
+                        a = rng.uniform(0, 2 * math.pi)
+                        r = rng.uniform(0.0, 0.35 if small_lawn else 0.5)
+                        rad = rng.uniform(0.65, 0.95) if small_lawn else rng.uniform(0.9, 1.35)
+                        b.blob("site", "leaf" if k % 2 else "leaf2",
+                               (p.x + math.cos(a) * r, h * (0.62 + 0.12 * k), -(p.y + math.sin(a) * r)),
+                               rad, 0.85)
             else:
-                b.blob("site", "leaf2", (p.x, 0.35, -p.y), rng.uniform(0.40, 0.65), 0.7)
+                from aip.engines.experience.blender_assets import stamp_asset
+
+                sh = rng.uniform(0.75, 1.15)
+                if not stamp_asset(b, "site", "shrub_organic", (p.x, 0.0, -p.y), (sh * 1.1, sh * 0.85, sh * 1.1), rng.uniform(0, 2 * math.pi)):
+                    b.blob("site", "leaf2", (p.x, 0.35, -p.y), rng.uniform(0.40, 0.65), 0.7)
 
     # Always render the landscaped residential boulevard outside the road frontage!
     _boulevard_context(b, plot, road, gate_c)
@@ -1720,36 +1783,42 @@ def _boulevard_context(b: Builder, plot, road: Vec2 | None, gate_c: Vec2 | None)
         b.box("site", "curb", (mx, -0.002, -my), (1.7, 0.012, 0.11), yaw)
         s_cur += 3.6
 
-    # Modern architectural streetlights along the sidewalk (warm glowing lamps at dusk/night!)
+    # Modern architectural streetlights along the sidewalk (Blender curved poles + LED heads!)
+    from aip.engines.experience.blender_assets import stamp_asset
+
+    lamp_rot = math.atan2(-nx, ny)
     lamp_offsets = [-half_span * 0.72, 0.0, half_span * 0.72]
     for along in lamp_offsets:
         lx, ly = pt(along, 1.28)
         if gate_c is not None and math.hypot(lx - gate_c.x, ly - gate_c.y) < 2.6:
             lx, ly = pt(along + 3.2, 1.28)
-        b.cylinder("site", "gate_steel", (lx, 0.04, -ly), 0.055, 3.6, 8)
-        hx, hy = pt(along + (3.2 if gate_c is not None and math.hypot(pt(along, 1.28)[0] - gate_c.x, pt(along, 1.28)[1] - gate_c.y) < 2.6 else 0.0), 1.62)
-        b.box("site", "gate_steel", ((lx + hx) / 2, 3.62, -(ly + hy) / 2), (0.09, 0.07, 0.52), yaw + math.pi / 2)
-        b.box("site", "facade_light", (hx, 3.55, -hy), (0.34, 0.06, 0.16), yaw)
+        if not stamp_asset(b, "site", "streetlamp_arch", (lx, 0.04, -ly), (1.1, 3.75, 1.1), lamp_rot):
+            b.cylinder("site", "gate_steel", (lx, 0.04, -ly), 0.055, 3.6, 8)
+            hx, hy = pt(along + (3.2 if gate_c is not None and math.hypot(pt(along, 1.28)[0] - gate_c.x, pt(along, 1.28)[1] - gate_c.y) < 2.6 else 0.0), 1.62)
+            b.box("site", "gate_steel", ((lx + hx) / 2, 3.62, -(ly + hy) / 2), (0.09, 0.07, 0.52), yaw + math.pi / 2)
+            b.box("site", "facade_light", (hx, 3.55, -hy), (0.34, 0.06, 0.16), yaw)
 
-    # Low warm architectural garden orb bollards flanking the front boundary & gate
+    # Low warm architectural garden bollards flanking the front boundary & gate
     step = 2.6
     s_bol = -half_span + 4.8
     while s_bol <= half_span - 4.8:
         bx, by = pt(s_bol, 0.38)
         if gate_c is None or math.hypot(bx - gate_c.x, by - gate_c.y) > 2.3:
-            b.cylinder("site", "gate_steel", (bx, 0.04, -by), 0.06, 0.34, 8)
-            b.blob("site", "facade_light", (bx, 0.44, -by), 0.14, 0.95)
+            if not stamp_asset(b, "site", "bollard_modern", (bx, 0.04, -by), (0.24, 0.68, 0.24), 0.0):
+                b.cylinder("site", "gate_steel", (bx, 0.04, -by), 0.06, 0.34, 8)
+                b.blob("site", "facade_light", (bx, 0.44, -by), 0.14, 0.95)
         s_bol += step
 
-    # Two sculptural boulevard palm / avenue trees framing the approach
+    # Two sculptural Blender boulevard palm trees framing the approach
     for side in (-1.0, 1.0):
         px, py = pt(side * (half_span - 2.0), 0.92)
-        b.cylinder("site", "trunk", (px, 0.04, -py), 0.14, 4.4, 8)
-        for k in range(5):
-            ang = k * (2.0 * math.pi / 5.0)
-            b.blob("site", "leaf" if k % 2 else "leaf2",
-                   (px + math.cos(ang) * 0.72, 4.35 + (k % 2) * 0.22, -(py + math.sin(ang) * 0.72)),
-                   0.95, 0.48)
+        if not stamp_asset(b, "site", "tree_palm", (px, 0.04, -py), (3.4, 5.2, 3.4), 0.8 if side > 0 else 2.5):
+            b.cylinder("site", "trunk", (px, 0.04, -py), 0.14, 4.4, 8)
+            for k in range(5):
+                ang = k * (2.0 * math.pi / 5.0)
+                b.blob("site", "leaf" if k % 2 else "leaf2",
+                       (px + math.cos(ang) * 0.72, 4.35 + (k % 2) * 0.22, -(py + math.sin(ang) * 0.72)),
+                       0.95, 0.48)
 
 
 # ---------------------------------------------------------------------------
@@ -1830,6 +1899,19 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
         x, z = to_world(u, v, 0.0)
         b.cylinder(node, m(mk), (x, base + y0, z), radius, sh, segs)
 
+    from aip.engines.experience.blender_assets import stamp_asset as _stamp
+
+    def _mat_slot(slot: str) -> str:
+        if slot in ("leaf", "leaf2", "trunk", "soil", "pool_water", "screen", "appliance", "ceramic", "glass"):
+            return slot
+        return m(slot)
+
+    def stamp(asset: str, sw: float = w, sh: float = h, sd: float = d, *,
+              u: float = 0.0, v: float = d / 2, y0: float = 0.0, drot: float = 0.0,
+              tgt_node: str = node) -> bool:
+        x, z = to_world(u, v, 0.0)
+        return _stamp(b, tgt_node, asset, (x, base + y0, z), (sw, sh, sd), rot + drot, _mat_slot)
+
     if iid == "bed_bunk":
         for su in (-1, 1):
             for sv in (0, 1):
@@ -1854,64 +1936,21 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             part("ceramic", u, 0.14, 0.56, w / 2 - 0.14, 0.36, 0.13)
         part("accent", 0, d * 0.62, 0.56, w - 0.04, d * 0.3, 0.035)
     elif iid.startswith("bed"):
-        # Luxury architectural bed: recessed plinth, tufted winged headboard with channel panels,
-        # plush layered duvet + throw runner + bolsters + pillows + brass headboard trim
+        if stamp("bed_luxury", w, max(h, 1.24), d):
+            return
+        # Fallback procedural bed if Blender asset missing
         hb_h = max(h, 1.18)
         part("joinery", 0, 0.04, 0.0, w - 0.08, d - 0.08, 0.14)
         part("joinery", 0, 0.02, 0.14, w + 0.02, d - 0.02, 0.18)
         part("linen", 0, 0.08, 0.32, w - 0.06, d - 0.10, 0.23)
-        # Duvet throw & tailored foot runner
-        part("linen", 0, d * 0.34, 0.54, w - 0.02, d * 0.60, 0.045)
-        part("accent", 0, d * 0.64, 0.57, w + 0.01, d * 0.28, 0.032)
-        # Wide architectural headboard + vertical velvet channels + brass trim
-        hb_w = w + (0.48 if w > 1.35 else 0.08)
-        part("joinery", 0, 0, 0.0, hb_w, 0.07, hb_h)
-        panels = 4 if w > 1.35 else 2
-        pw_c = (w - 0.08) / panels
-        for k in range(panels):
-            uc = -(w - 0.08) / 2 + (k + 0.5) * pw_c
-            part("uph", uc, 0.065, 0.42, pw_c - 0.025, 0.055, hb_h - 0.46)
-        part("metal", 0, 0.07, hb_h - 0.03, hb_w, 0.025, 0.025)
-        pillows = 2 if w > 1.2 else 1
-        for k in range(pillows):
-            u = (k - (pillows - 1) / 2) * (w / pillows)
-            part("ceramic", u, 0.14, 0.55, w / pillows - 0.14, 0.35, 0.13)
-            part("accent", u, 0.32, 0.55, (w / pillows) * 0.68, 0.20, 0.15)
     elif iid in ("sofa_l", "sectional"):
-        # True L-shaped designer sectional: slender brass/wood plinth + 3 seat cushions + backrest + bolster cushions
-        seat_d = min(0.88, d * 0.55)
-        part("metal", 0, 0.08, 0.0, w - 0.06, seat_d - 0.12, 0.07)
-        part("joinery", 0, 0.04, 0.07, w, seat_d, 0.09)
-        cush_n = max(2, min(4, int(w / 0.72)))
-        cw_s = (w - 0.34) / cush_n
-        for k in range(cush_n):
-            uk = -(w - 0.34) / 2 + (k + 0.5) * cw_s
-            part("uph", uk, 0.15, 0.16, cw_s - 0.025, seat_d - 0.16, 0.27)
-            part("uph", uk, 0.04, 0.40, cw_s - 0.03, 0.17, 0.38)
-        part("uph", 0, 0, 0.07, w, 0.18, 0.76)
-        # Chaise wing on the right side
-        chaise_w = min(0.95, w * 0.38)
-        part("joinery", w / 2 - chaise_w / 2, seat_d, 0.07, chaise_w, d - seat_d, 0.09)
-        part("uph", w / 2 - chaise_w / 2, seat_d, 0.16, chaise_w - 0.02, d - seat_d - 0.02, 0.27)
-        part("uph", -w / 2 + 0.09, 0.12, 0.14, 0.18, seat_d - 0.12, 0.48)
-        part("uph", w / 2 - 0.09, 0.12, 0.14, 0.18, seat_d - 0.12, 0.48)
-        part("accent", -w * 0.28, 0.24, 0.43, 0.42, 0.14, 0.36)
-        part("accent", w * 0.22, 0.24, 0.43, 0.42, 0.14, 0.36)
+        if stamp("sofa_sectional", w, max(h, 0.86), d):
+            return
+        part("uph", 0, 0, 0.07, w, d, 0.72)
     elif iid.startswith(("sofa", "recliner")):
-        part("metal", 0, 0.08, 0.0, w - 0.08, d - 0.14, 0.07)
-        part("joinery", 0, 0.04, 0.07, w, d - 0.04, 0.08)
-        cush_n = max(2, min(4, int(w / 0.68)))
-        cw_s = (w - 0.34) / cush_n
-        for k in range(cush_n):
-            uk = -(w - 0.34) / 2 + (k + 0.5) * cw_s
-            part("uph", uk, 0.16, 0.15, cw_s - 0.025, d - 0.17, 0.27)
-            part("uph", uk, 0.05, 0.40, cw_s - 0.03, 0.16, 0.36)
-        part("uph", 0, 0, 0.07, w, 0.18, 0.76)
-        for s in (-1, 1):
-            part("uph", s * (w / 2 - 0.09), 0.15, 0.14, 0.18, d - 0.15, 0.48)
-        part("accent", -w / 4, 0.22, 0.42, 0.40, 0.13, 0.35)
-        if w > 1.7:
-            part("accent", w / 4, 0.22, 0.42, 0.38, 0.13, 0.34)
+        if stamp("sofa_modern", w, max(h, 0.86), d):
+            return
+        part("uph", 0, 0, 0.07, w, d, 0.72)
     elif iid in ("diwan", "baithak"):
         base_h = 0.26 if iid == "diwan" else 0.12
         part("joinery", 0, 0, 0.0, w, d, base_h)
@@ -1938,6 +1977,8 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             part("joinery", su * (w / 2 - 0.08), 0.04, 0.0, 0.06, d - 0.08, h - 0.10)
         part("uph" if iid == "bench" else "joinery", 0, 0, h - 0.10, w, d, 0.10)
     elif iid.startswith(("accent_chair", "wing_chair", "armchair", "reading_chair")):
+        if stamp("armchair_lounge", w, max(h, 0.86), d):
+            return
         for su in (-1, 1):
             for sv in (0, 1):
                 part("joinery", su * (w / 2 - 0.06), sv * (d - 0.08), 0.0, 0.045, 0.045, 0.28)
@@ -1946,52 +1987,40 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
         for s in (-1, 1):
             part("uph", s * (w / 2 - 0.07), 0.12, 0.28, 0.12, d - 0.18, 0.32)
     elif iid.startswith(("coffee", "centre_table", "family_table", "side_table", "chowki")):
+        if iid in ("coffee_table_x", "coffee_table", "centre_table", "family_table") and w >= 0.65:
+            if stamp("coffee_table_arch", w, max(h, 0.58), d):
+                return
         top_m = "counter" if iid in ("coffee_table_x", "coffee_table", "centre_table") else "joinery"
-        if iid in ("coffee_table_x", "coffee_table", "centre_table") and w >= 0.75:
-            # Architectural marble plinth coffee table with recessed brass tray & candle bowl
-            part("metal", 0, d * 0.16, 0.0, w * 0.64, d * 0.68, h - 0.06)
-            part(top_m, 0, 0, h - 0.06, w, d, 0.06)
-            part("brass", -w * 0.14, d * 0.32, h, min(0.32, w * 0.34), min(0.24, d * 0.4), 0.025)
-            cyl("ceramic", -w * 0.14, d * 0.48, h + 0.025, 0.065, 0.075, 12)
-            part("accent", w * 0.18, d * 0.34, h, 0.22, 0.16, 0.045)
-        else:
-            part(top_m, 0, 0, h - 0.05, w, d, 0.05)
-            for su in (-1, 1):
-                for sv in (0, 1):
-                    part("metal" if iid != "chowki" else "joinery", su * (w / 2 - 0.05), sv * (d - 0.06), 0.0, 0.04, 0.05, h - 0.05)
-    elif iid == "dining_round":
-        cyl("counter", 0, d / 2, 0.72, min(w, d) / 2, 0.045, 22)
-        cyl("joinery", 0, d / 2, 0.0, 0.18, 0.72, 14)
-        cyl("metal", 0, d / 2, 0.0, 0.36, 0.03, 16)
-        cyl("brass", 0, d / 2, 0.765, 0.12, 0.11, 12)
-        for k in range(4):
-            ang = k * math.pi / 2 + math.pi / 4
-            r_ch = min(w, d) / 2 + 0.26
-            x, z = cx + math.cos(ang) * r_ch, cz - math.sin(ang) * r_ch
-            b.box(node, m("uph"), (x, base + 0.24, z), (0.44, 0.46, 0.44), ang)
-    elif iid.startswith(("dining", "table")):
-        # Marble & brass inlay dining top + sculptural pedestal legs + floral bowl
-        part("counter" if w >= 1.4 else "joinery", 0, 0, 0.72, w, d, 0.05)
-        part("metal", 0, 0.02, 0.70, w - 0.04, d - 0.04, 0.02)
+        part(top_m, 0, 0, h - 0.05, w, d, 0.05)
         for su in (-1, 1):
-            part("joinery", su * (w * 0.32), 0.12, 0.0, 0.12, d - 0.24, 0.70)
-        cyl("ceramic", 0, d / 2, 0.77, 0.13, 0.08, 12)
-        cyl("leaf", 0, d / 2, 0.84, 0.16, 0.14, 10)
-        seats = max(2, int(w / 0.58))
-        for k in range(seats):
-            u = -w / 2 + w * (k + 0.5) / seats
-            for v in (-0.48, d + 0.04):
-                part("metal", u, v + 0.06, 0.0, 0.36, 0.34, 0.38)
-                part("uph", u, v, 0.36, 0.44, 0.44, 0.12)
-                part("uph", u, v + (0.0 if v < 0 else 0.38), 0.48, 0.42, 0.065, 0.40)
-    elif iid == "tv_unit_modern":
-        # Floating console + vertical fluted wood backdrop + OLED TV
+            for sv in (0, 1):
+                part("metal" if iid != "chowki" else "joinery", su * (w / 2 - 0.05), sv * (d - 0.06), 0.0, 0.04, 0.05, h - 0.05)
+    elif iid == "dining_round":
+        rad = min(w, d) / 2
+        if stamp("dining_round", rad * 2, 0.92, rad * 2):
+            for k in range(4):
+                ang = k * math.pi / 2 + math.pi / 4
+                r_ch = rad + 0.30
+                x, z = cx + math.cos(ang) * r_ch, cz - math.sin(ang) * r_ch
+                # Point chair front (+Y) inward toward table centre (-cos(ang), -sin(ang))
+                _stamp(b, node, "dining_chair", (x, base, z), (0.48, 0.84, 0.48), math.atan2(math.cos(ang), -math.sin(ang)), _mat_slot)
+            return
+        cyl("counter", 0, d / 2, 0.72, rad, 0.045, 22)
+        cyl("joinery", 0, d / 2, 0.0, 0.18, 0.72, 14)
+    elif iid.startswith(("dining", "table")):
+        if stamp("dining_table", w, 0.94, d):
+            seats = max(2, min(4, int(w / 0.58)))
+            for k in range(seats):
+                u = -w / 2 + w * (k + 0.5) / seats
+                stamp("dining_chair", 0.48, 0.84, 0.48, u=u, v=-0.32, drot=0.0)
+                stamp("dining_chair", 0.48, 0.84, 0.48, u=u, v=d + 0.32, drot=math.pi)
+            return
+        part("counter" if w >= 1.4 else "joinery", 0, 0, 0.72, w, d, 0.05)
+    elif iid == "tv_unit_modern" or iid.startswith(("tv_unit", "family_tv", "media", "screen_wall")):
+        panel_h = max(h, 2.05) if iid == "screen_wall" else min(2.05, max(1.85, ceil_h - 0.55))
+        if stamp("tv_console", w, panel_h, max(d, 0.44)):
+            return
         part("joinery", 0, 0.04, 0.22, w, d - 0.04, 0.34)
-        part("joinery", 0, 0.0, 0.15, w, 0.04, min(h, 2.05))
-        slats = max(6, int(w / 0.11))
-        for k in range(slats):
-            u = -w / 2 + (k + 0.5) * (w / slats)
-            part("accent", u, 0.03, 0.18, 0.03, 0.03, min(h, 2.0))
         part("screen", 0, 0.06, 0.92, min(1.5, w * 0.68), 0.04, 0.85)
     elif iid == "wardrobe_glass":
         # Luxury tinted-glass boutique wardrobe with internal shelves, vertical LED wash & bronze mullions
@@ -2048,55 +2077,32 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
                 for bu in (-w * 0.24, 0.0, w * 0.24):
                     cyl("brass", bu, d * 0.48, h * 0.46, 0.04, 0.24, 10)
             elif iid in ("sideboard", "chest_drawers"):
-                # Styled ceramic vase + tray on top surface
+                if stamp("console_sideboard", w, max(h, 1.15), d):
+                    return
+                # Fallback styled ceramic vase + tray on top surface
                 part("brass", -w * 0.22, d * 0.34, h, min(0.30, w * 0.28), d * 0.42, 0.02)
                 cyl("ceramic", -w * 0.22, d * 0.54, h + 0.02, 0.07, 0.24, 12)
                 cyl("leaf", -w * 0.22, d * 0.54, h + 0.26, 0.12, 0.18, 10)
-    elif iid.startswith(("tv_unit", "family_tv", "media", "screen_wall")):
-        # Designer floating fluted console + warm under-glow + marble/slatted feature panel + OLED + soundbar
-        panel_h = max(h, 2.05) if iid == "screen_wall" else min(2.05, max(1.75, ceil_h - 0.55))
-        # Feature backdrop panel with fluted slats
-        part("accent", 0, 0.0, 0.12, w + 0.14, 0.035, panel_h)
-        slats = max(8, int((w + 0.1) / 0.12))
-        for k in range(slats):
-            u = -(w + 0.08) / 2 + (k + 0.5) * ((w + 0.08) / slats)
-            part("joinery", u, 0.025, 0.14, 0.038, 0.026, panel_h - 0.04)
-        # Floating drawer console with brass trim + warm LED under-glow
-        part("light", 0, 0.06, 0.18, w - 0.14, 0.035, 0.025)
-        part("joinery", 0, 0.03, 0.21, w, d - 0.03, 0.32)
-        part("counter", 0, 0.02, 0.53, w + 0.02, d, 0.032)
-        for k in range(3):
-            dc_u = -w / 2 + (k + 0.5) * (w / 3)
-            part("brass", dc_u, d - 0.005, 0.44, w / 3 - 0.14, 0.015, 0.015)
-        # Soundbar + slim OLED + sculpted vase accent
-        part("appliance", 0, 0.08, 0.562, min(1.05, w * 0.55), 0.09, 0.065)
-        part("metal", 0, 0.055, 0.94, min(1.56, w * 0.76) + 0.03, 0.025, 0.89)
-        part("screen", 0, 0.065, 0.955, min(1.56, w * 0.76), 0.028, 0.86)
-        cyl("ceramic", w * 0.38, d * 0.52, 0.562, 0.06, 0.20, 10)
     elif iid == "counter_l":
         # Bespoke modular L-kitchen: plinth, dado marble backsplash, under-cabinet LED glow,
-        # recessed sink + brass gooseneck faucet, 4-burner hob & angled chimney hood
+        # recessed sink + Blender gooseneck brass faucet, 4-burner hob & angled chimney hood
         part("metal", 0, 0.04, 0.0, w - 0.04, 0.56, 0.09)
         part("joinery", 0, 0, 0.09, w, 0.60, 0.77)
         part("counter", 0, 0, 0.86, w + 0.02, 0.64, 0.045)
-        # Marble dado backsplash + warm under-cabinet LED wash
         part("counter", 0, 0, 0.905, w, 0.028, 0.60)
         part("light", 0, 0.06, 1.47, w - 0.12, 0.03, 0.02)
         part("joinery", 0, 0, 1.50, w, 0.36, 0.72)
-        # Lower & upper cabinet door divisions with brass J-pulls
         cn = max(3, int(w / 0.58))
         for k in range(cn):
             cu = -w / 2 + (k + 0.5) * (w / cn)
             part("brass", cu, 0.60, 0.80, (w / cn) - 0.08, 0.015, 0.016)
-        # Return L-arm
         part("metal", w / 2 - 0.30, 0.60, 0.0, 0.54, d - 0.64, 0.09)
         part("joinery", w / 2 - 0.31, 0.60, 0.09, 0.62, d - 0.60, 0.77)
         part("counter", w / 2 - 0.31, 0.60, 0.86, 0.64, d - 0.58, 0.045)
-        # Sink bowl + brass gooseneck faucet
         part("metal", -w / 4, 0.14, 0.90, 0.62, 0.44, 0.02)
-        cyl("brass", -w / 4, 0.10, 0.92, 0.018, 0.30, 8)
-        part("brass", -w / 4, 0.10, 1.20, 0.03, 0.16, 0.028)
-        # 4-burner black glass hob + chimney extractor
+        if not stamp("faucet_gooseneck", 0.22, 0.36, 0.24, u=-w / 4, v=0.14, y0=0.905):
+            cyl("brass", -w / 4, 0.10, 0.92, 0.018, 0.30, 8)
+            part("brass", -w / 4, 0.10, 1.20, 0.03, 0.16, 0.028)
         part("appliance", w / 5, 0.12, 0.905, 0.58, 0.44, 0.018)
         for bx in (-0.14, 0.14):
             for bz in (0.24, 0.42):
@@ -2104,7 +2110,7 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
         part("appliance", w / 5, 0.02, 1.62, 0.68, 0.44, 0.08)
         part("appliance", w / 5, 0.02, 1.70, 0.24, 0.24, 0.56)
     elif iid.startswith("counter_run"):
-        # Linear modular kitchen with marble dado backsplash, LED under-glow, sink+faucet & hob+chimney
+        # Linear modular kitchen with marble dado backsplash, LED under-glow, sink+Blender faucet & hob+chimney
         part("metal", 0, 0.04, 0.0, w - 0.04, d - 0.06, 0.09)
         part("joinery", 0, 0, 0.09, w, d - 0.02, 0.77)
         part("counter", 0, 0, 0.86, w + 0.02, d + 0.02, 0.045)
@@ -2116,8 +2122,9 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             cu = -w / 2 + (k + 0.5) * (w / cn)
             part("brass", cu, d - 0.015, 0.80, (w / cn) - 0.08, 0.015, 0.016)
         part("metal", -w / 4, 0.15, 0.90, 0.62, 0.44, 0.02)
-        cyl("brass", -w / 4, 0.11, 0.92, 0.018, 0.30, 8)
-        part("brass", -w / 4, 0.11, 1.20, 0.03, 0.16, 0.028)
+        if not stamp("faucet_gooseneck", 0.22, 0.36, 0.24, u=-w / 4, v=0.15, y0=0.905):
+            cyl("brass", -w / 4, 0.11, 0.92, 0.018, 0.30, 8)
+            part("brass", -w / 4, 0.11, 1.20, 0.03, 0.16, 0.028)
         part("appliance", w / 4, 0.12, 0.905, 0.58, 0.44, 0.018)
         for bx in (-0.14, 0.14):
             for bz in (0.24, 0.42):
@@ -2125,16 +2132,19 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
         part("appliance", w / 4, 0.02, 1.62, 0.66, 0.44, 0.08)
         part("appliance", w / 4, 0.02, 1.70, 0.24, 0.24, 0.56)
     elif iid == "bar_counter":
-        # Sculptural waterfall stone island + warm under-counter LED strip + brass barstools
+        # Sculptural waterfall stone island + warm under-counter LED strip + Blender brass barstools
         part("joinery", 0, 0.02, 0.0, w - 0.08, d * 0.72, 0.94)
         part("counter", 0, 0, 0.94, w + 0.04, d, 0.06)
         part("counter", -w / 2, 0, 0.0, 0.06, d, 0.94)
         part("counter", w / 2, 0, 0.0, 0.06, d, 0.94)
         part("light", 0, d * 0.72, 0.88, w - 0.16, 0.03, 0.03)
         for su in (-w * 0.26, 0.0, w * 0.26):
-            cyl("metal", su, d + 0.18, 0.0, 0.028, 0.68, 8)
-            cyl("uph", su, d + 0.18, 0.68, 0.19, 0.08, 14)
+            if not stamp("bar_stool", 0.42, 0.92, 0.42, u=su, v=d + 0.22, drot=math.pi):
+                cyl("metal", su, d + 0.18, 0.0, 0.028, 0.68, 8)
+                cyl("uph", su, d + 0.18, 0.68, 0.19, 0.08, 14)
     elif iid.startswith("fridge"):
+        if stamp("fridge_modern", w, h, d):
+            return
         part("appliance", 0, 0, 0.0, w, d, h)
         part("metal", -w * 0.06, d, h * 0.52, 0.02, 0.03, 0.55)
     elif iid == "wfh_desk":
@@ -2146,6 +2156,12 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
         part("metal", 0.0, 0.38, 0.77, 0.42, 0.14, 0.014)
         cyl("light", -w / 2 + 0.14, 0.20, 0.77, 0.085, 0.34, 10)
     elif iid.startswith(("desk", "study_desk", "console", "mirror_console", "dresser", "dressing")):
+        if iid.startswith(("desk", "study_desk")):
+            if stamp("study_desk", w, 1.15, d):
+                return
+        elif iid == "console":
+            if stamp("console_sideboard", w, 1.15, d):
+                return
         part("joinery", 0, 0, 0.72, w, d, 0.04)
         part("joinery", -w / 2 + 0.22, 0, 0.0, 0.40, d, 0.72)
         part("brass", -w / 2 + 0.22, d - 0.005, 0.56, 0.14, 0.018, 0.016)
@@ -2158,72 +2174,47 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             part("glass", 0, 0.03, 0.98, w * 0.65, 0.02, 0.80)
             part("brass", w * 0.18, d * 0.36, 0.76, 0.26, 0.18, 0.02)
             cyl("ceramic", -w * 0.24, d * 0.46, 0.76, 0.055, 0.22, 10)
-        elif iid.startswith(("desk", "study_desk")):
-            # Sleek monitor/laptop + desk lamp + books
-            part("screen", 0.04, 0.14, 0.82, min(0.56, w * 0.45), 0.028, 0.32)
-            part("metal", 0.04, 0.12, 0.76, 0.12, 0.10, 0.06)
-            cyl("brass", -w * 0.32, 0.22, 0.76, 0.06, 0.03, 10)
-            cyl("light", -w * 0.32, 0.22, 0.98, 0.09, 0.14, 10)
-            part("accent", w * 0.30, 0.22, 0.76, 0.20, 0.16, 0.065)
         else:
-            # Entry console styled with brass tray + tall ceramic vase + foliage stem
             part("brass", -w * 0.18, d * 0.34, 0.76, 0.28, 0.18, 0.02)
             cyl("ceramic", w * 0.22, d * 0.52, 0.76, 0.065, 0.26, 12)
             cyl("leaf", w * 0.22, d * 0.52, 1.02, 0.13, 0.20, 10)
     elif iid.startswith("task_chair"):
+        if stamp("task_chair", max(w, 0.54), max(h, 0.96), max(d, 0.54)):
+            return
         part("uph", 0, 0.05, 0.42, 0.48, 0.45, 0.08)
         part("uph", 0, 0, 0.5, 0.45, 0.06, 0.5)
         part("metal", 0, 0.25, 0.0, 0.06, 0.06, 0.42)
     elif iid.startswith("nightstand"):
+        if stamp("nightstand_modern", w, max(h, 0.96), d):
+            return
         part("metal", 0, 0.04, 0.0, w - 0.06, d - 0.06, 0.05)
         part("joinery", 0, 0, 0.05, w, d, h - 0.05)
-        part("brass", 0, d - 0.004, h * 0.68, w * 0.34, 0.016, 0.016)
-        part("brass", 0, d - 0.004, h * 0.38, w * 0.34, 0.016, 0.016)
-        cyl("ceramic", 0, d / 2, h, 0.075, 0.14, 12)
-        cyl("brass", 0, d / 2, h + 0.14, 0.02, 0.06, 8)
-        cyl("light", 0, d / 2, h + 0.20, 0.125, 0.19, 14)
     elif iid.startswith("rug"):
         if iid == "rug_round":
             cyl("rug", 0, d / 2, 0.022, min(w, d) / 2, 0.012, 24)
         else:
             part("rug", 0, 0, 0.022, w, d, 0.012)
     elif iid in ("plant_tall", "plant_small"):
+        ph = max(h, 1.48) if iid == "plant_tall" else max(h, 0.62)
+        pw = max(w, 0.58 if iid == "plant_tall" else 0.38)
+        if stamp("plant_fiddle", pw, ph, pw):
+            return
         pot_r = min(w, d) * 0.36
-        pot_h = 0.42 if iid == "plant_tall" else 0.24
-        cyl("brass", 0, d / 2, 0.0, pot_r * 0.92, 0.04, 12)
-        cyl("ceramic", 0, d / 2, 0.04, pot_r, pot_h - 0.04, 14)
-        cyl("soil", 0, d / 2, pot_h - 0.02, pot_r * 0.88, 0.03, 10)
-        x, z = to_world(0, d / 2, 0.0)
-        if iid == "plant_tall":
-            b.cylinder(node, "trunk", (x, base + pot_h, z), 0.028, 0.68, 6)
-            b.cylinder(node, "trunk", (x + 0.05, base + pot_h + 0.35, z - 0.04), 0.018, 0.42, 5)
-            b.blob(node, "leaf", (x, base + pot_h + 0.78, z), 0.28, 1.05)
-            b.blob(node, "leaf2", (x + 0.16, base + pot_h + 0.96, z - 0.09), 0.22, 0.95)
-            b.blob(node, "leaf", (x - 0.14, base + pot_h + 0.66, z + 0.10), 0.20, 0.90)
-            b.blob(node, "leaf2", (x + 0.04, base + pot_h + 1.14, z + 0.06), 0.18, 0.90)
-        else:
-            b.blob(node, "leaf2", (x, base + pot_h + 0.22, z), 0.18, 1.35)
-            b.blob(node, "leaf", (x + 0.08, base + pot_h + 0.28, z - 0.05), 0.14, 1.3)
-            b.blob(node, "leaf2", (x - 0.08, base + pot_h + 0.26, z + 0.06), 0.13, 1.25)
+        cyl("ceramic", 0, d / 2, 0.04, pot_r, 0.35, 14)
     elif iid == "floor_lamp":
+        if stamp("floor_lamp_arc", max(w, 0.55), max(h, 1.85), max(d, 0.72)):
+            return
         cyl("metal", 0, d / 2, 0.0, 0.14, 0.03, 12)
         cyl("metal", 0, d / 2, 0.03, 0.018, h - 0.36, 8)
         cyl("light", 0, d / 2, h - 0.34, 0.17, 0.28, 14)
     elif iid in ("chandelier", "pendant_light"):
         y_top = max(base + 2.0, base + ceil_h - 0.05)
-        drop = 0.55 if iid == "chandelier" else 0.70
+        drop = 0.62 if iid == "chandelier" else 0.72
+        span_c = min(w, 0.85) if iid == "chandelier" else 0.65
+        if stamp("pendant_chandelier", span_c, drop, span_c, y0=(y_top - drop - base)):
+            return
         x, z = to_world(0, d / 2, 0.0)
         b.cylinder(node, m("metal"), (x, y_top - drop, z), 0.018, drop, 8)
-        if iid == "chandelier":
-            b.cylinder(node, m("metal"), (x, y_top - drop, z), min(w, 0.75) * 0.42, 0.03, 16)
-            for k in range(6):
-                a = k * math.pi / 3
-                r_arm = min(w, 0.75) * 0.42
-                b.blob(node, m("light"), (x + math.cos(a) * r_arm, y_top - drop + 0.06, z + math.sin(a) * r_arm), 0.075, 1.0)
-        else:
-            for k, (dx, dz, dd) in enumerate(((0, 0, 0), (-0.18, 0.14, 0.14), (0.18, -0.12, 0.24))):
-                b.cylinder(node, m("metal"), (x + dx, y_top - drop - dd, z + dz), 0.01, drop + dd, 6)
-                b.cylinder(node, m("light"), (x + dx, y_top - drop - dd - 0.14, z + dz), 0.10, 0.14, 12)
     elif iid == "wall_art":
         # Gallery frame with linen mat board, inner canvas & subtle brass picture light
         part("joinery", 0, 0.0, 1.15, w, 0.035, h)
@@ -2259,28 +2250,17 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             u = -w / 2 + (k + 0.5) * (w / bars)
             part("joinery", u, 0.01, 0.08, 0.04, 0.04, h - 0.16)
     elif iid == "bathtub":
+        if stamp("bathtub_freestanding", w, max(h, 0.88), d):
+            return
         part("ceramic", 0, 0, 0.0, w, d, h - 0.04)
-        part("ceramic", 0, 0, h - 0.04, w + 0.03, d + 0.03, 0.04)
-        part("pool_water", 0, 0.09, h - 0.07, w - 0.18, d - 0.18, 0.04)
-        # Floor-mounted brass freestanding tub filler
-        cyl("brass", w / 2 - 0.14, 0.08, 0.0, 0.028, h + 0.34, 8)
-        part("brass", w / 2 - 0.14, 0.08, h + 0.32, 0.04, 0.22, 0.03)
     elif iid.startswith(("wc",)):
-        # Wall-hung luxury pan + recessed dual-flush brass wall plate
+        if stamp("toilet_modern", w, 0.88, d):
+            return
         part("ceramic", 0, 0.0, 0.0, w * 0.78, 0.16, 0.86)
-        part("brass", 0, 0.16, 0.66, w * 0.42, 0.015, 0.14)
-        part("ceramic", 0, 0.14, 0.08, w * 0.76, d - 0.14, 0.34)
-        part("linen", 0, 0.16, 0.42, w * 0.74, d - 0.17, 0.035)
     elif iid.startswith(("basin", "utility_sink")):
-        # Floating fluted vanity + vessel bowl + brass mixer + backlit LED mirror + towel
+        if stamp("vanity_basin", w, 1.92, d):
+            return
         part("joinery", 0, 0, 0.36, w, d - 0.02, 0.46)
-        part("counter", 0, 0, 0.82, w + 0.02, d, 0.042)
-        part("brass", 0, d - 0.015, 0.74, w * 0.65, 0.014, 0.016)
-        cyl("ceramic", 0, d * 0.54, 0.86, min(w, d) * 0.32, 0.13, 14)
-        cyl("brass", 0, d * 0.16, 0.86, 0.018, 0.26, 8)
-        part("brass", 0, d * 0.16, 1.10, 0.028, 0.14, 0.022)
-        part("light", 0, 0.008, 1.14, w * 0.84, 0.018, 0.78)
-        part("glass", 0, 0.024, 1.18, w * 0.76, 0.02, 0.70)
     elif iid.startswith("shower"):
         # Raised stone tray + rain shower column + glass screen + lit niche
         part("counter", 0, 0, 0.0, w, d, 0.05)
@@ -2293,6 +2273,8 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
     elif iid.startswith(("washer", "air_purifier")):
         part("appliance", 0, 0, 0.0, w, d, h)
     elif iid.startswith("mandir"):
+        if iid != "mandir_wall" and stamp("mandir_arch", w, max(h, 2.02), d):
+            return
         y0 = 1.05 if iid == "mandir_wall" else 0.0
         part("joinery" if iid != "mandir_corian" else "ceramic", 0, 0, y0, w, d, 0.8 if y0 == 0 else 0.12)
         part("brass", 0, 0.05, y0 + (0.8 if y0 == 0 else 0.12), w * 0.8, d * 0.7, 0.82)
@@ -2509,40 +2491,22 @@ def _room_architectural_details(
         elif ceil_kind == "minimal_drop":
             b.box(node_ceil, f"int_metal_{tag}", (cx, ceil_y - 0.06, -cy), (min(2.2, w_rm * 0.65), 0.04, 0.045))
 
-        # Statement ceiling fixture (tiered halo ring chandelier, clustered pendant, track or glow)
+        # Statement ceiling fixture (Blender opal-globe chandelier, clustered pendant, track or glow)
+        from aip.engines.experience.blender_assets import stamp_asset as _stamp_det
+
+        def _det_mat(slot: str) -> str:
+            if slot == "light":
+                return f"int_light_{tag}"
+            if slot in ("brass", "metal"):
+                return f"int_metal_{tag}"
+            return slot
+
         fix = spec.get("fixture", "recessed")
-        if fix == "chandelier" and room.area >= 8.0:
-            # Sculptural open halo-ring brass chandelier (NO solid pancake disc!)
-            r_outer = min(0.56, min(w_rm, d_rm) * 0.16)
-            b.cylinder(node_light, f"int_metal_{tag}", (cx, ceil_y - 0.10, -cy), 0.10, 0.04, 16)
-            for s_rod in range(3):
-                ra = s_rod * (2 * math.pi / 3)
-                b.cylinder(node_light, f"int_metal_{tag}", (cx + math.cos(ra) * r_outer * 0.85, ceil_y - 0.46, -cy + math.sin(ra) * r_outer * 0.85), 0.008, 0.44, 6)
-            segs = 18
-            seg_len = 2 * math.pi * r_outer / segs * 1.06
-            for k in range(segs):
-                a = k * (2 * math.pi / segs)
-                rx, rz = cx + math.cos(a) * r_outer, -cy + math.sin(a) * r_outer
-                b.box(node_light, f"int_metal_{tag}", (rx, ceil_y - 0.46, rz), (0.024, 0.028, seg_len), -a)
-                b.box(node_light, f"int_light_{tag}", (rx, ceil_y - 0.48, rz), (0.018, 0.018, seg_len * 0.96), -a)
-            for k in range(8):
-                a = k * (2 * math.pi / 8)
-                gx, gz = cx + math.cos(a) * r_outer, -cy + math.sin(a) * r_outer
-                b.cylinder(node_light, f"int_metal_{tag}", (gx, ceil_y - 0.54, gz), 0.007, 0.08, 6)
-                b.blob(node_light, f"int_light_{tag}", (gx, ceil_y - 0.56, gz), 0.048, 1.05)
-            # Inner secondary halo tier on grand Living/Dining spaces
-            if room.area >= 16.0:
-                r_in = r_outer * 0.54
-                in_len = 2 * math.pi * r_in / 14 * 1.06
-                for k in range(14):
-                    a = k * (2 * math.pi / 14)
-                    rx, rz = cx + math.cos(a) * r_in, -cy + math.sin(a) * r_in
-                    b.box(node_light, f"int_metal_{tag}", (rx, ceil_y - 0.62, rz), (0.020, 0.022, in_len), -a)
-                    b.box(node_light, f"int_light_{tag}", (rx, ceil_y - 0.635, rz), (0.015, 0.014, in_len * 0.95), -a)
-        elif fix == "pendant" and room.area >= 6.0:
-            for dx, dz, dd in ((0.0, 0.0, 0.52), (-0.22, 0.16, 0.64), (0.22, -0.14, 0.44)):
-                b.cylinder(node_light, f"int_metal_{tag}", (cx + dx, ceil_y - dd, -cy + dz), 0.01, dd, 6)
-                b.cylinder(node_light, f"int_light_{tag}", (cx + dx, ceil_y - dd - 0.12, -cy + dz), 0.09, 0.13, 12)
+        if fix in ("chandelier", "pendant") and room.area >= 6.5:
+            span_c = min(0.92, min(w_rm, d_rm) * 0.24) if fix == "chandelier" else min(0.68, min(w_rm, d_rm) * 0.18)
+            drop_c = 0.62 if fix == "chandelier" else 0.68
+            if not _stamp_det(b, node_light, "pendant_chandelier", (cx, ceil_y - drop_c, -cy), (span_c, drop_c, span_c), 0.0, _det_mat):
+                b.cylinder(node_light, f"int_light_{tag}", (cx, ceil_y - 0.12, -cy), 0.22, 0.06, 16)
         elif fix == "track":
             b.box(node_light, f"int_metal_{tag}", (cx, ceil_y - 0.07, -cy), (min(2.0, w_rm * 0.6), 0.035, 0.04))
             for du in (-0.65, 0.0, 0.65):
@@ -2605,10 +2569,13 @@ def _room_architectural_details(
                         break
                 if collides_furn:
                     continue
-                b.cylinder(node_int, "ceramic", (px, base + 0.02, -py), 0.17, 0.36, 10)
-                b.cylinder(node_int, "trunk", (px, base + 0.36, -py), 0.028, 0.58, 6)
-                b.blob(node_int, "leaf", (px, base + 1.04, -py), 0.30, 1.1)
-                b.blob(node_int, "leaf2", (px + 0.08, base + 1.22, -py - 0.06), 0.22, 1.0)
+                from aip.engines.experience.blender_assets import stamp_asset as _stamp_pl
+
+                if not _stamp_pl(b, node_int, "plant_fiddle", (px, base + 0.01, -py), (0.58, 1.48, 0.58), placed_plants * 1.9):
+                    b.cylinder(node_int, "ceramic", (px, base + 0.02, -py), 0.17, 0.36, 10)
+                    b.cylinder(node_int, "trunk", (px, base + 0.36, -py), 0.028, 0.58, 6)
+                    b.blob(node_int, "leaf", (px, base + 1.04, -py), 0.30, 1.1)
+                    b.blob(node_int, "leaf2", (px + 0.08, base + 1.22, -py - 0.06), 0.22, 1.0)
                 placed_plants += 1
 
 
