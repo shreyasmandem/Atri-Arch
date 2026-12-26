@@ -430,16 +430,53 @@ function initBrief() {
     unit = next;
     renderBrief();
   }));
+  // Standard best-fit bedrooms & bathrooms for any plot size + storey count.
+  // Users can still override freely with − / + anytime.
+  const recommendedRooms = (wRaw, dRaw, lvRaw, curUnit) => {
+    const k = curUnit === "m" ? 1 / FT : 1; // convert to ft
+    const areaSqft = Math.max(200, (wRaw * k) * (dRaw * k));
+    const livingFloors = lvRaw === 4 ? 3 : Math.max(1, lvRaw || 1);
+    const estSqft = areaSqft * 0.56 * livingFloors;
+    let beds, baths;
+    if (estSqft < 600)       { beds = 1; baths = 1; }
+    else if (estSqft < 1200) { beds = 2; baths = 2; }
+    else if (estSqft < 2100) { beds = 3; baths = 3; }
+    else if (estSqft < 3300) { beds = 4; baths = 4; }
+    else if (estSqft < 4800) { beds = 5; baths = 5; }
+    else if (estSqft < 6600) { beds = 6; baths = 6; }
+    else                     { beds = 7; baths = 7; }
+    return { beds, baths };
+  };
+  let roomsManual = false;
+  const applyRecommendedRooms = (force = false) => {
+    if (roomsManual && !force) return;
+    const w = +f.elements.plot_width.value || 40;
+    const d = +f.elements.plot_depth.value || 60;
+    const lv = +f.elements.levels.value || 2;
+    const { beds, baths } = recommendedRooms(w, d, lv, unit);
+    f.elements.bedrooms.value = String(beds);
+    f.elements.bathrooms.value = String(baths);
+  };
+
   // Quick-pick interactive pills: Plot presets, Storeys, Lawn %, and Pool!
   f.querySelectorAll("#plot-presets .qpill").forEach((b) => b.addEventListener("click", () => {
     const ftRadio = f.querySelector('input[name="plot_unit"][value="ft"]');
     if (ftRadio && !ftRadio.checked) { ftRadio.checked = true; unit = "ft"; }
     f.elements.plot_width.value = b.dataset.w;
     f.elements.plot_depth.value = b.dataset.d;
+    roomsManual = false;
+    applyRecommendedRooms(true);
     renderBrief();
   }));
+  for (const n of ["plot_width", "plot_depth"]) {
+    f.elements[n]?.addEventListener("change", () => {
+      applyRecommendedRooms(false);
+      renderBrief();
+    });
+  }
   f.querySelectorAll("#level-pills .qpill").forEach((b) => b.addEventListener("click", () => {
     f.elements.levels.value = b.dataset.lv;
+    applyRecommendedRooms(false);
     renderBrief();
   }));
   f.querySelectorAll("#lawn-pills .qpill").forEach((b) => b.addEventListener("click", () => {
@@ -455,8 +492,12 @@ function initBrief() {
   f.querySelectorAll(".step").forEach((b) => b.addEventListener("click", () => {
     const input = b.parentElement.querySelector("input");
     if (+b.dataset.step > 0) input.stepUp(); else input.stepDown();
+    if (input.name === "bedrooms" || input.name === "bathrooms") roomsManual = true;
     input.dispatchEvent(new Event("input", { bubbles: true }));
   }));
+  for (const n of ["bedrooms", "bathrooms"]) {
+    f.elements[n]?.addEventListener("input", () => { roomsManual = true; });
+  }
   f.querySelectorAll('.amenity-chip input[type="checkbox"]').forEach((chk) => chk.addEventListener("change", () => {
     chk.closest(".amenity-chip")?.classList.toggle("is-checked", chk.checked);
   }));
