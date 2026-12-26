@@ -33,6 +33,7 @@ dependencies = [
     "PyYAML>=6.0",
     "python-dateutil>=2.9",
     "neatlogs>=1.4",
+    "edge-tts>=7.0",
 ]
 
 [project.optional-dependencies]
