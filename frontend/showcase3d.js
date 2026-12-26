@@ -14,7 +14,7 @@
    • VASTU 3D: One-click 3D Vastu mandala overlay on any floor.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { Viewer3D } from "./viewer3d.js?v=p22";
+import { Viewer3D } from "./viewer3d.js?v=p23";
 import { icon } from "./icons.js?v=i2";
 
 const el = (tag, cls, text) => {
@@ -242,6 +242,7 @@ export async function mountShowcase3D(container, {
   const navBtns = {};
   for (const [k, label] of [
     ["exterior", "Exterior"],
+    ["dollhouse", "Cutaway"],
     ["cutaway", "Floor Plan"],
     ["walkthrough", "Walkthrough"],
   ]) {
@@ -622,7 +623,53 @@ export async function mountShowcase3D(container, {
     schedDrawer.append(hd, kpis, tabs, list);
   };
 
-  root.append(blurBg, canvasWrap, topBar, floorPick, extCard, timeWrap, cadDock, secPop, measPop, schedDrawer, arrivalStrip, walkHud, statusPill, modalHud);
+  // ── Architectural Section Cutaway ("Dollhouse") Floating Control Bar ───
+  const cutBar = el("div", "sc-cutbar");
+  cutBar.hidden = true;
+  const dhState = { side: "auto", depth: 0.09, hideRoof: true };
+  const dhSides = el("div", "sc-cutbar__sides");
+  const dhSideBtns = {};
+  for (const [sk, slbl] of [["right", "Right"], ["front", "Front"], ["left", "Left"], ["back", "Back"]]) {
+    const b = el("button", "sc-cutbar__btn", slbl);
+    b.type = "button";
+    b.addEventListener("click", () => {
+      dhState.side = sk;
+      for (const [k, btn] of Object.entries(dhSideBtns)) btn.classList.toggle("is-active", k === sk);
+      const res = viewer.updateDollhouseCutaway(dhState.side, dhState.depth, dhState.hideRoof, true, false);
+      if (res) statusPill.textContent = `Architectural Cutaway · ${slbl} wall sliced (${res.cutMeters.toFixed(1)} m) · Drag to orbit`;
+    });
+    dhSideBtns[sk] = b;
+    dhSides.append(b);
+  }
+  const dhDepthWrap = el("label", "sc-cutbar__depth");
+  const dhDepthTxt = el("span", null, "Slice 9%");
+  const dhDepthInput = el("input", "sc-cad-range");
+  dhDepthInput.type = "range";
+  dhDepthInput.min = "0.04";
+  dhDepthInput.max = "0.70";
+  dhDepthInput.step = "0.01";
+  dhDepthInput.value = String(dhState.depth);
+  dhDepthInput.setAttribute("aria-label", "Cutaway slice depth");
+  dhDepthInput.addEventListener("input", () => {
+    dhState.depth = parseFloat(dhDepthInput.value);
+    dhDepthTxt.textContent = `Slice ${Math.round(dhState.depth * 100)}%`;
+    const res = viewer.updateDollhouseCutaway(dhState.side === "auto" ? "right" : dhState.side, dhState.depth, dhState.hideRoof, false, true);
+    if (res) statusPill.textContent = `Architectural Cutaway · ${res.cutMeters.toFixed(1)} m deep · All ${levelsData.length} floors visible`;
+  });
+  dhDepthWrap.append(dhDepthTxt, dhDepthInput);
+
+  const dhRoofBtn = el("button", "sc-cutbar__btn is-active", "Roof Off");
+  dhRoofBtn.type = "button";
+  dhRoofBtn.title = "Toggle roof visibility in cutaway view";
+  dhRoofBtn.addEventListener("click", () => {
+    dhState.hideRoof = !dhState.hideRoof;
+    dhRoofBtn.textContent = dhState.hideRoof ? "Roof Off" : "Roof On";
+    dhRoofBtn.classList.toggle("is-active", dhState.hideRoof);
+    viewer.updateDollhouseCutaway(dhState.side === "auto" ? "right" : dhState.side, dhState.depth, dhState.hideRoof, false, true);
+  });
+  cutBar.append(dhSides, dhDepthWrap, dhRoofBtn);
+
+  root.append(blurBg, canvasWrap, topBar, floorPick, extCard, timeWrap, cutBar, cadDock, secPop, measPop, schedDrawer, arrivalStrip, walkHud, statusPill, modalHud);
   container.append(root);
 
   // ── Mount Three.js Viewer3D in Showcase Mode ───────────────────────────
@@ -1286,44 +1333,102 @@ export async function mountShowcase3D(container, {
     return wps;
   };
 
-  // Synchronized Architect Voice Narration Engine (speaks once per room stop, never overlaps!)
+  // Synchronized Subplot Neural Voice Narration Engine (en-US-AvaNeural via /api/v1/tts!)
+  // Pre-fetches upcoming segments so room-by-room voiceover plays with zero lag,
+  // with automatic graceful fallback to browser speechSynthesis if offline.
   let lastSpokenTag = "";
-  const pickVoice = () => {
+  let speakSeq = 0;
+  const ttsCache = new Map(); // text -> Promise<string | null> (object URL)
+  const walkAudio = new Audio();
+  walkAudio.preload = "auto";
+
+  const fetchTtsUrl = (text) => {
+    if (!text) return Promise.resolve(null);
+    if (ttsCache.has(text)) return ttsCache.get(text);
+    const p = fetch(`${api}/tts`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, voice: "en-US-AvaNeural", rate: "+0%" }),
+    })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => (blob && blob.size > 0 ? URL.createObjectURL(blob) : null))
+      .catch(() => null);
+    ttsCache.set(text, p);
+    return p;
+  };
+
+  const prefetchAhead = (fromIdx) => {
+    const seen = new Set();
+    let count = 0;
+    for (let i = Math.max(0, fromIdx); i < walkWaypoints.length && count < 3; i++) {
+      const t = walkWaypoints[i]?.narrate;
+      if (t && !seen.has(t)) {
+        seen.add(t);
+        fetchTtsUrl(t);
+        count++;
+      }
+    }
+  };
+
+  const stopVoice = () => {
+    speakSeq++;
+    try { walkAudio.pause(); walkAudio.currentTime = 0; } catch {}
+    try { window.speechSynthesis?.cancel(); } catch {}
+  };
+
+  const pickFallbackVoice = () => {
     const vs = window.speechSynthesis?.getVoices?.() || [];
     return (
-      vs.find((v) => /Samantha|Daniel|Karen|Moira|Google UK English|Google US English/i.test(v.name) && /^en/i.test(v.lang))
-      || vs.find((v) => /^en-(IN|GB|US)/i.test(v.lang))
+      vs.find((v) => /Ava|Samantha|Daniel|Karen|Google US English/i.test(v.name) && /^en/i.test(v.lang))
+      || vs.find((v) => /^en-(US|GB|IN)/i.test(v.lang))
       || vs.find((v) => /^en/i.test(v.lang))
       || null
     );
   };
-  const speakWaypoint = (wp) => {
+
+  const speakWaypoint = (wp, wpIdx = -1) => {
     const text = wp?.narrate || "";
     walkNarLine.textContent = text;
-    if (!text || !walkVoiceOn || !("speechSynthesis" in window)) return;
+    if (!text || !walkVoiceOn) return;
     if (wp.tag === lastSpokenTag) return;
     lastSpokenTag = wp.tag;
-    try {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      const voice = pickVoice();
-      if (voice) u.voice = voice;
-      u.rate = 0.96;
-      u.pitch = 1.0;
-      window.speechSynthesis.speak(u);
-    } catch {}
+    const mySeq = ++speakSeq;
+    try { walkAudio.pause(); } catch {}
+    try { window.speechSynthesis?.cancel(); } catch {}
+    if (wpIdx >= 0) prefetchAhead(wpIdx + 1);
+
+    fetchTtsUrl(text).then((url) => {
+      if (disposed || mySeq !== speakSeq || !walkVoiceOn || state.mode !== "walkthrough") return;
+      if (url) {
+        walkAudio.src = url;
+        walkAudio.currentTime = 0;
+        walkAudio.play().catch(() => {});
+        return;
+      }
+      // Graceful offline fallback
+      if (!("speechSynthesis" in window)) return;
+      try {
+        const u = new SpeechSynthesisUtterance(text);
+        const voice = pickFallbackVoice();
+        if (voice) u.voice = voice;
+        u.rate = 0.98;
+        window.speechSynthesis.speak(u);
+      } catch {}
+    });
   };
 
+  walkVoiceBtn.title = "Toggle Subplot Neural Voice (Ava Neural)";
   walkVoiceBtn.addEventListener("click", () => {
     walkVoiceOn = !walkVoiceOn;
     walkVoiceBtn.classList.toggle("is-active", walkVoiceOn);
     setBtnLabel(walkVoiceBtn, walkVoiceOn ? "volOn" : "volOff", walkVoiceOn ? "Voice" : "Muted");
     if (!walkVoiceOn) {
-      window.speechSynthesis?.cancel();
+      stopVoice();
     } else {
       lastSpokenTag = "";
-      const wp = walkWaypoints[Math.max(0, lastChapIdx)];
-      if (wp) speakWaypoint(wp);
+      const idx = Math.max(0, lastChapIdx);
+      const wp = walkWaypoints[idx];
+      if (wp) speakWaypoint(wp, idx);
     }
   });
 
@@ -1343,7 +1448,7 @@ export async function mountShowcase3D(container, {
         viewer.setWalkthroughAuto(false);
         lastSpokenTag = "";
         viewer.setWalkthroughProgress(frac, false);
-        speakWaypoint(wp);
+        speakWaypoint(wp, i);
         if (frac < 0.92) { finaleWrap.hidden = true; askCard.hidden = false; summaryCard.hidden = true; }
       });
       walkDots.append(b);
@@ -1354,7 +1459,7 @@ export async function mountShowcase3D(container, {
     walkAuto = !walkAuto;
     setBtnLabel(walkAutoBtn, walkAuto ? "pause" : "play", walkAuto ? "Pause" : "Play Tour");
     if (walkAuto) { finaleWrap.hidden = true; askCard.hidden = false; summaryCard.hidden = true; }
-    else { window.speechSynthesis?.cancel(); }
+    else { stopVoice(); }
     viewer.setWalkthroughAuto(walkAuto);
   });
 
@@ -1377,12 +1482,15 @@ export async function mountShowcase3D(container, {
   askNo.addEventListener("click", restartWalk);
   vsumAgain.addEventListener("click", restartWalk);
 
-  // ── Mode Switching (EXTERIOR / FLOOR PLAN / WALKTHROUGH — zero duplicate tabs!)
+  // ── Mode Switching (EXTERIOR / CUTAWAY / FLOOR PLAN / WALKTHROUGH)
   const setMode = async (mode, floorIdx = state.floor) => {
     if (state.room360) closeRoom360(true);
+    if (state.mode === "dollhouse" && mode !== "dollhouse") {
+      viewer.exitDollhouseCutaway();
+    }
     if (state.mode === "walkthrough" && mode !== "walkthrough") {
       viewer.stopWalkthroughPath();
-      window.speechSynthesis?.cancel();
+      stopVoice();
       walkAuto = false;
       lastSpokenTag = "";
       setBtnLabel(walkAutoBtn, "play", "Play Tour");
@@ -1394,17 +1502,22 @@ export async function mountShowcase3D(container, {
       b.setAttribute("aria-selected", String(k === mode));
     }
     extCard.hidden = mode !== "exterior";
+    cutBar.hidden = mode !== "dollhouse";
     arrivalStrip.hidden = true;
     walkHud.hidden = mode !== "walkthrough";
     brand.hidden = mode === "walkthrough";
     // Show floor dropdown ONLY in Floor Plan cutaway mode (Exterior already has the floor card!)
     floorPick.hidden = mode !== "cutaway";
     timeWrap.hidden = mode === "walkthrough";
-    cadDock.hidden = mode === "walkthrough";
-    if (mode === "walkthrough") {
+    cadDock.hidden = mode === "walkthrough" || mode === "dollhouse";
+    if (mode === "walkthrough" || mode === "dollhouse") {
       secPop.hidden = true;
       measPop.hidden = true;
       schedDrawer.hidden = true;
+      if (mode === "dollhouse") {
+        btnSec.classList.remove("is-active");
+        viewer.setSectionCut(null);
+      }
     }
     drawFloorMenu();
 
@@ -1417,6 +1530,16 @@ export async function mountShowcase3D(container, {
       viewer.setTimeOfDay(state.hour);
       drawExteriorCard();
       statusPill.textContent = "Hover any floor on the building or click to step inside";
+    } else if (mode === "dollhouse") {
+      hotspotLayer.innerHTML = "";
+      hotspotEls = [];
+      viewer.setTimeOfDay(state.hour);
+      const res = viewer.enterDollhouseCutaway(dhState.side, dhState.depth, dhState.hideRoof, false);
+      if (res) {
+        dhState.side = res.side;
+        for (const [k, btn] of Object.entries(dhSideBtns)) btn.classList.toggle("is-active", k === res.side);
+      }
+      statusPill.textContent = `Architectural Cutaway · All ${levelsData.length} ${levelsData.length === 1 ? "floor" : "floors"} open · Switch side or slide slice depth`;
     } else if (mode === "cutaway") {
       viewer.highlightLevel(null);
       viewer.focusFloor(state.floor, false);
@@ -1455,7 +1578,7 @@ export async function mountShowcase3D(container, {
             void walkChap.offsetWidth;
             walkChap.classList.add("is-pop");
             walkDots.querySelectorAll(".sc-wdot").forEach((d) => d.classList.toggle("is-active", d.dataset.tag === wp.tag));
-            speakWaypoint(wp);
+            speakWaypoint(wp, idx);
           }
           if (t >= 0.96) {
             finaleWrap.hidden = false;
@@ -1466,9 +1589,10 @@ export async function mountShowcase3D(container, {
           }
         },
       });
-      // Immediately start auto-walking with narration!
+      // Immediately start auto-walking with Ava Neural narration (pre-fetching ahead!)
       viewer.setWalkthroughAuto(true);
-      if (walkWaypoints[0]) speakWaypoint(walkWaypoints[0]);
+      prefetchAhead(0);
+      if (walkWaypoints[0]) speakWaypoint(walkWaypoints[0], 0);
       statusPill.textContent = "";
     }
   };
@@ -1602,7 +1726,12 @@ export async function mountShowcase3D(container, {
       unsubFrame?.();
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("click", onDocClick);
-      window.speechSynthesis?.cancel();
+      stopVoice();
+      for (const p of ttsCache.values()) {
+        p.then((u) => { if (u) URL.revokeObjectURL(u); }).catch(() => {});
+      }
+      ttsCache.clear();
+      viewer.exitDollhouseCutaway();
       viewer.dispose();
     },
   };

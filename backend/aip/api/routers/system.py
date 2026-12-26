@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from hashlib import sha256
+from pathlib import Path
+import re
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+from pydantic import BaseModel, Field
 
 from aip.api.schemas import HealthResponse
 from aip.api.security import Principal, get_principal
@@ -165,3 +170,48 @@ async def vastu_calibration_status() -> dict[str, Any]:
             for c in cards
         ],
     }
+
+
+_TTS_CACHE_DIR = Path("var/tts_cache")
+_VOICE_RE = re.compile(r"^[a-z]{2}-[A-Z]{2}-[A-Za-z0-9]+Neural$")
+_RATE_RE = re.compile(r"^[+-]\d{1,2}%$")
+
+
+class TTSRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=1200)
+    voice: str = Field(default="en-US-AvaNeural")
+    rate: str = Field(default="+0%")
+
+
+@router.post("/tts")
+async def synthesize_tts(req: TTSRequest) -> Response:
+    """Synthesize crisp neural voiceover using the Subplot voice (en-US-AvaNeural via edge-tts).
+
+    Cached by SHA-256 on disk in var/tts_cache/ so repeated room narrations return instantly.
+    """
+    text = " ".join(req.text.strip().split())
+    if not text:
+        raise HTTPException(status_code=400, detail="Empty narration text")
+    voice = req.voice if _VOICE_RE.match(req.voice) else "en-US-AvaNeural"
+    rate = req.rate if _RATE_RE.match(req.rate) else "+0%"
+
+    _TTS_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    key = sha256(f"{voice}|{rate}|{text}".encode("utf-8")).hexdigest()[:24]
+    cache_path = _TTS_CACHE_DIR / f"{key}.mp3"
+
+    if not cache_path.exists() or cache_path.stat().st_size == 0:
+        try:
+            import edge_tts
+
+            tmp_path = _TTS_CACHE_DIR / f"{key}.tmp.mp3"
+            comm = edge_tts.Communicate(text, voice=voice, rate=rate)
+            await comm.save(str(tmp_path))
+            tmp_path.replace(cache_path)
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"TTS synthesis failed: {exc}") from exc
+
+    return Response(
+        content=cache_path.read_bytes(),
+        media_type="audio/mpeg",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )

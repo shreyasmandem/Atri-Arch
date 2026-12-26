@@ -1725,6 +1725,154 @@ export class Viewer3D {
     for (const cb of this._frameCbs) cb(ts);
   }
 
+  // ── Architectural Section Cutaway ("Dollhouse") View ─────────────────
+  // Slices away one exterior wall + hides the roof so ALL floors stack
+  // visibly in a single elevated 3/4 isometric cutaway, while leaving the
+  // surrounding site, paving, trees, and compound walls completely intact.
+  _houseBox() {
+    const box = new THREE.Box3();
+    if (!this.model) return box;
+    this.model.traverse((o) => {
+      if (o.isMesh && /^level_\d+__/.test(o.name)) box.expandByObject(o);
+    });
+    return box;
+  }
+
+  _applyBuildingClip(plane, hideRoof = true) {
+    if (!this.model) return;
+    const top = this._topLevel();
+    const planes = plane ? [plane] : [];
+    this.renderer.localClippingEnabled = Boolean(plane || this._sectionCut);
+    const roof = this.model.getObjectByName("roof");
+    if (roof) roof.visible = plane ? !hideRoof : (this.mode !== "interior");
+    this.model.traverse((o) => {
+      if (!o.isMesh) return;
+      const isBldg = /^level_\d+__/.test(o.name) || /^roof/.test(o.name) || o.parent?.name === "roof";
+      if (!isBldg) return;
+      if (plane) {
+        // Hide ONLY the top-level ceiling so the top floor opens cleanly to the sky
+        // while lower-floor ceilings / slabs remain solid and stacked!
+        if (/__ceilings__/.test(o.name)) {
+          const m = /^level_(\d+)__/.exec(o.name);
+          o.visible = m ? (+m[1] < top || !hideRoof) : !hideRoof;
+        }
+        if (/__lights__/.test(o.name)) o.visible = true;
+      }
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        if (plane) {
+          if (mat.userData._origSide === undefined) mat.userData._origSide = mat.side;
+          mat.side = THREE.DoubleSide;
+          mat.clippingPlanes = planes;
+          mat.clipShadows = true;
+        } else {
+          if (mat.userData._origSide !== undefined) mat.side = mat.userData._origSide;
+          mat.clippingPlanes = [];
+          mat.clipShadows = false;
+        }
+        mat.needsUpdate = true;
+      }
+    });
+  }
+
+  enterDollhouseCutaway(side = "auto", depthFrac = 0.09, hideRoof = true, instant = false) {
+    if (!this.model) return null;
+    this._dollhouse = true;
+    this.mode = "dollhouse";
+    this.highlightLevel(null);
+    // Show every floor stacked vertically
+    this.model.traverse((o) => {
+      if (/^level_\d+$/.test(o.name)) o.visible = true;
+    });
+    const box = this._houseBox();
+    if (box.isEmpty()) return null;
+    const size = box.getSize(new THREE.Vector3());
+    const resolvedSide = side === "auto"
+      ? (size.z >= size.x ? "right" : "front")
+      : side;
+    const res = this.updateDollhouseCutaway(resolvedSide, depthFrac, hideRoof, true, instant);
+    // Warm multi-floor interior glow across Ground & Upper rooms!
+    if (this._roomAnchors?.length && this.roomLights?.length) {
+      this.roomLights.forEach((pl, i) => {
+        const a = this._roomAnchors[i % this._roomAnchors.length];
+        if (!a) { pl.intensity = 0; return; }
+        const fy = this._floorBase(a.level);
+        const wp = this.model.localToWorld(new THREE.Vector3(a.x, fy + 2.35, -a.y));
+        pl.position.copy(wp);
+        pl.color.setHex(0xffcf88);
+        pl.intensity = 2.8;
+      });
+    }
+    return res;
+  }
+
+  updateDollhouseCutaway(side = "right", depthFrac = 0.09, hideRoof = true, moveCamera = false, instant = false) {
+    if (!this.model) return null;
+    const box = this._houseBox();
+    if (box.isEmpty()) return null;
+    const size = box.getSize(new THREE.Vector3());
+    const centre = box.getCenter(new THREE.Vector3());
+    const f = Math.max(0.02, Math.min(0.75, Number(depthFrac) || 0.09));
+
+    let plane;
+    let cutMeters = 0;
+    let camDir;
+    if (side === "right") {
+      // Slice from +X inward (keep x <= pos)
+      const pos = box.max.x - size.x * f;
+      cutMeters = size.x * f;
+      plane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), pos);
+      camDir = new THREE.Vector3(0.84, 0.52, 0.42).normalize();
+    } else if (side === "left") {
+      // Slice from -X inward (keep x >= pos)
+      const pos = box.min.x + size.x * f;
+      cutMeters = size.x * f;
+      plane = new THREE.Plane(new THREE.Vector3(1, 0, 0), -pos);
+      camDir = new THREE.Vector3(-0.84, 0.52, -0.42).normalize();
+    } else if (side === "back") {
+      // Slice from -Z inward (keep z >= pos)
+      const pos = box.min.z + size.z * f;
+      cutMeters = size.z * f;
+      plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -pos);
+      camDir = new THREE.Vector3(-0.42, 0.52, -0.84).normalize();
+    } else {
+      // "front": Slice from +Z inward (keep z <= pos)
+      const pos = box.max.z - size.z * f;
+      cutMeters = size.z * f;
+      plane = new THREE.Plane(new THREE.Vector3(0, 0, -1), pos);
+      camDir = new THREE.Vector3(0.42, 0.52, 0.84).normalize();
+    }
+
+    this._applyBuildingClip(plane, hideRoof);
+    this._dollhouseState = { side, depthFrac: f, hideRoof: !!hideRoof, cutMeters };
+
+    if (moveCamera) {
+      // Telephoto architectural cutaway lens (27° FOV) for crisp isometric-style diorama look
+      this.camera.fov = 27;
+      this.camera.updateProjectionMatrix();
+      this.controls.minDistance = 4.0;
+      this.controls.maxDistance = Math.max(this.span || 24, 14) * 3.8;
+      this.controls.maxPolarAngle = Math.PI * 0.485;
+      const diag = Math.hypot(size.x, size.y * 1.35, size.z);
+      const fov = (this.camera.fov * Math.PI) / 180;
+      const dist = (diag / (2 * Math.tan(fov / 2))) / Math.min(1, this.camera.aspect || 1) * 0.92;
+      const at = new THREE.Vector3(centre.x, box.min.y + size.y * 0.46, centre.z);
+      const eye = at.clone().addScaledVector(camDir, dist);
+      this._glideCamera(eye, at, instant, 720);
+    }
+    return this._dollhouseState;
+  }
+
+  exitDollhouseCutaway() {
+    if (!this._dollhouse) return;
+    this._dollhouse = false;
+    this._dollhouseState = null;
+    this._applyBuildingClip(null, false);
+    this.camera.fov = 38;
+    this.camera.updateProjectionMatrix();
+  }
+
   // ── Snaptrude-style Pro CAD Tools: Season Sun, Section Cut, 3D Tape Measure, Snapshot
   setSunSeason(season) {
     this._sunSeason = season || "equinox";
