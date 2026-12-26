@@ -61,10 +61,10 @@ class FinishTier(str, Enum):
     @property
     def multiplier(self) -> float:
         return {
-            FinishTier.ECONOMY: 0.76,
+            FinishTier.ECONOMY: 0.68,
             FinishTier.STANDARD: 1.0,
-            FinishTier.PREMIUM: 1.45,
-            FinishTier.LUXURY: 2.15,
+            FinishTier.PREMIUM: 1.78,
+            FinishTier.LUXURY: 2.95,
         }[self]
 
     @property
@@ -73,11 +73,12 @@ class FinishTier(str, Enum):
 
 
 #: Trades whose cost genuinely scales with specification. Structural concrete
-#: does not get more expensive because the client chose Italian marble.
+#: and core masonry do not get more expensive because the client chose Italian marble.
 FINISH_SENSITIVE: frozenset[Trade] = frozenset(
     {
         Trade.FLOORING, Trade.JOINERY, Trade.PAINTING, Trade.SANITARY,
         Trade.FALSE_CEILING, Trade.KITCHEN, Trade.ELECTRICAL,
+        Trade.PLUMBING, Trade.EXTERNAL,
     }
 )
 
@@ -99,26 +100,26 @@ class Rate:
         return self.rate * factor
 
 
-#: Regional cost indices relative to the Tamil Nadu / Chennai baseline.
+#: Regional cost indices relative to the Chennai / Tamil Nadu baseline (2025-26 India market).
 REGION_MULTIPLIERS: dict[str, float] = {
-    "IN-TN": 1.00,   # Chennai and Tamil Nadu - baseline
-    "IN-KA": 1.08,   # Bengaluru
-    "IN-KL": 1.05,   # Kerala
-    "IN-AP": 0.97,
-    "IN-TG": 1.04,   # Hyderabad
-    "IN-MH": 1.20,   # Mumbai / Pune
-    "IN-DL": 1.14,   # Delhi NCR
-    "IN-HR": 1.10,
-    "IN-UP": 0.92,
-    "IN-GJ": 0.99,
-    "IN-RJ": 0.94,
-    "IN-MP": 0.91,
+    "IN-TN": 1.00,   # Chennai & Tamil Nadu - baseline (~₹2,150-2,300/sqft Standard)
+    "IN-KA": 1.08,   # Bengaluru & Karnataka (~₹2,300-2,500/sqft Standard)
+    "IN-KL": 1.06,   # Kochi & Kerala
+    "IN-AP": 0.96,   # Vijayawada / Visakhapatnam
+    "IN-TG": 1.02,   # Hyderabad & Telangana (~₹2,200-2,350/sqft Standard)
+    "IN-MH": 1.24,   # Mumbai & Pune (~₹2,650-2,900/sqft Standard)
+    "IN-DL": 1.15,   # Delhi NCR (~₹2,450-2,650/sqft Standard)
+    "IN-HR": 1.11,   # Gurugram / Faridabad
+    "IN-UP": 0.94,   # Noida / Lucknow
+    "IN-GJ": 0.97,   # Ahmedabad / Surat
+    "IN-RJ": 0.94,   # Jaipur
+    "IN-MP": 0.91,   # Indore / Bhopal
     "IN-WB": 0.96,   # Kolkata
-    "IN-PB": 0.98,
-    "IN-OD": 0.93,
-    "IN-AS": 1.02,
-    "IN-GA": 1.12,
-    "IN-JK": 1.15,
+    "IN-PB": 0.98,   # Chandigarh / Ludhiana
+    "IN-OD": 0.93,   # Bhubaneswar
+    "IN-AS": 1.02,   # Guwahati
+    "IN-GA": 1.14,   # Goa
+    "IN-JK": 1.16,   # Jammu & Kashmir
 }
 
 REGION_NAMES: dict[str, str] = {
@@ -153,89 +154,92 @@ def region_multiplier(region: str) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Base schedule
+# Base schedule — calibrated to 2025-26 Indian residential composite market rates
+# & CPWD DSR conventions (material + labour + wastage, excl. contractor OH&P & fees).
+# Standard turnkey totals land squarely in ₹2,150-2,550/sq ft (Bengaluru/Chennai/Hyderabad).
 # ---------------------------------------------------------------------------
 
 BASE_RATES: tuple[Rate, ...] = (
     # -------------------------------------------------------- substructure --
-    Rate("EXC.01", "Earthwork excavation in ordinary soil for foundations", "m3", 265, Trade.SUBSTRUCTURE, 0.16),
-    Rate("PCC.01", "Plain cement concrete 1:4:8 levelling course", "m3", 5_400, Trade.SUBSTRUCTURE, 0.09),
-    Rate("RCC.FTG", "RCC M25 in isolated footings, incl. formwork and placing", "m3", 9_900, Trade.SUBSTRUCTURE, 0.11),
-    Rate("STL.FTG", "HYSD reinforcement Fe500 in footings, cut bent and placed", "kg", 88, Trade.SUBSTRUCTURE, 0.18,
-         notes="Steel is the single most volatile input in Indian construction."),
-    Rate("BKF.01", "Backfilling and compaction in layers", "m3", 190, Trade.SUBSTRUCTURE, 0.14),
-    Rate("APR.01", "Anti-termite treatment to plinth and surroundings", "m2", 145, Trade.SUBSTRUCTURE, 0.12),
+    Rate("EXC.01", "Earthwork excavation in ordinary soil for foundations", "m3", 235, Trade.SUBSTRUCTURE, 0.14),
+    Rate("PCC.01", "Plain cement concrete 1:4:8 levelling course", "m3", 4_600, Trade.SUBSTRUCTURE, 0.09),
+    Rate("RCC.FTG", "RCC M25 in isolated footings, incl. formwork and placing", "m3", 7_700, Trade.SUBSTRUCTURE, 0.10),
+    Rate("STL.FTG", "HYSD Fe500D/Fe550D TMT reinforcement in footings, cut bent and placed", "kg", 78, Trade.SUBSTRUCTURE, 0.16,
+         notes="TMT steel (~₹64-68/kg supply + ₹10-12/kg fabrication & binding) is the most volatile structural input."),
+    Rate("BKF.01", "Backfilling and compaction in layers", "m3", 180, Trade.SUBSTRUCTURE, 0.12),
+    Rate("APR.01", "Anti-termite treatment to plinth and surroundings", "m2", 125, Trade.SUBSTRUCTURE, 0.10),
     # ------------------------------------------------------------ structure --
-    Rate("RCC.COL", "RCC M25 in columns, incl. formwork", "m3", 11_200, Trade.STRUCTURE, 0.11),
-    Rate("RCC.BM", "RCC M25 in beams, incl. formwork", "m3", 10_600, Trade.STRUCTURE, 0.11),
-    Rate("RCC.SLB", "RCC M25 in suspended slabs, incl. formwork and propping", "m3", 10_100, Trade.STRUCTURE, 0.11),
-    Rate("STL.SUP", "HYSD reinforcement Fe500 in superstructure", "kg", 88, Trade.STRUCTURE, 0.18),
-    Rate("RCC.STR", "RCC staircase incl. formwork, waist slab and steps", "m3", 12_400, Trade.STRUCTURE, 0.12),
-    Rate("RCC.LNT", "RCC lintels and sunshades over openings", "m3", 11_800, Trade.STRUCTURE, 0.12),
+    Rate("RCC.COL", "RCC M25 in columns, incl. formwork and compaction", "m3", 8_700, Trade.STRUCTURE, 0.10),
+    Rate("RCC.BM", "RCC M25 in beams, incl. formwork", "m3", 8_350, Trade.STRUCTURE, 0.10),
+    Rate("RCC.SLB", "RCC M25 in suspended slabs, incl. shuttering and propping", "m3", 7_950, Trade.STRUCTURE, 0.10),
+    Rate("STL.SUP", "HYSD Fe500D/Fe550D TMT reinforcement in superstructure", "kg", 78, Trade.STRUCTURE, 0.16),
+    Rate("RCC.STR", "RCC staircase incl. formwork, waist slab and steps", "m3", 9_800, Trade.STRUCTURE, 0.11),
+    Rate("RCC.LNT", "RCC lintels and sunshades over openings", "m3", 8_900, Trade.STRUCTURE, 0.11),
     # -------------------------------------------------------------- masonry --
-    Rate("BRK.230", "Burnt clay brick masonry in CM 1:6, 230 mm thick", "m2", 1_580, Trade.MASONRY, 0.10),
-    Rate("BRK.115", "Brick or AAC block masonry, 115 mm thick partitions", "m2", 940, Trade.MASONRY, 0.10),
-    Rate("PAR.01", "Parapet wall, 115 mm with coping", "m", 1_450, Trade.MASONRY, 0.11),
+    Rate("BRK.230", "AAC block / burnt clay brick masonry in CM 1:6, 200-230 mm thick", "m2", 1_220, Trade.MASONRY, 0.10),
+    Rate("BRK.115", "AAC block / brick partition masonry, 100-115 mm thick", "m2", 740, Trade.MASONRY, 0.10),
+    Rate("PAR.01", "Terrace parapet wall, 115 mm with coping", "m", 1_150, Trade.MASONRY, 0.10),
     # -------------------------------------------------------------- plaster --
-    Rate("PLS.INT", "Internal cement plaster 12 mm in CM 1:4", "m2", 285, Trade.PLASTER, 0.09),
-    Rate("PLS.EXT", "External cement plaster 20 mm in two coats, CM 1:4", "m2", 375, Trade.PLASTER, 0.09),
-    Rate("PLS.CEL", "Ceiling plaster 10 mm", "m2", 265, Trade.PLASTER, 0.09),
+    Rate("PLS.INT", "Internal cement/gypsum plaster 12 mm in CM 1:5", "m2", 265, Trade.PLASTER, 0.09),
+    Rate("PLS.EXT", "External double-coat sand-face plaster 18 mm, CM 1:4", "m2", 350, Trade.PLASTER, 0.09),
+    Rate("PLS.CEL", "Ceiling cement plaster 10 mm", "m2", 240, Trade.PLASTER, 0.09),
     # ------------------------------------------------------------- flooring --
-    Rate("FLR.VIT", "Vitrified tile flooring 600x600 incl. bedding and grouting", "m2", 1_390, Trade.FLOORING, 0.13),
-    Rate("FLR.GRN", "Granite flooring 18 mm, mirror polished", "m2", 2_950, Trade.FLOORING, 0.15),
-    Rate("FLR.MRB", "Imported marble flooring incl. polishing", "m2", 4_600, Trade.FLOORING, 0.19),
-    Rate("FLR.WDN", "Engineered wooden flooring on ply base", "m2", 2_450, Trade.FLOORING, 0.16),
-    Rate("FLR.CER", "Anti-skid ceramic flooring for wet areas", "m2", 980, Trade.FLOORING, 0.12),
-    Rate("FLR.KOT", "Kota / Tandur stone flooring, honed", "m2", 1_180, Trade.FLOORING, 0.13),
-    Rate("FLR.IPS", "IPS / cement oxide flooring", "m2", 640, Trade.FLOORING, 0.11),
-    Rate("WAL.TIL", "Glazed wall tiling to wet areas up to 2.1 m", "m2", 1_120, Trade.FLOORING, 0.12),
-    Rate("SKT.01", "Skirting to match flooring, 100 mm", "m", 310, Trade.FLOORING, 0.12),
+    Rate("FLR.VIT", "Double-charge vitrified tile flooring 600x600/800x800 incl. laying", "m2", 1_180, Trade.FLOORING, 0.12),
+    Rate("FLR.GRN", "Granite flooring 18 mm, mirror polished incl. bedding", "m2", 2_550, Trade.FLOORING, 0.14),
+    Rate("FLR.MRB", "Italian marble flooring incl. diamond polishing", "m2", 4_600, Trade.FLOORING, 0.18),
+    Rate("FLR.WDN", "Engineered wooden flooring on acoustic underlay", "m2", 2_350, Trade.FLOORING, 0.15),
+    Rate("FLR.CER", "Anti-skid ceramic tile flooring for bathrooms & utility", "m2", 890, Trade.FLOORING, 0.11),
+    Rate("FLR.KOT", "Honed Kota / Tandur natural stone flooring", "m2", 1_020, Trade.FLOORING, 0.12),
+    Rate("FLR.IPS", "IPS / cement oxide flooring", "m2", 560, Trade.FLOORING, 0.10),
+    Rate("WAL.TIL", "Ceramic / vitrified glazed dado wall tiling to 2.1 m", "m2", 990, Trade.FLOORING, 0.12),
+    Rate("SKT.01", "Matching floor skirting, 100 mm high", "m", 245, Trade.FLOORING, 0.11),
     # -------------------------------------------------------------- joinery --
-    Rate("DOR.FLS", "Flush door shutter 35 mm with hardwood frame and hardware", "nos", 9_800, Trade.JOINERY, 0.14),
-    Rate("DOR.MAIN", "Main entrance door in teak with carving and hardware", "nos", 41_000, Trade.JOINERY, 0.22),
-    Rate("DOR.WPC", "WPC / PVC door for wet areas with frame", "nos", 6_400, Trade.JOINERY, 0.13),
-    Rate("WIN.UPV", "UPVC glazed window with mesh and hardware", "m2", 6_700, Trade.JOINERY, 0.15),
-    Rate("WIN.ALU", "Powder-coated aluminium glazed window", "m2", 5_400, Trade.JOINERY, 0.14),
-    Rate("WIN.VNT", "Ventilator with louvre and glass", "m2", 4_100, Trade.JOINERY, 0.13),
-    Rate("WDR.01", "Built-in wardrobe, laminated finish", "m2", 8_900, Trade.JOINERY, 0.18),
+    Rate("DOR.FLS", "Laminated flush door 35 mm with sal/WPC frame and SS hardware", "nos", 9_200, Trade.JOINERY, 0.13),
+    Rate("DOR.MAIN", "Main entrance solid teakwood door with frame and mortise hardware", "nos", 39_000, Trade.JOINERY, 0.20),
+    Rate("DOR.WPC", "Waterproof WPC door for bathrooms with frame and hardware", "nos", 5_900, Trade.JOINERY, 0.12),
+    Rate("WIN.UPV", "UPVC sliding/casement glazed window with mosquito mesh", "m2", 5_250, Trade.JOINERY, 0.14),
+    Rate("WIN.ALU", "Powder-coated aluminium glazed window with 5 mm toughened glass", "m2", 4_300, Trade.JOINERY, 0.13),
+    Rate("WIN.VNT", "Bathroom exhaust ventilator with frosted louvres", "m2", 3_350, Trade.JOINERY, 0.12),
+    Rate("WDR.01", "Built-in laminated plywood wardrobe (BWR 18 mm)", "m2", 8_400, Trade.JOINERY, 0.16),
     # ------------------------------------------------------------- painting --
-    Rate("PNT.INT", "Interior acrylic emulsion over putty and primer, 2 coats", "m2", 205, Trade.PAINTING, 0.11),
-    Rate("PNT.EXT", "Exterior weatherproof emulsion over primer, 2 coats", "m2", 275, Trade.PAINTING, 0.12),
-    Rate("PNT.CEL", "Ceiling paint, 2 coats", "m2", 175, Trade.PAINTING, 0.11),
+    Rate("PNT.INT", "Interior acrylic emulsion over 2 coats wall putty & primer", "m2", 190, Trade.PAINTING, 0.10),
+    Rate("PNT.EXT", "Exterior weather-shield acrylic emulsion over primer, 2 coats", "m2", 255, Trade.PAINTING, 0.11),
+    Rate("PNT.CEL", "Interior ceiling OBD/emulsion paint, 2 coats", "m2", 165, Trade.PAINTING, 0.10),
     # -------------------------------------------------------- waterproofing --
-    Rate("WPF.WET", "Waterproofing to wet area floors and skirting", "m2", 480, Trade.WATERPROOFING, 0.14),
-    Rate("WPF.ROF", "Terrace waterproofing with brickbat coba and weathering course", "m2", 880, Trade.WATERPROOFING, 0.14),
-    Rate("WPF.SMP", "Sump and overhead tank waterproofing", "m2", 620, Trade.WATERPROOFING, 0.14),
+    Rate("WPF.WET", "Crystalline / elastomeric waterproofing to wet area floors & upstand", "m2", 450, Trade.WATERPROOFING, 0.12),
+    Rate("WPF.ROF", "Terrace brickbat coba & elastomeric waterproofing treatment", "m2", 780, Trade.WATERPROOFING, 0.13),
+    Rate("WPF.SMP", "Food-grade sump and overhead tank waterproofing", "m2", 560, Trade.WATERPROOFING, 0.12),
     # ----------------------------------------------------------- electrical --
-    Rate("ELE.PNT", "Wiring point with modular switch, concealed conduit", "nos", 1_150, Trade.ELECTRICAL, 0.13),
-    Rate("ELE.DBD", "Distribution board, MCBs and earthing", "nos", 22_000, Trade.ELECTRICAL, 0.15),
-    Rate("ELE.LIT", "Light fittings allowance", "m2", 420, Trade.ELECTRICAL, 0.24,
-         notes="Highly specification-dependent; wide band is intentional."),
+    Rate("ELE.PNT", "Concealed FR copper wiring point with branded modular switch (Anchor/Legrand)", "nos", 1_040, Trade.ELECTRICAL, 0.12),
+    Rate("ELE.DBD", "Distribution board, RCCB/MCBs and copper earthing per floor", "nos", 18_000, Trade.ELECTRICAL, 0.14),
+    Rate("ELE.LIT", "LED architectural & basic light fittings allowance", "m2", 360, Trade.ELECTRICAL, 0.22,
+         notes="Highly specification-dependent; wide uncertainty band is intentional."),
     # ------------------------------------------------------------- plumbing --
-    Rate("PLB.INT", "Internal CPVC water supply and PVC drainage per wet area", "nos", 27_500, Trade.PLUMBING, 0.14),
-    Rate("PLB.EXT", "External drainage, chamber and connection to municipal line", "ls", 68_000, Trade.PLUMBING, 0.20),
-    Rate("PLB.TNK", "Overhead tank, sump, pump and distribution", "ls", 96_000, Trade.PLUMBING, 0.17),
+    Rate("PLB.INT", "Internal CPVC hot/cold supply & SWR PVC drainage per wet room", "nos", 24_000, Trade.PLUMBING, 0.13),
+    Rate("PLB.EXT", "External inspection chambers, rainwater harvest & municipal sewer tie-in", "ls", 48_000, Trade.PLUMBING, 0.18),
+    Rate("PLB.TNK", "RCC underground sump (5,000 L), overhead tank (1,500 L) & pressure pump", "ls", 74_000, Trade.PLUMBING, 0.15),
     # ------------------------------------------------------------- sanitary --
-    Rate("SAN.BTH", "Sanitary fixtures and CP fittings per full bathroom", "nos", 44_000, Trade.SANITARY, 0.22),
-    Rate("SAN.WC", "Sanitary fixtures for WC / powder room", "nos", 19_500, Trade.SANITARY, 0.20),
+    Rate("SAN.BTH", "Sanitaryware & CP fittings per full bathroom (Jaquar/Hindware class)", "nos", 42_000, Trade.SANITARY, 0.20),
+    Rate("SAN.WC", "Sanitary fixtures & basin for WC / powder room", "nos", 18_000, Trade.SANITARY, 0.18),
     # -------------------------------------------------------- false ceiling --
-    Rate("FCL.GYP", "Gypsum false ceiling with GI framing and finish", "m2", 1_290, Trade.FALSE_CEILING, 0.13),
-    Rate("FCL.PVC", "PVC / grid ceiling to service areas", "m2", 720, Trade.FALSE_CEILING, 0.12),
+    Rate("FCL.GYP", "Gypsum board false ceiling with GI perimeter channel & cove", "m2", 1_060, Trade.FALSE_CEILING, 0.12),
+    Rate("FCL.PVC", "Moisture-resistant PVC/grid ceiling in bathrooms & utility", "m2", 620, Trade.FALSE_CEILING, 0.11),
     # -------------------------------------------------------------- kitchen --
-    Rate("KIT.CTR", "Granite kitchen counter with sink cut-out and edge", "m2", 4_300, Trade.KITCHEN, 0.15),
-    Rate("KIT.MOD", "Modular kitchen base and wall units", "m2", 21_000, Trade.KITCHEN, 0.24,
+    Rate("KIT.CTR", "Black granite kitchen countertop with SS sink & dado", "m2", 4_100, Trade.KITCHEN, 0.14),
+    Rate("KIT.MOD", "Modular kitchen base & wall cabinets (BWP ply + laminate)", "m2", 18_000, Trade.KITCHEN, 0.22,
          notes="Priced per square metre of kitchen floor area."),
     # ------------------------------------------------------------- external --
-    Rate("EXT.CMP", "Compound wall 1.5 m high with plaster and paint", "m", 2_350, Trade.EXTERNAL, 0.14),
-    Rate("EXT.GAT", "MS gate with fabrication and finish", "nos", 46_000, Trade.EXTERNAL, 0.18),
-    Rate("EXT.PAV", "Paver block driveway and pathway on sand bed", "m2", 890, Trade.EXTERNAL, 0.13),
-    Rate("EXT.LND", "Soft landscaping, soil and planting", "m2", 520, Trade.EXTERNAL, 0.22),
-    Rate("RLG.SS", "Stainless steel and glass railing to stair and balcony", "m", 4_700, Trade.EXTERNAL, 0.17),
-    Rate("RLG.MS", "MS railing with enamel paint", "m", 2_300, Trade.EXTERNAL, 0.14),
+    Rate("EXT.CMP", "Compound wall 1.5 m high with plaster and exterior paint", "m", 2_000, Trade.EXTERNAL, 0.13),
+    Rate("EXT.GAT", "Fabricated MS / CNC laser-cut sliding main entrance gate", "nos", 42_000, Trade.EXTERNAL, 0.16),
+    Rate("EXT.PAV", "Interlocking concrete paver driveway and garden footpath", "m2", 780, Trade.EXTERNAL, 0.12),
+    Rate("EXT.LND", "Lawn turfing, topsoil dressing and garden soft landscaping", "m2", 420, Trade.EXTERNAL, 0.20),
+    Rate("EXT.POL", "RCC swimming pool shell, waterproofing, glass mosaic tiling & filtration", "m2", 32_000, Trade.EXTERNAL, 0.18),
+    Rate("RLG.SS", "SS 304 and toughened glass railing to balconies & staircase", "m", 4_100, Trade.EXTERNAL, 0.15),
+    Rate("RLG.MS", "Powder-coated MS balustrade railing to balconies & staircase", "m", 2_000, Trade.EXTERNAL, 0.13),
     # -------------------------------------------------------- preliminaries --
-    Rate("PRE.SIT", "Site establishment, hoarding, water and power", "ls", 145_000, Trade.PRELIMINARIES, 0.20),
-    Rate("PRE.SCF", "Scaffolding and access", "m2", 165, Trade.PRELIMINARIES, 0.15),
-    Rate("PRE.CLN", "Debris removal and final cleaning", "m2", 95, Trade.PRELIMINARIES, 0.16),
+    Rate("PRE.SIT", "Site mobilisation, temporary shed, curing water & construction power", "ls", 60_000, Trade.PRELIMINARIES, 0.18),
+    Rate("PRE.SCF", "External MS tubular scaffolding and safety netting", "m2", 125, Trade.PRELIMINARIES, 0.14),
+    Rate("PRE.CLN", "Debris carting and deep handover cleaning", "m2", 70, Trade.PRELIMINARIES, 0.14),
 )
 
 

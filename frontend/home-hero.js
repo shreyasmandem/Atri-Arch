@@ -8,9 +8,11 @@
    ═══════════════════════════════════════════════════════════════════════ */
 
 const CHAPTERS = [
-  [0,  "Palladian villa · fluted colonnade · twilight reflection"],
-  [6,  "Travertine loggia · classical arches · dusk sconces"],
-  [12, "Heritage limestone estate · colonnade · pool terrace"],
+  [0.0,  "01 · Site & foundation blueprint"],
+  [2.2,  "02 · Ground storey & fluted colonnade"],
+  [6.0,  "03 · Upper storey, balustrades & pediment"],
+  [9.6,  "04 · Twilight lighting & finishes"],
+  [12.6, "05 · Classical villa · complete"],
 ];
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -21,17 +23,17 @@ export async function mountHero(host, caption) {
   if (reduced()) {
     const img = document.createElement("img");
     img.className = "hero-video";
-    img.src = "demo/hero-classical-poster.jpg?v=c1";
+    img.src = "demo/hero-classical-poster.jpg?v=c3";
     img.alt = "";
     host.append(img);
-    if (caption) caption.textContent = CHAPTERS[0][1];
+    if (caption) caption.textContent = CHAPTERS[4][1];
     return;
   }
 
   const video = document.createElement("video");
   video.className = "hero-video";
-  video.src = "demo/hero-classical.mp4?v=c1";
-  video.poster = "demo/hero-classical-poster.jpg?v=c1";
+  video.src = "demo/hero-classical.mp4?v=c3";
+  video.poster = "demo/hero-classical-poster.jpg?v=c3";
   video.autoplay = true;
   video.muted = true;
   video.loop = true;
@@ -44,8 +46,11 @@ export async function mountHero(host, caption) {
   let lastIdx = -1;
   const syncCap = () => {
     if (!caption) return;
-    const t = (video.currentTime || 0) % 18;
-    const idx = t < 6 ? 0 : t < 12 ? 1 : 2;
+    const t = (video.currentTime || 0) % 16;
+    let idx = 0;
+    for (let i = CHAPTERS.length - 1; i >= 0; i--) {
+      if (t >= CHAPTERS[i][0]) { idx = i; break; }
+    }
     if (idx !== lastIdx) {
       lastIdx = idx;
       caption.textContent = CHAPTERS[idx][1];

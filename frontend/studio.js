@@ -498,7 +498,7 @@ async function initHome() {
   if (!host) return;
   const { mountHome } = await import("./home.js");
   // The live hero, the airflow tile and the committee: the page's own proof.
-  import("./home-hero.js?v=h8").then(({ mountHero, mountAirShowcase }) => {
+  import("./home-hero.js?v=h9").then(({ mountHero, mountAirShowcase }) => {
     mountHero($("hero3d"), $("hero-cap"));
     const air = $("show-air");
     if (air) new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { mountAirShowcase(air); o.disconnect(); } }).observe(air);
@@ -755,7 +755,7 @@ function readBrief() {
     ...(d.get("setback_front") ? { setback_front: Math.max(0, n("setback_front", 0)) } : {}),
     ...(d.get("setback_rear") ? { setback_rear: Math.max(0, n("setback_rear", 0)) } : {}),
     ...(d.get("setback_side") ? { setback_left: Math.max(0, setbackSide), setback_right: Math.max(0, setbackSide) } : {}),
-    finish_tier: String(d.get("finish_tier") || "premium"),
+    finish_tier: String(d.get("finish_tier") || "standard"),
     kitchen_type: String(d.get("kitchen_type") || "open_modular"),
     amenities: amenities,
     must_haves: amenities,
@@ -1478,7 +1478,11 @@ function renderVerdict() {
   $("v-score").textContent = row ? row.score.toFixed(2) : "—";
   $("v-agree").textContent = S.consensus ? `${Math.round(S.consensus.overall_agreement * 100)}% committee agreement` : "—";
   if (vastu) { $("v-vastu").textContent = Math.round(vastu.score); $("v-vastu-note").textContent = `${vastu.grade}, ${String(vastu.stance_label || "balanced").toLowerCase()}`; }
-  if (cost) { $("v-cost").textContent = inr(cost.total); $("v-cost-note").textContent = `${inr(cost.p10)} – ${inr(cost.p90)}`; }
+  if (cost) {
+    const psf = cost.rate_per_m2 ? Math.round(cost.rate_per_m2 / 10.7639) : 0;
+    $("v-cost").textContent = inr(cost.total);
+    $("v-cost-note").textContent = `${psf ? `₹${psf.toLocaleString("en-IN")}/sq ft · ` : ""}${inr(cost.p10)} – ${inr(cost.p90)}`;
+  }
   if (plan) {
     $("v-area").textContent = `${Math.round(plan.total_built_area)} m²`;
     $("v-far").textContent = `FAR ${(plan.achieved_far || 0).toFixed(2)} of ${plan.site?.max_far ?? "—"}`;
@@ -2265,9 +2269,56 @@ function renderCost() {
   const c = cur().cost;
   if (!c) { s.append(el("p", "empty-note", "No estimate for this scheme.")); return; }
 
+  // Interactive 4-tier Indian construction specification switcher (re-prices live via /plans/cost)
+  const tierBar = el("div", "quick-pills");
+  tierBar.style.cssText = "margin-bottom:18px;align-items:center";
+  const tLbl = el("span", null, "Finish tier:");
+  tLbl.style.cssText = "font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:var(--chalk-3);margin-right:6px";
+  tierBar.append(tLbl);
+  for (const [key, label] of [
+    ["economy", "Economy"],
+    ["standard", "Standard"],
+    ["premium", "Premium"],
+    ["luxury", "Luxury"],
+  ]) {
+    const btn = el("button", `qpill${(c.finish_tier || "standard") === key ? " is-on" : ""}`, label);
+    btn.type = "button";
+    btn.addEventListener("click", async () => {
+      if ((cur().cost?.finish_tier || "standard") === key) return;
+      btn.disabled = true;
+      try {
+        const r = await fetch(`${API}/plans/cost`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            plan_id: S.activeId,
+            region: c.region || "IN-KA",
+            finish_tier: key,
+            budget: budgetNumber(S.briefSent?.budget),
+          }),
+        });
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        const nextCost = await r.json();
+        S.plans[S.activeId].cost = nextCost;
+        const psfNext = nextCost.rate_per_m2 ? Math.round(nextCost.rate_per_m2 / 10.7639) : 0;
+        $("v-cost").textContent = inr(nextCost.total);
+        $("v-cost-note").textContent = `${psfNext ? `₹${psfNext.toLocaleString("en-IN")}/sq ft · ` : ""}${inr(nextCost.p10)} – ${inr(nextCost.p90)}`;
+        renderCost();
+        toast(`Re-priced at ${label} specification (₹${psfNext.toLocaleString("en-IN")}/sq ft).`);
+      } catch (err) {
+        toast(`Could not re-price (${err.message}).`);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    tierBar.append(btn);
+  }
+  s.append(tierBar);
+
+  const perSqft = c.rate_per_m2 ? Math.round(c.rate_per_m2 / 10.7639) : 0;
   const stats = el("div", "stat-row");
   for (const [pig, k, val, sub] of [
-    ["ochre", "Estimate", inr(c.total), `${inr(c.rate_per_m2)} per m²`],
+    ["ochre", "Estimate", inr(c.total), `${perSqft ? `₹${perSqft.toLocaleString("en-IN")} / sq ft · ` : ""}${inr(c.rate_per_m2)} / m²`],
     ["indigo", "80% range", `${inr(c.p10)}`, `to ${inr(c.p90)}${c.total ? ` · ±${Math.round((c.p90 - c.p10) / 2 / c.total * 100)}%` : ""}`],
     ["chalk", "Programme", `${c.duration_months} mo`, c.expected_delay_weeks > 0.5 ? `plan for about ${Math.round(c.expected_delay_weeks)} weeks of slip` : "no material slip expected"],
     ["hingula", "Line items", `${c.line_items.length}`, `${cap(c.finish_tier)} spec · ${regionLabel(c.region)}`],

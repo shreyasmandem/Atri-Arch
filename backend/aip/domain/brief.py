@@ -187,7 +187,7 @@ class Budget(BaseModel):
     currency: str = "INR"
     includes_interiors: bool = True
     includes_furniture: bool = False
-    contingency_percent: float = Field(default=7.5, ge=0, le=30)
+    contingency_percent: float = Field(default=5.0, ge=0, le=30)
     flexibility_percent: float = Field(default=10.0, ge=0, le=100)
 
     @computed_field  # type: ignore[prop-decorator]

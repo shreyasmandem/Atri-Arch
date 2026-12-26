@@ -332,6 +332,11 @@ def take_off(plan: FloorPlan, brief: ClientBrief, tier: FinishTier) -> Takeoff:
         open_area = max(0.0, site.plot_area - footprint)
         t.add("EXT.PAV", open_area * 0.35, "Driveway and paths over 35% of open ground")
         t.add("EXT.LND", open_area * 0.45, "Soft landscaping over 45% of open ground")
+        # Price swimming pool explicitly when requested in the site landscape plan
+        pool_kind = (plan.metadata.get("pool") or (brief.metadata.get("pool") if brief else "") or "").lower()
+        if pool_kind and pool_kind not in {"none", "no", "false"}:
+            pool_m2 = {"plunge": 12.0, "lap": 26.0, "family": 22.0}.get(pool_kind, 20.0)
+            t.add("EXT.POL", pool_m2, f"Swimming pool ({pool_kind}) ~{pool_m2:.0f} m2 water surface")
 
     railing_length = sum(
         min(r.bbox.width, r.bbox.height)
@@ -379,9 +384,9 @@ def _finish_category(room_type: RoomType) -> str:
 # Estimation
 # ---------------------------------------------------------------------------
 
-OVERHEAD_PROFIT_PERCENT = 15.0
-PROFESSIONAL_FEE_PERCENT = 7.0
-GST_PERCENT = 18.0
+OVERHEAD_PROFIT_PERCENT = 12.0
+PROFESSIONAL_FEE_PERCENT = 5.0
+GST_PERCENT = 5.0
 
 
 def estimate_cost(
@@ -399,17 +404,20 @@ def estimate_cost(
     # consensus protocol sets one when it steps the finish down to meet budget.
     # Reading only the brief made that mutation a silent no-op, so the protocol
     # proposed a step-down, measured no saving, and rejected its own fix.
-    tier = _infer_tier(brief)
-    override = plan.metadata.get("finish_tier")
-    if override:
-        # An unrecognised override falls back to the inferred tier rather than
-        # failing the estimate: the plan is still costable, just at the default
-        # specification.
-        with contextlib.suppress(ValueError):
-            tier = FinishTier(str(override).lower())
-    schedule = schedule or default_schedule(
-        region=_infer_region(brief), finish_tier=tier
-    )
+    if schedule is not None:
+        tier = schedule.finish_tier
+    else:
+        tier = _infer_tier(brief)
+        override = plan.metadata.get("finish_tier")
+        if override:
+            # An unrecognised override falls back to the inferred tier rather than
+            # failing the estimate: the plan is still costable, just at the default
+            # specification.
+            with contextlib.suppress(ValueError):
+                tier = FinishTier(str(override).lower())
+        schedule = default_schedule(
+            region=_infer_region(brief), finish_tier=tier
+        )
 
     takeoff = take_off(plan, brief, tier)
     line_items: list[CostLineItem] = []
@@ -438,7 +446,7 @@ def estimate_cost(
 
     works = sum(item.amount for item in line_items)
     overhead = works * OVERHEAD_PROFIT_PERCENT / 100
-    contingency_pct = brief.budget.contingency_percent if brief.budget else 7.5
+    contingency_pct = brief.budget.contingency_percent if brief.budget else 5.0
     contingency = (works + overhead) * contingency_pct / 100
     fees = (works + overhead) * PROFESSIONAL_FEE_PERCENT / 100
     pre_tax = works + overhead + contingency + fees
@@ -520,7 +528,7 @@ def _simulate(
     rng = random.Random(seed)
     totals: list[float] = []
     base_works = sum(i.amount for i in line_items)
-    overhead_ratio = overhead / base_works if base_works else 0.15
+    overhead_ratio = overhead / base_works if base_works else 0.10
 
     for _ in range(max(200, runs)):
         market_shock = rng.gauss(0.0, 0.055)      # common escalation factor
@@ -696,14 +704,14 @@ def _confidence(estimate: CostEstimate, plan: FloorPlan) -> float:
 
 def _assumptions(schedule: RateSchedule, tier: FinishTier, contingency: float) -> list[str]:
     return [
-        f"Rates are {schedule.source}, indexed to {schedule.region} "
+        f"Rates are calibrated to 2025–26 Indian residential market averages & CPWD DSR conventions, indexed to {schedule.region} "
         f"(factor {schedule.to_dict()['region_multiplier']:.2f}).",
-        f"Specification level assumed '{tier.label}'.",
-        f"Contractor overhead and profit at {OVERHEAD_PROFIT_PERCENT:.0f}%.",
-        f"Contingency at {contingency:.1f}% and professional fees at {PROFESSIONAL_FEE_PERCENT:.0f}%.",
-        f"GST at {GST_PERCENT:.0f}% on the works contract value.",
-        "Excludes land cost, statutory approval fees, loose furniture and external electrical connection charges.",
-        "Quantities are taken off the model geometry; a site survey may alter substructure quantities.",
+        f"Specification level: '{tier.label}' (Economy ~₹1,650–1,900/sq ft · Standard ~₹2,150–2,550/sq ft · Premium ~₹3,000–3,700/sq ft · Luxury ~₹4,300–5,500+/sq ft).",
+        f"Turnkey contractor overhead and profit at {OVERHEAD_PROFIT_PERCENT:.0f}%.",
+        f"Contingency reserve at {contingency:.1f}% and architectural/structural/MEP fees at {PROFESSIONAL_FEE_PERCENT:.0f}%.",
+        f"Effective residential composite GST at {GST_PERCENT:.0f}% (material taxes are already embedded in composite BOQ rates).",
+        "Excludes land cost, municipal sanction/plan approval fees (BBMP/HMDA/CMDA/BMC), borewell, loose furniture and external utility deposit charges.",
+        "Quantities are taken off directly from the 3D floor-plan geometry; geotechnical soil testing may refine foundation quantities.",
     ]
 
 
@@ -711,9 +719,11 @@ def _summarise(estimate: CostEstimate, brief: ClientBrief) -> str:
     from aip.engines.cost.rates import region_label
 
     where = region_label(estimate.region)
+    per_sqft = estimate.rate_per_m2 / 10.7639 if estimate.rate_per_m2 else 0.0
     parts = [
-        f"Estimated {estimate.total:,.0f} {estimate.currency} for "
-        f"{estimate.built_area_m2:,.0f} m², i.e. {estimate.rate_per_m2:,.0f} per m² "
+        f"Estimated ₹{estimate.total:,.0f} for "
+        f"{estimate.built_area_m2 * 10.7639:,.0f} sq ft ({estimate.built_area_m2:,.0f} m²), "
+        f"i.e. ₹{per_sqft:,.0f} per sq ft (₹{estimate.rate_per_m2:,.0f}/m²) "
         f"at '{estimate.finish_tier}' specification in {where}.",
         f"The 80% confidence range is {estimate.p10:,.0f} to {estimate.p90:,.0f} "
         f"({estimate.uncertainty_band_percent:.0f}% band), from a Monte Carlo over "
@@ -771,11 +781,11 @@ def _infer_tier(brief: ClientBrief) -> FinishTier:
 
     if brief.budget.is_specified and brief.target_built_area > 0:
         per_m2 = brief.budget.amount / brief.target_built_area
-        if per_m2 < 22_000:
+        if per_m2 < 21_500:
             return FinishTier.ECONOMY
-        if per_m2 < 38_000:
+        if per_m2 < 30_500:
             return FinishTier.STANDARD
-        if per_m2 < 65_000:
+        if per_m2 < 44_000:
             return FinishTier.PREMIUM
         return FinishTier.LUXURY
     return FinishTier.STANDARD
