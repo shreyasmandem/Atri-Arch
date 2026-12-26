@@ -191,6 +191,10 @@ STYLE_BIAS: dict[str, dict[str, tuple[str, ...]]] = {
                     "screen": ("fins", "slats", "frame", "none"), "windows": ("band",),
                     "feature": ("cantilever", "cornerglass", "floatbox", "pergolaframe", "flutedbands", "rooftopframe"),
                     "accent": ("bronze", "charcoal", "sand", "brass")},
+    "luxury_classical": {"roof": ("hip", "flat"), "base": ("stone",), "upper": ("plaster", "stone"),
+                         "screen": ("none", "frame"),
+                         "feature": ("portico", "colonnade", "cornice", "arcade"),
+                         "accent": ("brass", "sand", "bronze")},
 }
 
 NAMES = {
@@ -312,6 +316,10 @@ STYLE_DNA: dict[str, dict[str, Any]] = {
                            "railing": ("metal",), "boundary": ("brick", "stone", "grille"), "gate": ("timber", "sliding"),
                            "paving": ("concrete", "stone"), "garden": ("standard",), "planters": 0.35, "solar": 0.25,
                            "schemes": ("warm_minimal", "clay_copper", "kutch_mud", "goa_villa", "mustard_clay", "olive_cream")},
+    "luxury_classical": {"windows": ("punched",), "shade": ("slim", "box"), "canopy": ("slab",),
+                         "railing": ("solid", "metal"), "boundary": ("stone", "plaster"), "gate": ("sliding", "timber"),
+                         "paving": ("stone",), "garden": ("standard", "lush"), "planters": 0.35, "solar": 0.15,
+                         "schemes": ("dubai_travertine", "warm_minimal", "beige_espresso", "sandstone")},
 }
 
 for _k, _y in {"contemporary": ("sitout", "waterwall", "rockgarden", "lounge", "firepit", "fountain"),
@@ -322,7 +330,8 @@ for _k, _y in {"contemporary": ("sitout", "waterwall", "rockgarden", "lounge", "
                "rajasthani_haveli": ("tulsi", "waterwall", "jhoola", "fountain"), "indo_saracenic": ("waterwall", "gazebo", "tulsi", "fountain"),
                "scandinavian": ("sitout", "rockgarden", "firepit"), "japandi": ("rockgarden", "koipond", "waterwall"),
                "industrial": ("sitout", "rockgarden", "firepit"), "biophilic": ("koipond", "gazebo", "jhoola", "flowerbeds"),
-               "mid_century_modern": ("sitout", "koipond", "gazebo", "lounge", "firepit")}.items():
+               "mid_century_modern": ("sitout", "koipond", "gazebo", "lounge", "firepit"),
+               "luxury_classical": ("fountain", "waterwall", "sitout", "lounge")}.items():
     STYLE_DNA[_k]["yard"] = _y
 
 for _k, _v in {
@@ -339,6 +348,7 @@ for _k, _v in {
     "industrial": {"panel": ("acp", "slate", "brick"), "parapet": ("plain", "glass"), "deck": ("pergola", "none"), "lights": ("strips",)},
     "biophilic": {"panel": ("timber", "stone", "terracotta"), "parapet": ("screen", "plain"), "deck": ("garden",), "lights": ("washers", "none")},
     "mid_century_modern": {"panel": ("brick", "stone", "timber"), "parapet": ("plain", "grooved"), "deck": ("pergola", "none"), "lights": ("washers", "strips")},
+    "luxury_classical": {"panel": ("stone", "none"), "parapet": ("grooved", "stepped"), "deck": ("none",), "lights": ("washers",)},
 }.items():
     STYLE_DNA[_k].update(_v)
 

@@ -1917,7 +1917,8 @@ class LayoutGenerator:
                                        seed=(self.config.seed or 0) + 17 * k,
                                        compact_stair=self._compact_stair,
                                        pool=site.pool or "",
-                                       lawn_share=float(getattr(site, "garden_share", 0.0) or 0.0)) for k in sides]
+                                       lawn_share=float(getattr(site, "garden_share", 0.0) or 0.0),
+                                       style=self.brief.style.primary.value) for k in sides]
         partis = [PartiPlanner(outer or self._envelope, road, len(levels) > 1, cover=cover, side=k,
                                north_angle=site.north_angle, prefer=self._vastu_direction,
                                vastu_weight=self.brief.vastu.tradition_weight, elders=elders,
@@ -2805,6 +2806,18 @@ class LayoutGenerator:
         """
         brief = self.brief
         base = brief.expanded_requirements()
+        # Apply genuine architectural style DNA to room programme & proportions so each
+        # style creates an unmistakably different floor plan (not just a paint swap).
+        style_key = brief.style.primary.value
+        sp = self._style_profile(style_key)
+        living_mult = float(sp.get("living_scale", 1.0))
+        dining_mult = float(sp.get("dining_scale", 1.0))
+        if living_mult != 1.0 or dining_mult != 1.0:
+            for r in base:
+                if r.type is RoomType.LIVING and living_mult != 1.0 and r.preferred_area is None:
+                    r.preferred_area = round(r.target_area * living_mult, 2)
+                elif r.type is RoomType.DINING and dining_mult != 1.0 and r.preferred_area is None:
+                    r.preferred_area = round(r.target_area * dining_mult, 2)
         for r in base:
             if r.asked_area is None:
                 r.asked_area = r.target_area       # what the programme asked, kept for the audit
@@ -2821,6 +2834,33 @@ class LayoutGenerator:
         hard = cap * PACKING_EFFICIENCY               # the most any programme can be squeezed into
         advisories: list[str] = []
         levels = requested
+
+        # Inject style-signature architectural spaces when the plot comfortably holds them
+        # (e.g., Kerala Nadumuttam courtyard + Poomukham verandah, Chettinad Thinnai + Puja,
+        # Classical Grand Foyer + Study, Tropical Modern Sit-out Verandah + Terrace Balcony).
+        plot_area = float(site.plot_area or 0.0)
+        for kind, area, label, pin_lv, min_plot in sp.get("signature_rooms", ()):
+            if plot_area < min_plot:
+                continue
+            if pin_lv is not None and pin_lv >= levels:
+                continue
+            if any(r.type is kind for r in base):
+                continue
+            cand = RoomRequirement(
+                type=kind,
+                preferred_area=area,
+                asked_area=area,
+                level=pin_lv if levels > 1 else 0,
+                priority=0.85,
+                needs_daylight=kind.is_habitable,
+                needs_external_wall=kind is not RoomType.COURTYARD,
+                label=label,
+                notes=f"Architectural signature of {brief.style.primary.label} plan.",
+            )
+            trial = self._assess(levels, base + [cand])
+            if max(trial.comfort) <= avail * 1.03:
+                base.append(cand)
+
         cur = self._assess(levels, base)
         beds = bedrooms_in(base)
 
@@ -3183,9 +3223,12 @@ class LayoutGenerator:
         max_auto_extras = 4 if plot_area < 450.0 else 6
         while not filled and max(grown.target) * 1.08 < fill_to and pending and len(added) < max_auto_extras:
             kind, area, label, why = pending.pop(0)
-            # When the client asked for no lawn ("full house inside plot"), skip punching an
-            # open-air courtyard/verandah hole out of the footprint — keep the ground plate full house.
-            if lawn <= 0.08 and kind in (RoomType.COURTYARD, RoomType.VERANDAH):
+            # Contemporary Minimal keeps a pure enclosed indoor footprint; also on 0% lawn plots
+            # skip punching an unrequested outdoor courtyard/verandah unless the chosen style demands it.
+            style_wants_court = self.brief.style.primary.value in {"kerala_vernacular", "chettinad"}
+            if self.brief.style.primary.value == "contemporary" and kind in (RoomType.COURTYARD, RoomType.VERANDAH):
+                continue
+            if lawn <= 0.08 and not style_wants_court and kind in (RoomType.COURTYARD, RoomType.VERANDAH):
                 continue
             if plot_area < 450.0 and kind in (RoomType.GARAGE, RoomType.GYM, RoomType.LIBRARY):
                 continue
@@ -4448,23 +4491,80 @@ class LayoutGenerator:
             ))
         return rooms
 
+    @staticmethod
+    def _style_profile(style_key: str) -> dict[str, Any]:
+        """Real architectural plan DNA per style: ceiling heights, glazing, room signature & layout bias."""
+        profiles: dict[str, dict[str, Any]] = {
+            "tropical_modern": {
+                "f2f_ground": 3.25, "f2f_upper": 3.15, "glazing_mult": 1.22,
+                "living_scale": 1.05, "dining_scale": 1.0,
+                "signature_rooms": (
+                    (RoomType.VERANDAH, 10.5, "Sit-out Verandah", 0, 145.0),
+                    (RoomType.BALCONY, 9.0, "Terrace Balcony", 1, 140.0),
+                ),
+            },
+            "contemporary": {
+                "f2f_ground": 3.05, "f2f_upper": 3.00, "glazing_mult": 1.18,
+                "living_scale": 1.14, "dining_scale": 1.04,
+                "signature_rooms": (),
+            },
+            "kerala_vernacular": {
+                "f2f_ground": 3.20, "f2f_upper": 3.10, "glazing_mult": 1.00,
+                "living_scale": 1.0, "dining_scale": 1.0,
+                "signature_rooms": (
+                    (RoomType.COURTYARD, 11.5, "Nadumuttam Courtyard", 0, 150.0),
+                    (RoomType.VERANDAH, 9.5, "Poomukham Verandah", 0, 165.0),
+                    (RoomType.UTILITY, 5.0, "Work Area", 0, 130.0),
+                ),
+            },
+            "chettinad": {
+                "f2f_ground": 3.45, "f2f_upper": 3.25, "glazing_mult": 0.98,
+                "living_scale": 1.06, "dining_scale": 1.12,
+                "signature_rooms": (
+                    (RoomType.VERANDAH, 10.5, "Thinnai Verandah", 0, 150.0),
+                    (RoomType.PUJA, 4.5, "Puja Room", 0, 110.0),
+                    (RoomType.COURTYARD, 12.5, "Muttram Courtyard", 0, 175.0),
+                ),
+            },
+            "luxury_classical": {
+                "f2f_ground": 3.50, "f2f_upper": 3.30, "glazing_mult": 1.12,
+                "living_scale": 1.12, "dining_scale": 1.08,
+                "signature_rooms": (
+                    (RoomType.FOYER, 8.5, "Grand Foyer", 0, 145.0),
+                    (RoomType.BALCONY, 9.0, "Portico Balcony", 1, 145.0),
+                    (RoomType.STUDY, 11.0, "Library & Study", 1, 185.0),
+                ),
+            },
+        }
+        return profiles.get(style_key, {
+            "f2f_ground": 3.15, "f2f_upper": 3.15, "glazing_mult": 1.0,
+            "living_scale": 1.0, "dining_scale": 1.0, "signature_rooms": (),
+        })
+
     def _assemble(self, rooms_by_level: list[list[Room]]) -> FloorPlan:
         """Walls, stairs, structure and openings for realised floors."""
         envelope = self._envelope
+        sp = self._style_profile(self.brief.style.primary.value)
         levels: list[Level] = []
+        elev = 0.0
         for level_index, rooms in enumerate(rooms_by_level):
             if not rooms:
                 continue
+            f2f = float(sp["f2f_ground"] if level_index == 0 else sp["f2f_upper"])
+            clear_h = round(f2f - 0.15, 2)
+            for rm in rooms:
+                rm.ceiling_height = clear_h
             levels.append(
                 Level(
                     index=level_index,
-                    elevation=level_index * 3.15,
-                    floor_to_floor=3.15,
+                    elevation=round(elev, 3),
+                    floor_to_floor=f2f,
                     rooms=rooms,
-                    walls=self._build_walls(rooms, envelope, level_index),
-                    staircases=self._build_stairs(rooms, level_index),
+                    walls=self._build_walls(rooms, envelope, level_index, wall_height=clear_h),
+                    staircases=self._build_stairs(rooms, level_index, rise=f2f),
                 )
             )
+            elev += f2f
 
         plan = FloorPlan(
             name="Generated Scheme",
@@ -4481,7 +4581,9 @@ class LayoutGenerator:
 
     # ------------------------------------------------------------- walls ---
 
-    def _build_walls(self, rooms: list[Room], envelope: BoundingBox, level_index: int) -> list[Wall]:
+    def _build_walls(
+        self, rooms: list[Room], envelope: BoundingBox, level_index: int, wall_height: float = 3.0,
+    ) -> list[Wall]:
         """Derive the wall set from room rectangles: one wall for each stretch of line.
 
         A large room routinely abuts two smaller ones, so its single long edge
@@ -4538,7 +4640,7 @@ class LayoutGenerator:
                 on_envelope = _is_on_envelope(start, end, envelope) or (
                     len(ids) == 1 and _is_on_envelope(start, end, rooms_box)
                 )
-                height = 3.0
+                height = wall_height
                 if on_envelope:
                     kind, thickness = WallKind.EXTERIOR, WALL_THICKNESS_EXTERIOR
                 elif len(ids) > 1:
@@ -4561,16 +4663,15 @@ class LayoutGenerator:
                 ))
         return walls
 
-    def _build_stairs(self, rooms: list[Room], level_index: int) -> list[Staircase]:
+    def _build_stairs(self, rooms: list[Room], level_index: int, rise: float = 3.15) -> list[Staircase]:
         if self.brief.levels <= 1 or level_index >= self.brief.levels - 1:
             return []
         stair_room = next((r for r in rooms if r.type is RoomType.STAIRCASE), None)
         if stair_room is None:
             return []
 
-        rise = 3.15
         # Choose a riser that divides the floor-to-floor into a whole number of
-        # steps at or below the 190 mm statutory maximum.
+        # steps at or below the 190 mm statutory maximum (<= 12 risers per flight).
         steps = math.ceil(rise / 0.185)
         riser = rise / steps
         box = stair_room.bbox
@@ -4710,8 +4811,9 @@ class LayoutGenerator:
                 required = max(room.area * 0.11, (room.area / 6) / openable_fraction)
                 if room.type.is_habitable or kitchen:
                     # The code is a floor, not a design: rooms are glazed to about
-                    # a sixth of their floor, as a practice would draw them.
-                    required = max(required, room.area * 0.17)
+                    # a sixth of their floor, scaled by the style's window character.
+                    g_mult = float(self._style_profile(plan.style or "contemporary").get("glazing_mult", 1.0))
+                    required = max(required, room.area * 0.17 * g_mult)
                 if wet_vent:
                     required = min(required, 1.4)
 

@@ -772,13 +772,6 @@ def _infer_tier(brief: ClientBrief) -> FinishTier:
         except ValueError:
             pass
 
-    luxury_styles = {
-        DesignStyle.LUXURY_CLASSICAL, DesignStyle.ART_DECO,
-        DesignStyle.INDO_SARACENIC, DesignStyle.RAJASTHANI_HAVELI,
-    }
-    if any(s in luxury_styles for s in brief.style.styles):
-        return FinishTier.LUXURY
-
     if brief.budget.is_specified and brief.target_built_area > 0:
         per_m2 = brief.budget.amount / brief.target_built_area
         if per_m2 < 21_500:

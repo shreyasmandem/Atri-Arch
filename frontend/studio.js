@@ -220,6 +220,40 @@ function renderBrief() {
       ? `${lawnPct}% — Small lawn (about ${lawnSize} ${lawnUnit}) at the back, paved apron around the house`
       : `${lawnPct}% of the plot kept as lawn, about ${lawnSize} ${lawnUnit}`);
   setText("stance-note", stance[2]);
+  const STYLE_NOTES = {
+    tropical_modern: "Garden-flank Living–Dining gallery, shaded front Sit-out Verandah, upper Terrace Balcony, wide 1.22× glazing & 3.25 m ceilings with timber roof pergola.",
+    contemporary: "Maximizes pure enclosed indoor open-plan Living (+14%) & Dining with zero courtyard chop-up, wide band glazing & cantilevered flat slab (3.05 m ceilings).",
+    kerala_vernacular: "Carves an authentic central open-to-sky Nadumuttam Courtyard + front Poomukham Verandah & Work Area under a sloping Mangalore tiled hip roof (3.20 m ceilings).",
+    chettinad: "Adds ceremonial Thinnai Verandah, Muttram Courtyard, dedicated Puja Room & formal Dining with regal 3.45 m ceilings, columns & terracotta hip roof.",
+    luxury_classical: "Adds a Grand Entrance Foyer, formal Living & Dining, upper Portico Balcony & Library/Study with monumental 3.50 m ceilings & travertine classical portico.",
+  };
+  const styleKey = v("styles") || "tropical_modern";
+  setText("style-note", STYLE_NOTES[styleKey] || STYLE_NOTES.tropical_modern);
+
+  const loc = String(v("locality") || "").trim();
+  const locLow = loc.toLowerCase();
+  const CITY_HINTS = [
+    [["mumbai", "pune", "nagpur", "maharashtra"], "1.24× Maharashtra rate index (~₹2,550–2,850/sq ft Standard)"],
+    [["delhi", "new delhi"], "1.15× Delhi NCR rate index (~₹2,380–2,650/sq ft Standard)"],
+    [["goa"], "1.14× Goa coastal rate index (~₹2,350–2,600/sq ft Standard)"],
+    [["gurgaon", "gurugram", "haryana"], "1.11× Haryana NCR rate index (~₹2,300–2,550/sq ft Standard)"],
+    [["bengaluru", "bangalore", "mysore", "mysuru", "karnataka"], "1.08× Karnataka rate index (~₹2,250–2,500/sq ft Standard)"],
+    [["kochi", "kerala", "trivandrum", "calicut"], "1.06× Kerala monsoon rate index (~₹2,200–2,450/sq ft Standard)"],
+    [["hyderabad", "telangana"], "1.02× Telangana rate index (~₹2,100–2,350/sq ft Standard)"],
+    [["chennai", "coimbatore", "madurai", "tamil"], "1.00× Tamil Nadu baseline (~₹2,050–2,300/sq ft Standard)"],
+    [["chandigarh", "punjab"], "0.98× Punjab/Chandigarh rate index (~₹2,020–2,250/sq ft Standard)"],
+    [["ahmedabad", "surat", "gujarat"], "0.97× Gujarat rate index (~₹2,000–2,220/sq ft Standard)"],
+    [["kolkata", "bengal"], "0.96× West Bengal rate index (~₹1,980–2,200/sq ft Standard)"],
+    [["vijayawada", "visakhapatnam", "andhra"], "0.96× Andhra Pradesh rate index (~₹1,980–2,200/sq ft Standard)"],
+    [["jaipur", "rajasthan"], "0.94× Rajasthan rate index (~₹1,950–2,180/sq ft Standard)"],
+    [["noida", "lucknow", "uttar"], "0.94× UP rate index (~₹1,950–2,180/sq ft Standard)"],
+    [["indore", "bhopal", "madhya"], "0.91× MP rate index (~₹1,900–2,120/sq ft Standard)"],
+  ];
+  const matchedCity = CITY_HINTS.find(([keys]) => keys.some((k) => locLow.includes(k)));
+  setText("city-note", matchedCity
+    ? `${loc || "India"} · ${matchedCity[1]} · sets local climate & BOQ rates.`
+    : `${loc ? `${loc} · ` : ""}Sets regional Indian construction rates & local solar/ventilation climate.`);
+
   setText("sum-line", `${unit === "ft" ? `${Math.round(rw * rd)} sq ft` : `${Math.round(w * d)} m²`} plot · ${beds} bed · ${budget ? `₹${lakh(budget)}` : "no set budget"} · Vastu ${stance[0].toLowerCase()}`);
   const pool = v("pool") || "";
   drawPlot({ w, d, rw, rd, unit, road, levels, lawn, pool,

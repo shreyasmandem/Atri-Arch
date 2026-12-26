@@ -201,6 +201,7 @@ class ArchetypePlanner:
         compact_stair: bool = False,
         pool: str = "",
         lawn_share: float = 0.0,
+        style: str = "contemporary",
     ) -> None:
         self.env = envelope
         r = (road.cardinal if road is not None else Direction.N).value
@@ -233,6 +234,7 @@ class ArchetypePlanner:
         self.seed = seed
         self.pool = pool or ""
         self.lawn_share = float(lawn_share or 0.0)
+        self.style = style or "contemporary"
         self.beds = 3
         self.notes: list[tuple] = []
 
@@ -2711,6 +2713,13 @@ class ArchetypePlanner:
                     continue
                 floors, box = built
                 pen, notes = self._score(floors, box)
+                # Style-authentic spatial archetype preference: Tropical Modern favours the
+                # breezy continuous garden-flank side-gallery; Classical/Contemporary/Heritage
+                # favour the formal symmetrical hall-hub.
+                if self.style == "tropical_modern" and cfg.kind == "side_gallery":
+                    pen -= 22.0
+                elif self.style in {"contemporary", "luxury_classical", "kerala_vernacular", "chettinad"} and cfg.kind == "hall_hub":
+                    pen -= 14.0
                 sig = (
                     cfg.kind,
                     cfg.flip_u,

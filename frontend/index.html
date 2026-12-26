@@ -225,22 +225,48 @@
           <label class="row__k" for="inp-styles">Style</label>
           <div class="row__v">
             <select name="styles" id="inp-styles">
-              <option value="tropical_modern" selected>Tropical modern</option>
-              <option value="contemporary">Contemporary minimal</option>
-              <option value="biophilic">Biophilic</option>
-              <option value="kerala_vernacular">Kerala vernacular</option>
-              <option value="chettinad">Chettinad heritage</option>
-              <option value="modern_minimal">Modern minimalist</option>
-              <option value="japandi">Japandi</option>
-              <option value="industrial">Industrial loft</option>
-              <option value="scandinavian">Scandinavian</option>
+              <option value="tropical_modern" selected>Tropical Modern</option>
+              <option value="contemporary">Contemporary Minimal</option>
+              <option value="kerala_vernacular">Kerala Nalukettu</option>
+              <option value="chettinad">Chettinad Heritage</option>
+              <option value="luxury_classical">Classical Luxury</option>
             </select>
           </div>
+          <p class="row__note" id="style-note">Garden-side Living–Dining gallery, shaded front verandah, wide sliders &amp; 3.25 m ceilings with timber roof pergola.</p>
+        </div>
+        <div class="row">
+          <label class="row__k" for="inp-locality">City</label>
+          <div class="row__v">
+            <input type="text" name="locality" id="inp-locality" list="indian-cities" value="Bengaluru, Karnataka" maxlength="120" class="text" placeholder="e.g. Bengaluru, Hyderabad, Mumbai, Chennai">
+            <datalist id="indian-cities">
+              <option value="Bengaluru, Karnataka">
+              <option value="Hyderabad, Telangana">
+              <option value="Chennai, Tamil Nadu">
+              <option value="Mumbai, Maharashtra">
+              <option value="Pune, Maharashtra">
+              <option value="Delhi NCR">
+              <option value="Gurugram, Haryana">
+              <option value="Noida, Uttar Pradesh">
+              <option value="Kochi, Kerala">
+              <option value="Coimbatore, Tamil Nadu">
+              <option value="Mysuru, Karnataka">
+              <option value="Ahmedabad, Gujarat">
+              <option value="Jaipur, Rajasthan">
+              <option value="Kolkata, West Bengal">
+              <option value="Chandigarh, Punjab">
+              <option value="Indore, Madhya Pradesh">
+              <option value="Goa">
+              <option value="Visakhapatnam, Andhra Pradesh">
+              <option value="Bhubaneswar, Odisha">
+              <option value="Lucknow, Uttar Pradesh">
+            </datalist>
+          </div>
+          <p class="row__note" id="city-note">Bengaluru · 1.08× metro cost index (~₹2,300–2,500/sq ft Standard) · sets local climate &amp; BOQ rates.</p>
         </div>
       </section>
 
       <details class="spec__adv">
-        <summary>Optional details · Setbacks, Budget, Kitchen &amp; Family</summary>
+        <summary>Optional details · Setbacks, Budget, Finish, Kitchen &amp; Family</summary>
         <div class="spec__adv-body">
           <div class="row">
             <span class="row__k">Setbacks</span>
@@ -249,10 +275,6 @@
               <label class="num"><input type="number" name="setback_rear" value="" placeholder="auto" step="0.5" min="0" aria-label="Rear setback in metres"><i>m rear</i></label>
               <label class="num"><input type="number" name="setback_side" value="" placeholder="auto" step="0.2" min="0" aria-label="Side setbacks in metres"><i>m sides</i></label>
             </div>
-          </div>
-          <div class="row">
-            <label class="row__k" for="inp-locality">City</label>
-            <div class="row__v"><input type="text" name="locality" id="inp-locality" value="Bengaluru, Karnataka" maxlength="120" class="text"></div>
           </div>
           <div class="row">
             <label class="row__k" for="inp-kitchen">Kitchen</label>
@@ -515,6 +537,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r94" type="module"></script>
+<script src="studio.js?v=r95" type="module"></script>
 </body>
 </html>

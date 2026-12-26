@@ -103,6 +103,7 @@ _EXTERIOR: dict[str, dict[str, Any]] = {
     "indo_saracenic": {"plaster": (0.93, 0.83, 0.70), "clad": (0.70, 0.52, 0.38), "roof": "flat"},
     "biophilic": {"plaster": (0.92, 0.92, 0.88), "clad": (0.45, 0.40, 0.32), "roof": "flat", "pergola": True},
     "japandi": {"plaster": (0.92, 0.90, 0.86), "clad": (0.36, 0.30, 0.24), "roof": "hip", "tile": (0.24, 0.24, 0.25)},
+    "luxury_classical": {"plaster": (0.91, 0.87, 0.79), "clad": (0.72, 0.66, 0.56), "roof": "hip", "tile": (0.18, 0.19, 0.22)},
 }
 
 
