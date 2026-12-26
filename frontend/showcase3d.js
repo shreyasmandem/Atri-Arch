@@ -14,7 +14,7 @@
    • VASTU 3D: One-click 3D Vastu mandala overlay on any floor.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { Viewer3D } from "./viewer3d.js?v=p26";
+import { Viewer3D } from "./viewer3d.js?v=p28";
 import { icon } from "./icons.js?v=i2";
 
 const el = (tag, cls, text) => {
@@ -479,113 +479,8 @@ export async function mountShowcase3D(container, {
   vsumBody.append(vsumGrid, vsumActs);
   summaryCard.append(vsumImg, vsumBody);
 
-  // Live 2D floor-plan camera-path minimap (top-right during walkthrough)
-  const walkMinimap = el("div", "sc-minimap");
-  const walkMapHead = el("div", "sc-minimap__head");
-  const walkMapTag = el("b", null, "GF");
-  walkMapHead.append(el("span", null, "CAMERA PATH"), walkMapTag);
-  const walkMapCv = el("canvas", "sc-minimap__cv");
-  walkMapCv.width = 324;
-  walkMapCv.height = 304;
-  walkMinimap.append(walkMapHead, walkMapCv);
-
-  const drawWalkMinimap = (t = 0) => {
-    const ctx = walkMapCv.getContext("2d");
-    if (!ctx || !walkWaypoints.length) return;
-    const W = walkMapCv.width, H = walkMapCv.height;
-    ctx.clearRect(0, 0, W, H);
-    const lv0 = (plan?.levels || [])[0];
-    const rooms = lv0?.rooms || [];
-    const allPts = [];
-    for (const r of rooms) for (const v of (r.polygon?.vertices || [])) allPts.push([v.x, v.y]);
-    for (const w of walkWaypoints) if (w.pos) allPts.push([w.pos[0], w.pos[2]]);
-    if (!allPts.length) return;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
-    for (const [x, y] of allPts) {
-      if (x < minX) minX = x; if (x > maxX) maxX = x;
-      if (y < minY) minY = y; if (y > maxY) maxY = y;
-    }
-    const pad = 22;
-    const sc = Math.min((W - pad * 2) / Math.max(1, maxX - minX), (H - pad * 2) / Math.max(1, maxY - minY));
-    const ox = (W - (maxX - minX) * sc) * 0.5 - minX * sc;
-    const oy = (H - (maxY - minY) * sc) * 0.5 + maxY * sc;
-    const toC = (x, y) => [ox + x * sc, oy - y * sc];
-
-    const idx = Math.min(walkWaypoints.length - 1, Math.round(t * (walkWaypoints.length - 1)));
-    const activeTag = (walkWaypoints[idx]?.tag || "").toLowerCase();
-    walkMapTag.textContent = (walkWaypoints[idx]?.tag || "GF").slice(0, 12).toUpperCase();
-
-    // Draw rooms
-    for (const r of rooms) {
-      const verts = r.polygon?.vertices || [];
-      if (verts.length < 3) continue;
-      const isAct = activeTag && (r.name || r.type || "").toLowerCase().includes(activeTag);
-      ctx.beginPath();
-      verts.forEach((v, i) => {
-        const [px, py] = toC(v.x, v.y);
-        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      });
-      ctx.closePath();
-      ctx.fillStyle = isAct ? "rgba(233, 196, 123, 0.28)" : "rgba(245, 238, 224, 0.08)";
-      ctx.fill();
-      ctx.strokeStyle = isAct ? "rgba(233, 196, 123, 0.85)" : "rgba(245, 238, 224, 0.34)";
-      ctx.lineWidth = isAct ? 2.2 : 1.3;
-      ctx.stroke();
-    }
-
-    // Draw dashed walkthrough path
-    ctx.save();
-    ctx.beginPath();
-    walkWaypoints.forEach((w, i) => {
-      const [px, py] = toC(w.pos[0], w.pos[2]);
-      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-    });
-    ctx.strokeStyle = "rgba(233, 196, 123, 0.72)";
-    ctx.lineWidth = 2.0;
-    ctx.setLineDash([5, 4]);
-    ctx.stroke();
-    ctx.restore();
-
-    // Interpolate current camera pos + look heading
-    const s = Math.max(0, Math.min(1, t)) * Math.max(0, walkWaypoints.length - 1);
-    const i0 = Math.min(walkWaypoints.length - 1, Math.floor(s));
-    const i1 = Math.min(walkWaypoints.length - 1, i0 + 1);
-    const f = s - i0;
-    const p0 = walkWaypoints[i0].pos, p1 = walkWaypoints[i1].pos;
-    const l0 = walkWaypoints[i0].look, l1 = walkWaypoints[i1].look;
-    const cx = p0[0] + (p1[0] - p0[0]) * f;
-    const cy = p0[2] + (p1[2] - p0[2]) * f;
-    const lx = l0[0] + (l1[0] - l0[0]) * f;
-    const ly = l0[2] + (l1[2] - l0[2]) * f;
-    const [mx, my] = toC(cx, cy);
-    const [tx, ty] = toC(lx, ly);
-    const ang = Math.atan2(ty - my, tx - mx);
-
-    // Vision cone
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(mx, my);
-    ctx.arc(mx, my, 34, ang - 0.44, ang + 0.44);
-    ctx.closePath();
-    const grad = ctx.createRadialGradient(mx, my, 2, mx, my, 34);
-    grad.addColorStop(0, "rgba(239, 98, 72, 0.55)");
-    grad.addColorStop(1, "rgba(239, 98, 72, 0.0)");
-    ctx.fillStyle = grad;
-    ctx.fill();
-    ctx.restore();
-
-    // Camera dot
-    ctx.beginPath();
-    ctx.arc(mx, my, 6.2, 0, Math.PI * 2);
-    ctx.fillStyle = "#ef6248";
-    ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = "#fff8ee";
-    ctx.stroke();
-  };
-
   finaleWrap.append(askCard, summaryCard);
-  walkHud.append(walkLoc, walkMinimap, walkChap, walkDock, finaleWrap);
+  walkHud.append(walkLoc, walkChap, walkDock, finaleWrap);
 
   // ── Bottom Status / Narration Caption ──────────────────────────────────
   const statusPill = el("div", "sc-status");
@@ -1253,58 +1148,64 @@ export async function mountShowcase3D(container, {
       const narText = describeRoom(rm, floorTitle);
       const isCompact = rm.area < 7.5 || rm.type === "foyer" || rm.type === "puja";
 
-      let baseX, baseY, fwdX, fwdY;
+      // Cinema Steadicam diagonal sweep: stand well back inside the room (0.62m wall margin)
+      // and glide smoothly across the room's longest architectural sightline so full furniture,
+      // accent walls, curtains, ceiling coves & fixtures stay framed without wall-clipping!
+      let baseX, baseY;
       if (entryInfo) {
-        baseX = inB(entryInfo.postX, rm.box.x0, rm.box.x1, 0.52);
-        baseY = inB(entryInfo.postY, rm.box.y0, rm.box.y1, 0.52);
-        fwdX = entryInfo.dnx; fwdY = entryInfo.dny;
+        baseX = inB(entryInfo.postX, rm.box.x0, rm.box.x1, 0.62);
+        baseY = inB(entryInfo.postY, rm.box.y0, rm.box.y1, 0.62);
       } else {
         const sx = rm.cx < cx ? -1 : 1, sy = rm.cy < cy ? -1 : 1;
-        baseX = inB(rm.cx - sx * Math.min(1.25, rm.w * 0.34), rm.box.x0, rm.box.x1, 0.52);
-        baseY = inB(rm.cy - sy * Math.min(1.25, rm.d * 0.34), rm.box.y0, rm.box.y1, 0.52);
-        const dx = rm.cx - baseX, dy = rm.cy - baseY, m = Math.hypot(dx, dy) || 1;
-        fwdX = dx / m; fwdY = dy / m;
+        baseX = inB(rm.cx - sx * Math.min(1.45, rm.w * 0.36), rm.box.x0, rm.box.x1, 0.62);
+        baseY = inB(rm.cy - sy * Math.min(1.45, rm.d * 0.36), rm.box.y0, rm.box.y1, 0.62);
       }
+      // Always orient look vector cleanly toward the room center + opposite diagonal
+      const dxC = rm.cx - baseX, dyC = rm.cy - baseY;
+      const distC = Math.hypot(dxC, dyC) || 1;
+      const fwdX = dxC / distC, fwdY = dyC / distC;
       const rotVec = (vx, vy, deg) => {
         const r = (deg * Math.PI) / 180, c = Math.cos(r), s = Math.sin(r);
         return [vx * c - vy * s, vx * s + vy * c];
       };
-      const lookDist = Math.max(2.2, Math.min(rm.w, rm.d) * 0.95);
-      const [l1x, l1y] = rotVec(fwdX, fwdY, -40);
-      const [l2x, l2y] = rotVec(fwdX, fwdY, 40);
+      const lookDist = Math.max(2.6, Math.hypot(rm.w, rm.d) * 0.62);
+      const [l1x, l1y] = rotVec(fwdX, fwdY, -22);
+      const [l2x, l2y] = rotVec(fwdX, fwdY, 22);
       const eyb = `${floorTitle.toUpperCase()} · ${Math.round(rm.area * 10.7639)} SQ FT`;
+      // Slightly lower architectural eye height (1.42 m) shows floor rugs + furniture + ceiling coves together
+      const camY = yEye - 0.08;
 
       if (isCompact) {
         wps.push({
           tag, eyebrow: eyb, title: rm.label, sub: subText, narrate: narText,
           prompt: `Touring ${rm.label}`,
-          pos: [baseX, yEye, baseY],
-          look: [rm.cx, yEye - 0.14, rm.cy],
+          pos: [baseX, camY, baseY],
+          look: [rm.cx, camY - 0.08, rm.cy],
           indoor: true, slow: true, sweep: true,
         });
         return;
       }
-      const driftX = -fwdY * Math.min(0.36, rm.w * 0.12);
-      const driftY = fwdX * Math.min(0.36, rm.d * 0.12);
+      const driftX = -fwdY * Math.min(0.45, rm.w * 0.14);
+      const driftY = fwdX * Math.min(0.45, rm.d * 0.14);
       wps.push({
         tag, eyebrow: eyb, title: rm.label, sub: subText, narrate: narText,
         prompt: `Entering ${rm.label}`,
-        pos: [inB(baseX - driftX, rm.box.x0, rm.box.x1, 0.48), yEye, inB(baseY - driftY, rm.box.y0, rm.box.y1, 0.48)],
-        look: [baseX + l1x * lookDist, yEye - 0.16, baseY + l1y * lookDist],
+        pos: [inB(baseX - driftX, rm.box.x0, rm.box.x1, 0.60), camY, inB(baseY - driftY, rm.box.y0, rm.box.y1, 0.60)],
+        look: [baseX + l1x * lookDist, camY - 0.10, baseY + l1y * lookDist],
         indoor: true, sweep: true,
       });
       wps.push({
         tag, eyebrow: eyb, title: rm.label, sub: subText, narrate: narText,
         prompt: `${rm.label} · Wide view`,
-        pos: [inB(baseX + fwdX * Math.min(0.48, rm.w * 0.15), rm.box.x0, rm.box.x1, 0.48), yEye, inB(baseY + fwdY * Math.min(0.48, rm.d * 0.15), rm.box.y0, rm.box.y1, 0.48)],
-        look: [rm.cx, yEye - 0.14, rm.cy],
+        pos: [inB(baseX + fwdX * Math.min(0.55, rm.w * 0.16), rm.box.x0, rm.box.x1, 0.60), camY, inB(baseY + fwdY * Math.min(0.55, rm.d * 0.16), rm.box.y0, rm.box.y1, 0.60)],
+        look: [rm.cx + fwdX * 0.6, camY - 0.06, rm.cy + fwdY * 0.6],
         indoor: true, sweep: true,
       });
       wps.push({
         tag, eyebrow: eyb, title: rm.label, sub: subText, narrate: narText,
-        prompt: `${rm.label} · Opposite elevation`,
-        pos: [inB(baseX + driftX, rm.box.x0, rm.box.x1, 0.48), yEye, inB(baseY + driftY, rm.box.y0, rm.box.y1, 0.48)],
-        look: [baseX + l2x * lookDist, yEye - 0.16, baseY + l2y * lookDist],
+        prompt: `${rm.label} · Architectural pan`,
+        pos: [inB(baseX + driftX, rm.box.x0, rm.box.x1, 0.60), camY, inB(baseY + driftY, rm.box.y0, rm.box.y1, 0.60)],
+        look: [baseX + l2x * lookDist, camY - 0.10, baseY + l2y * lookDist],
         indoor: true, sweep: true,
       });
     };
@@ -1794,7 +1695,6 @@ export async function mountShowcase3D(container, {
       viewer.startWalkthroughPath(walkWaypoints, {
         onProgress: (t, isAuto) => {
           walkFill.style.width = `${(t * 100).toFixed(1)}%`;
-          drawWalkMinimap(t);
           if (walkAuto !== isAuto) {
             walkAuto = isAuto;
             setBtnLabel(walkAutoBtn, walkAuto ? "pause" : "play", walkAuto ? "Pause" : "Play Tour");

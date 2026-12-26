@@ -98,9 +98,9 @@ function createNightRig(viewer) {
 
   // Interior warm glow cores (Ground & Level 1)
   const coreSpecs = [
-    [cen.x - sz.x * 0.22, box.min.y + sz.y * 0.28, cen.z + sz.z * 0.14, 0xffb866, 9.0, 14],
-    [cen.x + sz.x * 0.22, box.min.y + sz.y * 0.28, cen.z - sz.z * 0.12, 0xffc67d, 9.0, 14],
-    [cen.x, box.min.y + sz.y * 0.66, cen.z + sz.z * 0.10, 0xffbe6e, 10.5, 16],
+    [cen.x - sz.x * 0.22, box.min.y + sz.y * 0.28, cen.z + sz.z * 0.14, 0xffb866, 13.5, 16],
+    [cen.x + sz.x * 0.22, box.min.y + sz.y * 0.28, cen.z - sz.z * 0.12, 0xffc67d, 13.5, 16],
+    [cen.x, box.min.y + sz.y * 0.66, cen.z + sz.z * 0.10, 0xffbe6e, 15.0, 18],
   ];
   for (const [x, y, z, col, maxI, dist] of coreSpecs) {
     const pt = new THREE.PointLight(col, 0, dist, 1.45);
@@ -113,11 +113,11 @@ function createNightRig(viewer) {
   const padX = sz.x * 0.56;
   const padZ = sz.z * 0.56;
   const washSpecs = [
-    [cen.x - sz.x * 0.28, box.min.y + 1.8, cen.z + padZ, 0xffb35c, 7.5, 13],
-    [cen.x + sz.x * 0.28, box.min.y + 1.8, cen.z + padZ, 0xffb35c, 7.5, 13],
-    [cen.x + padX, box.min.y + 2.2, cen.z, 0xffc278, 6.5, 13],
-    [cen.x - padX, box.min.y + 2.2, cen.z, 0xffc278, 6.5, 13],
-    [cen.x, box.min.y + 2.4, cen.z - padZ, 0xffc278, 6.0, 13],
+    [cen.x - sz.x * 0.28, box.min.y + 1.8, cen.z + padZ, 0xffb35c, 11.5, 15],
+    [cen.x + sz.x * 0.28, box.min.y + 1.8, cen.z + padZ, 0xffb35c, 11.5, 15],
+    [cen.x + padX, box.min.y + 2.2, cen.z, 0xffc278, 9.5, 15],
+    [cen.x - padX, box.min.y + 2.2, cen.z, 0xffc278, 9.5, 15],
+    [cen.x, box.min.y + 2.4, cen.z - padZ, 0xffc278, 8.5, 15],
   ];
   const coneGeo = new THREE.ConeGeometry(1.15, 3.1, 20, 1, true);
   for (const [x, y, z, col, maxI, dist] of washSpecs) {
@@ -146,12 +146,12 @@ function createNightRig(viewer) {
     setStrength(s) {
       const k = Math.max(0, Math.min(1, s));
       for (const item of lights) item.light.intensity = item.maxI * k;
-      for (const cm of cones) cm.opacity = 0.095 * k;
+      for (const cm of cones) cm.opacity = 0.145 * k;
       for (const wm of windowMats) {
         if (!wm.emissive) continue;
         if (k > 0.02) {
           wm.emissive.setHex(0xffc773);
-          wm.emissiveIntensity = 0.92 * k;
+          wm.emissiveIntensity = 1.35 * k;
         } else {
           wm.emissive.setHex(wm.userData._origEm || 0);
           wm.emissiveIntensity = wm.userData._origEmI || 0;
@@ -324,7 +324,7 @@ function createAirflowFX(viewer) {
     tick(sec) {
       if (opacity <= 0.01) return;
       for (const p of particles) {
-        const u = (p.offset + sec * 0.36) % 1;
+        const u = (p.offset + sec * 0.72) % 1;
         p.curve.getPointAt(u, p.mesh.position);
         const edgeFade = Math.sin(u * Math.PI);
         p.mat.opacity = opacity * edgeFade * 0.95;
@@ -417,7 +417,7 @@ function createMepFX(viewer) {
     tick(sec) {
       if (opacity <= 0.01) return;
       for (const p of pulses) {
-        const u = (p.offset + sec * 0.34) % 1;
+        const u = (p.offset + sec * 0.68) % 1;
         p.curve.getPointAt(u, p.mesh.position);
       }
     },
@@ -521,14 +521,14 @@ async function assembleVilla(viewer, userGrabbedRef) {
   for (const [, lv] of levels) { lv.scale.set(1, 0.001, 1); lv.position.y = -0.3; lv.visible = false; }
   if (roof) { roof.visible = false; roof.position.y = 2.4; }
 
-  const camIntro = cinematicCameraArc(viewer, 2700, { azimDelta: 0.34, polarEnd: 1.12, distMulEnd: 0.96 }, userGrabbedRef);
+  const camIntro = cinematicCameraArc(viewer, 1150, { azimDelta: 0.38, polarEnd: 1.12, distMulEnd: 0.96 }, userGrabbedRef);
 
   if (site) {
-    await tween(600, (k) => {
+    await tween(260, (k) => {
       const s = 0.92 + 0.08 * k;
       site.scale.set(s, Math.max(0.001, k), s);
       ring.mesh.scale.setScalar(0.55 + 0.5 * k);
-      ring.mesh.material.opacity = Math.sin(k * Math.PI) * 0.7;
+      ring.mesh.material.opacity = Math.sin(k * Math.PI) * 0.78;
     });
     site.scale.set(1, 1, 1);
   }
@@ -537,12 +537,12 @@ async function assembleVilla(viewer, userGrabbedRef) {
     lv.visible = true;
     const yStart = ring.minY + (ring.maxY - ring.minY) * (i / Math.max(1, levels.length + 0.4));
     const yEnd = ring.minY + (ring.maxY - ring.minY) * ((i + 1) / Math.max(1, levels.length + 0.4));
-    await tween(760, (k) => {
+    await tween(340, (k) => {
       lv.scale.y = Math.max(0.001, k);
       lv.position.y = -0.3 * (1 - k);
       ring.mesh.position.y = yStart + (yEnd - yStart) * k;
-      ring.mesh.material.opacity = Math.sin(k * Math.PI) * 0.78;
-      glowStorey(lv, Math.sin(k * Math.PI) * 0.26);
+      ring.mesh.material.opacity = Math.sin(k * Math.PI) * 0.85;
+      glowStorey(lv, Math.sin(k * Math.PI) * 0.28);
     });
     lv.scale.y = 1;
     lv.position.y = 0;
@@ -550,12 +550,12 @@ async function assembleVilla(viewer, userGrabbedRef) {
   }
   if (roof) {
     roof.visible = true;
-    await tween(700, (k) => {
+    await tween(300, (k) => {
       roof.position.y = 2.4 * (1 - k);
       ring.mesh.position.y = ring.maxY;
-      ring.mesh.scale.setScalar(1.0 + 0.2 * k);
-      ring.mesh.material.opacity = (1 - k) * 0.6;
-      glowStorey(roof, Math.sin(k * Math.PI) * 0.22);
+      ring.mesh.scale.setScalar(1.0 + 0.22 * k);
+      ring.mesh.material.opacity = (1 - k) * 0.65;
+      glowStorey(roof, Math.sin(k * Math.PI) * 0.24);
     });
     roof.position.y = 0;
     glowStorey(roof, 0);
@@ -568,7 +568,7 @@ export async function mountHero(host) {
   if (!host) return;
   host.innerHTML = "";
   let Viewer3D;
-  try { ({ Viewer3D } = await import("./viewer3d.js?v=p27")); } catch { return; }
+  try { ({ Viewer3D } = await import("./viewer3d.js?v=p28")); } catch { return; }
 
   const viewer = new Viewer3D(host, { showcase: true });
   viewer.controls.autoRotateSpeed = 0.55;
@@ -627,7 +627,7 @@ export async function mountHero(host) {
       if (!reduced() && document.body.dataset.phase === "compose") {
         viewer.controls.autoRotate = false;
 
-        // ── ACT 1: Golden-Hour Precision Rise ──────────────────────────
+        // ── ACT 1: Snappy Golden-Hour Precision Rise (~1.2s) ───────────
         await assembleVilla(viewer, userGrabbedRef);
 
         nightRig = createNightRig(viewer);
@@ -637,65 +637,62 @@ export async function mountHero(host) {
         activeAirFX = airFX;
         activeMepFX = mepFX;
 
-        // ── ACT 2: Luxury Architectural Night Lighting ─────────────────
-        // Deep starry sky + glowing 2700K interior windows + warm facade uplight cones
+        // ── ACT 2: Fast Dramatic Architectural Night Lighting (~2.2s) ──
         await Promise.all([
-          cinematicCameraArc(viewer, 3200, { azimDelta: 0.46, polarEnd: 1.18, distMulEnd: 0.94 }, userGrabbedRef),
-          tween(3200, (t) => {
+          cinematicCameraArc(viewer, 1050, { azimDelta: 0.52, polarEnd: 1.18, distMulEnd: 0.94 }, userGrabbedRef),
+          tween(1050, (t) => {
             if (document.body.dataset.phase !== "compose") return;
-            applyHeroLighting(viewer, 16.35 + t * 4.1); // 4:20 PM -> 8:27 PM starry night!
-            nightRig.setStrength(Math.pow(t, 1.3));
+            applyHeroLighting(viewer, 16.35 + t * 4.25); // Golden hour -> Deep Starry Night!
+            nightRig.setStrength(Math.pow(t, 1.15));
           }, easeInOutSine),
         ]);
-        await wait(1400);
+        await wait(1150);
 
-        // ── ACT 3: Live 3D Cross-Ventilation Airflow Ribbons ───────────
-        // Building glides into cool translucent X-Ray glass while cyan breeze streams sweep through
+        // ── ACT 3: Fast 3D Cross-Ventilation Airflow Ribbons (~1.8s) ───
         await Promise.all([
-          cinematicCameraArc(viewer, 2400, { azimDelta: 0.44, polarEnd: 1.06, distMulEnd: 1.04 }, userGrabbedRef),
-          tween(1500, (t) => {
+          cinematicCameraArc(viewer, 1100, { azimDelta: 0.54, polarEnd: 1.06, distMulEnd: 1.04 }, userGrabbedRef),
+          tween(600, (t) => {
             if (document.body.dataset.phase !== "compose") return;
-            nightRig.setStrength(1 - t * 0.7);
+            nightRig.setStrength(1 - t * 0.65);
             xray.setAmount(t);
             airFX.setOpacity(t);
           }, easeInOutSine),
         ]);
-        await wait(1800);
+        await wait(850);
 
-        // ── ACT 4: Live 3D X-Ray MEP Service Lines ─────────────────────
-        // Airflow fades smoothly into glowing Water / Drainage / Power / Lighting conduits
+        // ── ACT 4: Fast 3D X-Ray MEP Service Lines (~1.8s) ─────────────
         await Promise.all([
-          cinematicCameraArc(viewer, 2400, { azimDelta: 0.46, polarEnd: 1.02, distMulEnd: 1.0 }, userGrabbedRef),
-          tween(1300, (t) => {
+          cinematicCameraArc(viewer, 1100, { azimDelta: 0.54, polarEnd: 1.02, distMulEnd: 1.0 }, userGrabbedRef),
+          tween(520, (t) => {
             if (document.body.dataset.phase !== "compose") return;
             airFX.setOpacity(1 - t);
             mepFX.setOpacity(t);
           }, easeInOutSine),
         ]);
-        await wait(1900);
+        await wait(950);
 
-        // ── ACT 5: Restore Architectural Night Glow -> Golden Dawn ─────
+        // ── ACT 5: Snap Back to Glowing Night -> Next Villa (~1.5s) ────
         await Promise.all([
-          cinematicCameraArc(viewer, 1800, { azimDelta: 0.32, polarEnd: 1.14, distMulEnd: 1.0 }, userGrabbedRef),
-          tween(1600, (t) => {
+          cinematicCameraArc(viewer, 900, { azimDelta: 0.36, polarEnd: 1.14, distMulEnd: 1.0 }, userGrabbedRef),
+          tween(650, (t) => {
             if (document.body.dataset.phase !== "compose") return;
             mepFX.setOpacity(1 - t);
             xray.setAmount(1 - t);
-            nightRig.setStrength(0.3 + t * 0.7);
+            nightRig.setStrength(0.35 + t * 0.65);
           }, easeInOutSine),
         ]);
 
         if (!userGrabbedRef.grabbed) {
           viewer.controls.autoRotate = true;
-          viewer.controls.autoRotateSpeed = 0.65;
+          viewer.controls.autoRotateSpeed = 0.85;
         }
-        await wait(2400);
+        await wait(1000);
 
-        // Sweep cleanly back to warm golden hour for next villa
-        await tween(1200, (t) => {
+        // Quick sweep back to golden hour for the next villa
+        await tween(600, (t) => {
           if (document.body.dataset.phase !== "compose") return;
           nightRig.setStrength(1 - t);
-          applyHeroLighting(viewer, 20.45 - t * 4.1);
+          applyHeroLighting(viewer, 20.6 - t * 4.25);
         }, easeInOutSine);
       }
       return true;

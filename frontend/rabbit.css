@@ -3576,42 +3576,6 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
   letter-spacing: 0.02em;
 }
 
-/* ── Walkthrough 2D Floor-Plan Camera-Path Minimap ─────────────────────── */
-.sc-minimap {
-  position: absolute;
-  top: 72px;
-  right: 18px;
-  width: 184px;
-  padding: 10px 10px 8px;
-  border-radius: 14px;
-  background: rgba(14, 13, 12, 0.78);
-  border: 1px solid rgba(245, 238, 224, 0.18);
-  backdrop-filter: blur(14px);
-  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-  z-index: 16;
-  pointer-events: none;
-}
-.sc-minimap__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 6px;
-  font: 600 9.5px/1 var(--ui);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: rgba(245, 238, 224, 0.7);
-}
-.sc-minimap__head b {
-  color: #e9c47b;
-  font-weight: 700;
-}
-.sc-minimap__cv {
-  display: block;
-  width: 162px;
-  height: 152px;
-  border-radius: 8px;
-  background: rgba(245, 238, 224, 0.04);
-}
 .sc-wblender {
   flex: 0 0 auto;
   border-color: rgba(233, 196, 123, 0.45) !important;

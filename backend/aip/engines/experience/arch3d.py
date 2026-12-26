@@ -2437,7 +2437,8 @@ def _room_architectural_details(
                     bp = wp + n * (wall.thickness / 2 + 0.045)
                     b.box(node_int, f"int_curtain_{tag}", (bp.x, base + head - wh / 2, -bp.y), (ww + 0.04, wh, 0.04), yaw)
 
-        # Crisp 9 cm timber baseboard skirting along room walls (grounds rooms in eye-level & 360 views!)
+        # Crisp 9 cm timber baseboard skirting + upper ceiling shadow-gap crown moulding
+        # (grounds walls cleanly against floors & ceilings in eye-level walkthroughs!)
         for wall in level.walls:
             if room.id not in wall.rooms or wall.length < 0.8 or wall.openings:
                 continue
@@ -2450,6 +2451,17 @@ def _room_architectural_details(
                 n = n * -1
             sk = mid_w + n * (wall.thickness / 2 + 0.01)
             b.box(node_int, f"int_joinery_{tag}", (sk.x, base + 0.045, -sk.y), (wall.length - 0.08, 0.09, 0.018), yaw)
+            b.box(node_int, f"int_accent_{tag}", (sk.x, base + h_room - 0.055, -sk.y), (wall.length - 0.08, 0.065, 0.022), yaw)
+
+        # Designer brass & warm-linen sculptural floor lamp in Living / Family / Master corners
+        if room.type in (RoomType.LIVING, RoomType.FAMILY, RoomType.MASTER_BEDROOM) and room.area >= 11.0:
+            has_flamp = any("floor_lamp" in str(x.get("item_id", "")) for x in items)
+            if not has_flamp:
+                lx = box.min_x + 0.44 if (room.centre.x >= box.centre.x) else box.max_x - 0.44
+                ly = box.max_y - 0.44
+                b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.015, -ly), 0.16, 0.028, 14)
+                b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.72, -ly), 0.016, 1.42, 10)
+                b.cylinder(node_light, f"int_light_{tag}", (lx, base + 1.54, -ly), 0.21, 0.34, 16)
 
     # 3. False Ceiling (on toggleable `level_<n>/ceilings`) & Statement Lighting (on `level_<n>/lights`)
     if room.type not in _OPEN_TO_SKY and room.type not in _RAILED and room.area > 2.0:

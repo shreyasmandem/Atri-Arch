@@ -1685,12 +1685,26 @@ export class Viewer3D {
       dom.removeEventListener("touchend", onTouchEnd);
     };
 
-    // Snap initial pose immediately
-    this.camera.fov = 52;
+    // Snap initial pose immediately + ignite warm architectural interior lights & golden sun!
+    this._preWalkHour = this._timeHour;
+    this.setTimeOfDay(16.45); // Angled golden-afternoon sunlight streaming through windows
+    // Ignite all interior fixtures (cove LEDs, chandeliers, sconces, under-cabinet strips)
+    for (const m of this.lamps || []) {
+      m.emissive.setHex(0xffdfa8);
+      m.emissiveIntensity = 1.65;
+    }
+    for (const sp of this.lampHalos || []) {
+      if (sp.material) sp.material.opacity = 0.24;
+    }
+    for (const rl of this.roomLights || []) {
+      rl.color.setHex(0xffe0b2);
+      rl.intensity = 3.4;
+      rl.distance = 13.5;
+    }
+    this.camera.fov = 46;
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(eyeCurve.getPoint(0));
     this.camera.lookAt(lookCurve.getPoint(0));
-    if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
     wState.onProgress?.(0, false);
   }
 
@@ -1725,7 +1739,12 @@ export class Viewer3D {
     this.camera.fov = 34;
     this.camera.updateProjectionMatrix();
     if (this.renderer) this.renderer.toneMappingExposure = 1.08;
-    if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
+    if (this._preWalkHour != null) {
+      this.setTimeOfDay(this._preWalkHour);
+      this._preWalkHour = null;
+    } else if (this._timeHour != null) {
+      this.setTimeOfDay(this._timeHour);
+    }
   }
 
   _updateDoors(camPos, dt = 0.016) {
@@ -1791,20 +1810,23 @@ export class Viewer3D {
       this.camera.position.copy(pos);
       this.camera.lookAt(targetLook);
 
-      // Smoothly adjust lens FOV (wide 72° interior lens reveals full rooms floor-to-ceiling!)
-      const wantFov = curWp?.indoor ? 72 : 48;
+      // Smoothly adjust cinema lens FOV (58° architectural interior lens — zero fish-eye warping!)
+      const wantFov = curWp?.indoor ? 58 : 44;
       if (Math.abs(this.camera.fov - wantFov) > 0.12) {
         this.camera.fov += (wantFov - this.camera.fov) * 0.07;
         this.camera.updateProjectionMatrix();
       }
-      const wantExp = curWp?.indoor ? 1.20 : 1.06;
-      if (this.renderer && Math.abs((this.renderer.toneMappingExposure || 1.08) - wantExp) > 0.005) {
+      // Rich balanced architectural exposure (no blown-out white walls!)
+      const wantExp = curWp?.indoor ? 1.03 : 1.08;
+      if (this.renderer && Math.abs((this.renderer.toneMappingExposure || 1.08) - wantExp) > 0.004) {
         this.renderer.toneMappingExposure += (wantExp - (this.renderer.toneMappingExposure || 1.08)) * 0.06;
       }
+      // Subtle warm eye-level bounce fill (real ceiling lights + cove strips + golden sun carry the shadows!)
       if (curWp?.indoor) {
-        this.roomLight.position.set(pos.x, pos.y + 0.9, pos.z);
-        this.roomLight.intensity = 6.0;
-        this.roomLight.distance = 18;
+        this.roomLight.color.setHex(0xffe1b5);
+        this.roomLight.position.set(pos.x, pos.y + 0.55, pos.z);
+        this.roomLight.intensity = 1.35;
+        this.roomLight.distance = 10.5;
       } else {
         this.roomLight.intensity = 0;
       }
