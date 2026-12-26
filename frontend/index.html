@@ -9,7 +9,7 @@
 <link rel="preload" href="fonts/Archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
-<link rel="stylesheet" href="rabbit.css?v=r79">
+<link rel="stylesheet" href="rabbit.css?v=r80">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -221,7 +221,13 @@
           <p class="row__note" id="stance-note">Classical rules and modern building science carry equal weight.</p>
         </div>
         <div class="row">
-          <label class="row__k" for="inp-styles">Style</label>
+          <div class="row__k row__k--info">
+            <label for="inp-styles">Style</label>
+            <span class="info-tip">
+              <button type="button" class="info-tip__btn" aria-label="Style architectural details" aria-expanded="false">i</button>
+              <span class="info-tip__pop" role="tooltip" id="style-note">Garden-side Living–Dining gallery, shaded front verandah, wide sliders &amp; 3.25 m ceilings with timber roof pergola.</span>
+            </span>
+          </div>
           <div class="row__v">
             <select name="styles" id="inp-styles">
               <option value="tropical_modern" selected>Tropical Modern</option>
@@ -231,10 +237,15 @@
               <option value="luxury_classical">Classical Luxury</option>
             </select>
           </div>
-          <p class="row__note" id="style-note">Garden-side Living–Dining gallery, shaded front verandah, wide sliders &amp; 3.25 m ceilings with timber roof pergola.</p>
         </div>
         <div class="row">
-          <label class="row__k" for="inp-locality">City</label>
+          <div class="row__k row__k--info">
+            <label for="inp-locality">City</label>
+            <span class="info-tip">
+              <button type="button" class="info-tip__btn" aria-label="City rate index &amp; climate details" aria-expanded="false">i</button>
+              <span class="info-tip__pop" role="tooltip" id="city-note">Bengaluru · 1.08× metro cost index (~₹2,300–2,500/sq ft Standard) · sets local climate &amp; BOQ rates.</span>
+            </span>
+          </div>
           <div class="row__v">
             <input type="text" name="locality" id="inp-locality" list="indian-cities" value="Bengaluru, Karnataka" maxlength="120" class="text" placeholder="e.g. Bengaluru, Hyderabad, Mumbai, Chennai">
             <datalist id="indian-cities">
@@ -260,7 +271,6 @@
               <option value="Lucknow, Uttar Pradesh">
             </datalist>
           </div>
-          <p class="row__note" id="city-note">Bengaluru · 1.08× metro cost index (~₹2,300–2,500/sq ft Standard) · sets local climate &amp; BOQ rates.</p>
         </div>
       </section>
 
@@ -536,6 +546,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r103" type="module"></script>
+<script src="studio.js?v=r104" type="module"></script>
 </body>
 </html>

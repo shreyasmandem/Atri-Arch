@@ -3594,3 +3594,70 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
   opacity: 0.82;
   cursor: wait;
 }
+
+/* ── Compact (i) Info Popover Badges on Brief Form Labels ─────────────── */
+.row__k--info {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.row__k--info > label {
+  cursor: pointer;
+}
+.info-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.info-tip__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(233, 196, 123, 0.36);
+  background: rgba(233, 196, 123, 0.08);
+  color: rgba(233, 196, 123, 0.88);
+  font: 600 10px/1 Georgia, serif;
+  font-style: italic;
+  text-transform: none;
+  letter-spacing: 0;
+  cursor: pointer;
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.16s ease;
+}
+.info-tip__btn:hover,
+.info-tip.is-open .info-tip__btn {
+  background: rgba(233, 196, 123, 0.22);
+  border-color: rgba(233, 196, 123, 0.82);
+  color: #fff6e0;
+  transform: scale(1.06);
+}
+.info-tip__pop {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 9px);
+  width: min(290px, 66vw);
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(18, 17, 15, 0.96);
+  border: 1px solid rgba(233, 196, 123, 0.28);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  color: rgba(245, 238, 224, 0.88);
+  font: 400 12px/1.48 var(--ui);
+  letter-spacing: 0.01em;
+  text-transform: none;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  z-index: 40;
+}
+.info-tip:hover .info-tip__pop,
+.info-tip:focus-within .info-tip__pop,
+.info-tip.is-open .info-tip__pop {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}

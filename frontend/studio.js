@@ -498,6 +498,29 @@ function initBrief() {
   for (const n of ["bedrooms", "bathrooms"]) {
     f.elements[n]?.addEventListener("input", () => { roomsManual = true; });
   }
+  // Toggleable (i) info badges for Style & City notes
+  f.querySelectorAll(".info-tip__btn").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const wrap = btn.closest(".info-tip");
+      const willOpen = !wrap.classList.contains("is-open");
+      f.querySelectorAll(".info-tip.is-open").forEach((el) => {
+        el.classList.remove("is-open");
+        el.querySelector(".info-tip__btn")?.setAttribute("aria-expanded", "false");
+      });
+      if (willOpen) {
+        wrap.classList.add("is-open");
+        btn.setAttribute("aria-expanded", "true");
+      }
+    });
+  });
+  document.addEventListener("click", () => {
+    f.querySelectorAll(".info-tip.is-open").forEach((el) => {
+      el.classList.remove("is-open");
+      el.querySelector(".info-tip__btn")?.setAttribute("aria-expanded", "false");
+    });
+  });
   f.querySelectorAll('.amenity-chip input[type="checkbox"]').forEach((chk) => chk.addEventListener("change", () => {
     chk.closest(".amenity-chip")?.classList.toggle("is-checked", chk.checked);
   }));
