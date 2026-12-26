@@ -532,7 +532,7 @@ async function initHome() {
   if (!host) return;
   const { mountHome } = await import("./home.js");
   // The live hero, the airflow tile and the committee: the page's own proof.
-  import("./home-hero.js?v=h9").then(({ mountHero, mountAirShowcase }) => {
+  import("./home-hero.js?v=h12").then(({ mountHero, mountAirShowcase }) => {
     mountHero($("hero3d"), $("hero-cap"));
     const air = $("show-air");
     if (air) new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { mountAirShowcase(air); o.disconnect(); } }).observe(air);
@@ -2475,7 +2475,7 @@ async function renderModel() {
   const url = `${API}/plans/${id}/model.glb?${q}`;
 
   try {
-    const { mountShowcase3D } = await import("./showcase3d.js?v=sc18");
+    const { mountShowcase3D } = await import("./showcase3d.js?v=sc19");
     if (S.view !== "model" || S.activeId !== id) return;
     S.viewer = await mountShowcase3D(p, {
       api: API,
@@ -3959,10 +3959,17 @@ async function renderAir() {
   const st = (S.airState ||= { level: 0, wind: null, doors: true, mode: "breeze" });
   if (!levels.some((lv) => lv.index === st.level)) st.level = levels[0]?.index ?? 0;
 
-  // Two readings of the same air: where the breeze goes, and how warm each
-  // room gets through the day.
-  const modes = el("div", "air-modes"); modes.setAttribute("role", "tablist"); modes.setAttribute("aria-label", "Air");
-  for (const [m, name] of [["breeze", "Breeze"], ["heat", "Temperature"]]) {
+  // Six readings of the building's systems: airflow, thermal comfort, and MEP
+  // service lines (water supply/drainage, electrical current, lighting, all MEP).
+  const modes = el("div", "air-modes"); modes.setAttribute("role", "tablist"); modes.setAttribute("aria-label", "Air & Services");
+  for (const [m, name] of [
+    ["breeze", "Breeze"],
+    ["heat", "Temperature"],
+    ["water", "Water Line"],
+    ["power", "Current Line"],
+    ["lighting", "Light Line"],
+    ["mep", "All Services"],
+  ]) {
     const b = el("button", null, name); b.type = "button"; b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(st.mode === m));
     b.addEventListener("click", () => { if (st.mode !== m) { st.mode = m; renderAir(); } });
@@ -3974,6 +3981,32 @@ async function renderAir() {
     b.setAttribute("aria-selected", String(lv.index === st.level));
     b.addEventListener("click", () => { st.level = lv.index; renderAir(); });
     floors.append(b);
+  }
+
+  if (["water", "power", "lighting", "mep"].includes(st.mode)) {
+    st.mepDim ||= "3d";
+    const bar = el("div", "pane__bar");
+    const dimSwitch = el("div", "sheet-groups"); dimSwitch.setAttribute("role", "tablist");
+    for (const [d, lbl] of [["3d", "3D X-Ray"], ["2d", "2D Schematic"]]) {
+      const b = el("button", null, lbl); b.type = "button"; b.setAttribute("role", "tab");
+      b.setAttribute("aria-selected", String(st.mepDim === d));
+      b.addEventListener("click", () => { if (st.mepDim !== d) { st.mepDim = d; renderAir(); } });
+      dimSwitch.append(b);
+    }
+    if (st.mepDim === "2d") bar.append(modes, floors, dimSwitch);
+    else bar.append(modes, dimSwitch);
+    const body = el("div", "air-mep");
+    p.append(bar, body);
+    const { MepView } = await import("./mep.js?v=mep1");
+    if (S.view !== "air" || S.activeId !== id) return;
+    S.air = new MepView(body, {
+      plan: cur().plan,
+      glbUrl: sheetModelUrl(id),
+      mode: st.mode,
+      level: st.level,
+      viewDim: st.mepDim,
+    });
+    return;
   }
 
   if (st.mode === "heat") {

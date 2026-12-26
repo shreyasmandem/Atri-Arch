@@ -191,6 +191,7 @@ export class Viewer3D {
       o.castShadow = true;
       o.receiveShadow = true;
       const g = o.geometry;
+      if (g && !g.attributes?.normal) g.computeVertexNormals();
       tris += (g.index ? g.index.count : g.attributes.position.count) / 3;
       for (const mat of [].concat(o.material)) {
         if (mat && mat.transparent) {

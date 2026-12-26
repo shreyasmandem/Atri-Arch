@@ -366,12 +366,73 @@ export async function mountShowcase3D(container, {
   walkRecBtn.type = "button";
   walkRecBtn.title = "Record narrated 3D walkthrough with Ava Neural voice and download MP4";
   setBtnLabel(walkRecBtn, "download", "Export MP4");
+  const walkBlenderBtn = el("button", "sc-wspd sc-wblender", "Blender Cycles");
+  walkBlenderBtn.type = "button";
+  walkBlenderBtn.title = "Render a photorealistic raytraced walkthrough MP4 in Blender 5.3 Cycles";
+  let blenderBusy = false;
+  walkBlenderBtn.addEventListener("click", async () => {
+    if (blenderBusy) return;
+    blenderBusy = true;
+    walkBlenderBtn.classList.add("is-busy");
+    walkBlenderBtn.textContent = "Cycles 0%";
+    try {
+      const r = await fetch(`${api}/plans/${planId}/blender-walkthrough?frames=24&samples=12&width=768&height=480`, { method: "POST" });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const { job_id } = await r.json();
+      const poll = async () => {
+        if (disposed) return;
+        const sr = await fetch(`${api}/plans/${planId}/blender-walkthrough/${job_id}`);
+        if (!sr.ok) throw new Error(`HTTP ${sr.status}`);
+        const st = await sr.json();
+        if (st.status === "done" && st.mp4_url) {
+          walkBlenderBtn.textContent = "Cycles Done ✓";
+          const a = document.createElement("a");
+          a.href = st.mp4_url;
+          a.download = `${planId}_blender_cycles_walkthrough.mp4`;
+          document.body.append(a);
+          a.click();
+          a.remove();
+          setTimeout(() => {
+            blenderBusy = false;
+            walkBlenderBtn.classList.remove("is-busy");
+            walkBlenderBtn.textContent = "Blender Cycles";
+          }, 2600);
+          return;
+        }
+        if (st.status === "failed") {
+          throw new Error(st.error || "Blender render failed");
+        }
+        walkBlenderBtn.textContent = `Cycles ${st.percent || 0}%`;
+        setTimeout(() => poll().catch((e) => {
+          blenderBusy = false;
+          walkBlenderBtn.classList.remove("is-busy");
+          walkBlenderBtn.textContent = "Blender Cycles";
+          statusPill.textContent = `Blender Cycles: ${e.message}`;
+        }), 2000);
+      };
+      setTimeout(() => poll().catch((e) => {
+        blenderBusy = false;
+        walkBlenderBtn.classList.remove("is-busy");
+        walkBlenderBtn.textContent = "Blender Cycles";
+        statusPill.textContent = `Blender Cycles: ${e.message}`;
+      }), 1800);
+    } catch (e) {
+      blenderBusy = false;
+      walkBlenderBtn.classList.remove("is-busy");
+      walkBlenderBtn.textContent = "Blender Cycles";
+      statusPill.textContent = `Blender Cycles: ${e.message}`;
+    }
+  });
+  const walkBlendDl = el("a", "sc-wspd sc-wblender", ".blend");
+  walkBlendDl.href = `${api}/plans/${planId}/scene.blend`;
+  walkBlendDl.download = `${planId}.blend`;
+  walkBlendDl.title = "Download full Blender 5.3 Cycles scene (.blend) with lights & camera rig";
   const walkPrompt = el("span", "sc-wprompt", "Guided architectural tour");
   const walkTrack = el("div", "sc-wtrack");
   const walkFill = el("i", "sc-wtrack__fill");
   const walkDots = el("div", "sc-wdots");
   walkTrack.append(walkFill);
-  walkDock.append(walkAutoBtn, walkVoiceBtn, walkSpdBtn, walkRecBtn, walkPrompt, walkTrack, walkDots);
+  walkDock.append(walkAutoBtn, walkVoiceBtn, walkSpdBtn, walkRecBtn, walkBlenderBtn, walkBlendDl, walkPrompt, walkTrack, walkDots);
 
   // Finale decision card: "Is this your home?" -> Luxury Villa Summary Card (00:22-00:23 in 2.mp4)
   const finaleWrap = el("div", "sc-finale");
@@ -418,8 +479,113 @@ export async function mountShowcase3D(container, {
   vsumBody.append(vsumGrid, vsumActs);
   summaryCard.append(vsumImg, vsumBody);
 
+  // Live 2D floor-plan camera-path minimap (top-right during walkthrough)
+  const walkMinimap = el("div", "sc-minimap");
+  const walkMapHead = el("div", "sc-minimap__head");
+  const walkMapTag = el("b", null, "GF");
+  walkMapHead.append(el("span", null, "CAMERA PATH"), walkMapTag);
+  const walkMapCv = el("canvas", "sc-minimap__cv");
+  walkMapCv.width = 324;
+  walkMapCv.height = 304;
+  walkMinimap.append(walkMapHead, walkMapCv);
+
+  const drawWalkMinimap = (t = 0) => {
+    const ctx = walkMapCv.getContext("2d");
+    if (!ctx || !walkWaypoints.length) return;
+    const W = walkMapCv.width, H = walkMapCv.height;
+    ctx.clearRect(0, 0, W, H);
+    const lv0 = (plan?.levels || [])[0];
+    const rooms = lv0?.rooms || [];
+    const allPts = [];
+    for (const r of rooms) for (const v of (r.polygon?.vertices || [])) allPts.push([v.x, v.y]);
+    for (const w of walkWaypoints) if (w.pos) allPts.push([w.pos[0], w.pos[2]]);
+    if (!allPts.length) return;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    for (const [x, y] of allPts) {
+      if (x < minX) minX = x; if (x > maxX) maxX = x;
+      if (y < minY) minY = y; if (y > maxY) maxY = y;
+    }
+    const pad = 22;
+    const sc = Math.min((W - pad * 2) / Math.max(1, maxX - minX), (H - pad * 2) / Math.max(1, maxY - minY));
+    const ox = (W - (maxX - minX) * sc) * 0.5 - minX * sc;
+    const oy = (H - (maxY - minY) * sc) * 0.5 + maxY * sc;
+    const toC = (x, y) => [ox + x * sc, oy - y * sc];
+
+    const idx = Math.min(walkWaypoints.length - 1, Math.round(t * (walkWaypoints.length - 1)));
+    const activeTag = (walkWaypoints[idx]?.tag || "").toLowerCase();
+    walkMapTag.textContent = (walkWaypoints[idx]?.tag || "GF").slice(0, 12).toUpperCase();
+
+    // Draw rooms
+    for (const r of rooms) {
+      const verts = r.polygon?.vertices || [];
+      if (verts.length < 3) continue;
+      const isAct = activeTag && (r.name || r.type || "").toLowerCase().includes(activeTag);
+      ctx.beginPath();
+      verts.forEach((v, i) => {
+        const [px, py] = toC(v.x, v.y);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.closePath();
+      ctx.fillStyle = isAct ? "rgba(233, 196, 123, 0.28)" : "rgba(245, 238, 224, 0.08)";
+      ctx.fill();
+      ctx.strokeStyle = isAct ? "rgba(233, 196, 123, 0.85)" : "rgba(245, 238, 224, 0.34)";
+      ctx.lineWidth = isAct ? 2.2 : 1.3;
+      ctx.stroke();
+    }
+
+    // Draw dashed walkthrough path
+    ctx.save();
+    ctx.beginPath();
+    walkWaypoints.forEach((w, i) => {
+      const [px, py] = toC(w.pos[0], w.pos[2]);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    });
+    ctx.strokeStyle = "rgba(233, 196, 123, 0.72)";
+    ctx.lineWidth = 2.0;
+    ctx.setLineDash([5, 4]);
+    ctx.stroke();
+    ctx.restore();
+
+    // Interpolate current camera pos + look heading
+    const s = Math.max(0, Math.min(1, t)) * Math.max(0, walkWaypoints.length - 1);
+    const i0 = Math.min(walkWaypoints.length - 1, Math.floor(s));
+    const i1 = Math.min(walkWaypoints.length - 1, i0 + 1);
+    const f = s - i0;
+    const p0 = walkWaypoints[i0].pos, p1 = walkWaypoints[i1].pos;
+    const l0 = walkWaypoints[i0].look, l1 = walkWaypoints[i1].look;
+    const cx = p0[0] + (p1[0] - p0[0]) * f;
+    const cy = p0[2] + (p1[2] - p0[2]) * f;
+    const lx = l0[0] + (l1[0] - l0[0]) * f;
+    const ly = l0[2] + (l1[2] - l0[2]) * f;
+    const [mx, my] = toC(cx, cy);
+    const [tx, ty] = toC(lx, ly);
+    const ang = Math.atan2(ty - my, tx - mx);
+
+    // Vision cone
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(mx, my);
+    ctx.arc(mx, my, 34, ang - 0.44, ang + 0.44);
+    ctx.closePath();
+    const grad = ctx.createRadialGradient(mx, my, 2, mx, my, 34);
+    grad.addColorStop(0, "rgba(239, 98, 72, 0.55)");
+    grad.addColorStop(1, "rgba(239, 98, 72, 0.0)");
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.restore();
+
+    // Camera dot
+    ctx.beginPath();
+    ctx.arc(mx, my, 6.2, 0, Math.PI * 2);
+    ctx.fillStyle = "#ef6248";
+    ctx.fill();
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = "#fff8ee";
+    ctx.stroke();
+  };
+
   finaleWrap.append(askCard, summaryCard);
-  walkHud.append(walkLoc, walkChap, walkDock, finaleWrap);
+  walkHud.append(walkLoc, walkMinimap, walkChap, walkDock, finaleWrap);
 
   // ── Bottom Status / Narration Caption ──────────────────────────────────
   const statusPill = el("div", "sc-status");
@@ -1628,6 +1794,7 @@ export async function mountShowcase3D(container, {
       viewer.startWalkthroughPath(walkWaypoints, {
         onProgress: (t, isAuto) => {
           walkFill.style.width = `${(t * 100).toFixed(1)}%`;
+          drawWalkMinimap(t);
           if (walkAuto !== isAuto) {
             walkAuto = isAuto;
             setBtnLabel(walkAutoBtn, walkAuto ? "pause" : "play", walkAuto ? "Pause" : "Play Tour");

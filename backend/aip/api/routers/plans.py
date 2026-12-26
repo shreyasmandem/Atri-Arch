@@ -992,3 +992,324 @@ async def run_cost(
     calibration = float(principal.firm.settings.get("cost_calibration", 1.0))
     estimate = estimate_cost(plan, brief, schedule=schedule, calibration_factor=calibration)
     return json.loads(estimate.model_dump_json())
+
+
+# ── Blender 5.x Cycles Walkthrough & .blend Scene Exporter ──────────────
+
+_BLENDER_JOBS: dict[str, dict[str, Any]] = {}
+
+
+def _find_blender_binary() -> str | None:
+    import shutil
+    from pathlib import Path
+
+    for candidate in (
+        "/opt/homebrew/bin/blender",
+        "/Applications/Blender.app/Contents/MacOS/Blender",
+        shutil.which("blender"),
+    ):
+        if candidate and Path(candidate).is_file():
+            return str(candidate)
+    return None
+
+
+def _find_ffmpeg_binary() -> str:
+    import shutil
+
+    try:
+        import imageio_ffmpeg
+
+        exe = imageio_ffmpeg.get_ffmpeg_exe()
+        if exe:
+            return str(exe)
+    except Exception:
+        pass
+    return shutil.which("ffmpeg") or "ffmpeg"
+
+
+def _blender_script_path() -> str:
+    from pathlib import Path
+
+    # backend/aip/api/routers/plans.py -> backend/scripts/blender_walkthrough.py
+    return str(Path(__file__).resolve().parents[3] / "scripts" / "blender_walkthrough.py")
+
+
+def _blender_waypoints_payload(plan: FloorPlan) -> dict[str, Any]:
+    """Build smooth exterior-to-interior camera waypoints & room ceiling lights."""
+    pts = [v for lv in plan.levels for rm in lv.rooms for v in (rm.polygon or [])]
+    if pts:
+        cx = sum(v.x for v in pts) / len(pts)
+        cy = sum(v.y for v in pts) / len(pts)
+        min_x = min(v.x for v in pts)
+        max_x = max(v.x for v in pts)
+        min_y = min(v.y for v in pts)
+        max_y = max(v.y for v in pts)
+    else:
+        cx, cy, min_x, max_x, min_y, max_y = 6.0, 6.0, 0.0, 12.0, 0.0, 12.0
+
+    span = max(max_x - min_x, max_y - min_y, 8.0)
+    waypoints: list[dict[str, Any]] = [
+        # Dramatic exterior hero approach
+        {
+            "pos": [round(cx + span * 0.72, 3), 3.4, round(min_y - span * 0.72, 3)],
+            "look": [round(cx, 3), 2.0, round(cy, 3)],
+            "tag": "Exterior",
+        },
+        {
+            "pos": [round(cx, 3), 1.75, round(min_y - 3.6, 3)],
+            "look": [round(cx, 3), 1.6, round(cy, 3)],
+            "tag": "Entrance",
+        },
+    ]
+
+    raw_wps = camera_waypoints(plan)
+    for w in raw_wps[:10]:
+        p = w.get("position") or [cx, 1.65, -cy]
+        lk = w.get("look_at") or [cx, 1.5, -cy]
+        # camera_waypoints uses glTF [x, h, -py]; convert back to [x, h, py]
+        waypoints.append(
+            {
+                "pos": [round(float(p[0]), 3), round(float(p[1]), 3), round(-float(p[2]), 3)],
+                "look": [round(float(lk[0]), 3), round(float(lk[1]), 3), round(-float(lk[2]), 3)],
+                "tag": str(w.get("room_name") or "Room"),
+            }
+        )
+
+    rooms_info: list[dict[str, Any]] = []
+    for lv in plan.levels:
+        elev = float(lv.elevation)
+        h_ceil = max(2.4, float(lv.floor_to_floor) - 0.28)
+        for rm in lv.rooms:
+            if rm.type.is_outdoor:
+                continue
+            poly = rm.polygon or []
+            if not poly:
+                continue
+            rcx = sum(float(v.x) for v in poly) / len(poly)
+            rcy = sum(float(v.y) for v in poly) / len(poly)
+            rooms_info.append(
+                {
+                    "id": rm.id,
+                    "name": rm.display_name(),
+                    "area": round(float(rm.area), 2),
+                    "light_pos": [round(rcx, 3), round(elev + h_ceil, 3), round(rcy, 3)],
+                }
+            )
+    return {"waypoints": waypoints, "rooms": rooms_info}
+
+
+@router.get("/{plan_id}/scene.blend", response_class=Response)
+async def get_scene_blend(
+    plan_id: str,
+    principal: Principal = Depends(get_principal),
+    palette: str | None = Query(default=None),
+    design: str | None = Query(default=None),
+) -> Response:
+    """Export a ready-to-render Blender 5.x Cycles .blend file with lights & camera rig."""
+    import subprocess
+    import tempfile
+    from pathlib import Path
+
+    blender = _find_blender_binary()
+    if not blender:
+        raise HTTPException(status_code=503, detail="Blender binary not available on this host.")
+
+    plan = _load(plan_id, principal)
+    glb_bytes = await asyncio.to_thread(
+        export_glb,
+        plan,
+        include_furniture=True,
+        include_ground=True,
+        palette_id=palette,
+        design_id=design,
+        interior_mode=True,
+    )
+    wp_payload = _blender_waypoints_payload(plan)
+
+    def _build_blend() -> bytes:
+        with tempfile.TemporaryDirectory(prefix="atri_blend_") as td:
+            td_p = Path(td)
+            glb_path = td_p / "house.glb"
+            wp_path = td_p / "waypoints.json"
+            out_path = td_p / f"{plan_id}.blend"
+            glb_path.write_bytes(glb_bytes)
+            wp_path.write_text(json.dumps(wp_payload), encoding="utf-8")
+            cmd = [
+                blender,
+                "--background",
+                "--factory-startup",
+                "--python",
+                _blender_script_path(),
+                "--",
+                "--glb",
+                str(glb_path),
+                "--waypoints",
+                str(wp_path),
+                "--out-blend",
+                str(out_path),
+                "--no-render",
+            ]
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
+            if res.returncode != 0 or not out_path.is_file():
+                raise RuntimeError(res.stderr[-500:] or res.stdout[-500:] or "Blender failed")
+            return out_path.read_bytes()
+
+    try:
+        blend_bytes = await asyncio.to_thread(_build_blend)
+    except Exception as exc:
+        logger.warning("scene.blend failed: %s", exc)
+        raise HTTPException(status_code=500, detail=f"Blender export failed: {exc}") from exc
+
+    return Response(
+        content=blend_bytes,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{plan_id}.blend"'},
+    )
+
+
+@router.post("/{plan_id}/blender-walkthrough")
+async def start_blender_walkthrough(
+    plan_id: str,
+    principal: Principal = Depends(get_principal),
+    frames: int = Query(default=28, ge=8, le=96),
+    samples: int = Query(default=12, ge=4, le=64),
+    width: int = Query(default=768, ge=384, le=1920),
+    height: int = Query(default=480, ge=240, le=1080),
+) -> dict[str, Any]:
+    """Start a headless Blender Cycles photorealistic walkthrough render job."""
+    import tempfile
+    import uuid
+    from pathlib import Path
+
+    blender = _find_blender_binary()
+    if not blender:
+        raise HTTPException(status_code=503, detail="Blender binary not available on this host.")
+
+    plan = _load(plan_id, principal)
+    job_id = f"bl_{uuid.uuid4().hex[:10]}"
+    job_dir = Path(tempfile.mkdtemp(prefix=f"atri_walk_{job_id}_"))
+    glb_path = job_dir / "house.glb"
+    wp_path = job_dir / "waypoints.json"
+    out_mp4 = job_dir / f"{plan_id}_cycles_walkthrough.mp4"
+
+    glb_bytes = await asyncio.to_thread(
+        export_glb, plan, include_furniture=True, include_ground=True, interior_mode=True
+    )
+    glb_path.write_bytes(glb_bytes)
+    wp_path.write_text(json.dumps(_blender_waypoints_payload(plan)), encoding="utf-8")
+
+    job: dict[str, Any] = {
+        "job_id": job_id,
+        "plan_id": plan_id,
+        "status": "running",
+        "frame": 0,
+        "total_frames": frames,
+        "percent": 0,
+        "mp4_path": str(out_mp4),
+        "mp4_url": None,
+        "error": None,
+    }
+    _BLENDER_JOBS[job_id] = job
+
+    async def _run_job() -> None:
+        try:
+            proc = await asyncio.create_subprocess_exec(
+                blender,
+                "--background",
+                "--factory-startup",
+                "--python",
+                _blender_script_path(),
+                "--",
+                "--glb",
+                str(glb_path),
+                "--waypoints",
+                str(wp_path),
+                "--out-mp4",
+                str(out_mp4),
+                "--ffmpeg",
+                _find_ffmpeg_binary(),
+                "--frames",
+                str(frames),
+                "--width",
+                str(width),
+                "--height",
+                str(height),
+                "--samples",
+                str(samples),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            assert proc.stdout is not None
+            async for raw in proc.stdout:
+                line = raw.decode("utf-8", errors="ignore").strip()
+                if line.startswith("FRAME_DONE="):
+                    part = line.split("=", 1)[1]
+                    cur_f, tot_f = part.split("/", 1)
+                    job["frame"] = int(cur_f)
+                    job["total_frames"] = int(tot_f)
+                    job["percent"] = min(98, round(int(cur_f) * 100 / max(1, int(tot_f))))
+            stderr_b = await proc.stderr.read() if proc.stderr else b""
+            rc = await proc.wait()
+            if rc != 0 or not out_mp4.is_file():
+                job["status"] = "failed"
+                job["error"] = stderr_b.decode("utf-8", errors="ignore")[-400:] or f"exit {rc}"
+            else:
+                job["status"] = "done"
+                job["frame"] = job["total_frames"]
+                job["percent"] = 100
+                job["mp4_url"] = f"/api/v1/plans/{plan_id}/blender-walkthrough/{job_id}/video.mp4"
+        except Exception as exc:
+            job["status"] = "failed"
+            job["error"] = str(exc)
+
+    asyncio.create_task(_run_job())
+    return {
+        "job_id": job_id,
+        "status": "running",
+        "frame": 0,
+        "total_frames": frames,
+        "percent": 0,
+    }
+
+
+@router.get("/{plan_id}/blender-walkthrough/{job_id}")
+async def get_blender_walkthrough_status(
+    plan_id: str,
+    job_id: str,
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    job = _BLENDER_JOBS.get(job_id)
+    if not job or job["plan_id"] != plan_id:
+        raise HTTPException(status_code=404, detail="Blender render job not found.")
+    return {
+        "job_id": job["job_id"],
+        "status": job["status"],
+        "frame": job["frame"],
+        "total_frames": job["total_frames"],
+        "percent": job["percent"],
+        "mp4_url": job["mp4_url"],
+        "error": job["error"],
+    }
+
+
+@router.get("/{plan_id}/blender-walkthrough/{job_id}/video.mp4", response_class=Response)
+async def get_blender_walkthrough_video(
+    plan_id: str,
+    job_id: str,
+    principal: Principal = Depends(get_principal),
+) -> Response:
+    from pathlib import Path
+
+    job = _BLENDER_JOBS.get(job_id)
+    if not job or job["plan_id"] != plan_id or job["status"] != "done":
+        raise HTTPException(status_code=404, detail="Blender walkthrough video not ready.")
+    p = Path(job["mp4_path"])
+    if not p.is_file():
+        raise HTTPException(status_code=404, detail="Rendered video missing.")
+    return Response(
+        content=p.read_bytes(),
+        media_type="video/mp4",
+        headers={
+            "Content-Disposition": f'attachment; filename="{plan_id}_blender_cycles_walkthrough.mp4"',
+        },
+    )
