@@ -14,7 +14,7 @@
    • VASTU 3D: One-click 3D Vastu mandala overlay on any floor.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { Viewer3D } from "./viewer3d.js?v=p25";
+import { Viewer3D } from "./viewer3d.js?v=p26";
 import { icon } from "./icons.js?v=i2";
 
 const el = (tag, cls, text) => {
@@ -283,10 +283,6 @@ export async function mountShowcase3D(container, {
     floorBtn.setAttribute("aria-expanded", String(state.dropdownOpen));
   });
   floorPick.append(floorBtn, floorMenu);
-
-  // ── Exterior Right-Side Floor Callout Card (matches 00:00–00:01) ───────
-  const extCard = el("aside", "sc-card");
-  extCard.setAttribute("aria-label", "Select a floor to explore");
 
   // ── Bottom-Left Time-of-Day Scrubber (matches 00:02, 00:06, 00:07) ─────
   const timeWrap = el("div", "sc-time");
@@ -673,7 +669,7 @@ export async function mountShowcase3D(container, {
   });
   cutBar.append(dhSides, dhDepthWrap, dhRoofBtn);
 
-  root.append(blurBg, canvasWrap, topBar, floorPick, extCard, timeWrap, cutBar, cadDock, secPop, measPop, schedDrawer, arrivalStrip, walkHud, statusPill, modalHud);
+  root.append(blurBg, canvasWrap, topBar, floorPick, timeWrap, cutBar, cadDock, secPop, measPop, schedDrawer, arrivalStrip, walkHud, statusPill, modalHud);
   container.append(root);
 
   // ── Mount Three.js Viewer3D in Showcase Mode ───────────────────────────
@@ -736,47 +732,6 @@ export async function mountShowcase3D(container, {
     if (state.mode === "exterior") floorBtnCode.textContent = "EXT";
     else if (state.mode === "arrival") floorBtnCode.textContent = "ARR";
     else floorBtnCode.textContent = levelsData[state.floor]?.code || "GF";
-  };
-
-  // Build Exterior right-side floor callout card (matches 00:00–00:01)
-  const drawExteriorCard = () => {
-    const lv = levelsData[state.hoverFloor] || levelsData[0];
-    extCard.innerHTML = "";
-    extCard.append(el("span", "sc-card__k", "CHOOSE YOUR FLOOR"));
-    const hero = el("div", "sc-card__hero");
-    hero.append(el("b", "sc-card__code", lv.code), el("span", "sc-card__name", lv.name));
-    extCard.append(hero);
-    const meta = el("div", "sc-card__meta");
-    meta.append(
-      el("span", null, `Floor plate: ${Math.round(lv.area)} m²`),
-      el("span", null, lv.summary || `${lv.rooms.length} rooms`),
-    );
-    extCard.append(meta);
-    const avail = el("div", "sc-card__avail");
-    avail.append(el("i", "sc-card__dot"), el("span", null, "CLICK BUILDING OR SELECT BELOW"));
-    extCard.append(avail);
-
-    const list = el("div", "sc-card__list");
-    for (const fl of [...levelsData].reverse()) {
-      const b = el("button", `sc-card__fl${fl.index === lv.index ? " is-hot" : ""}`);
-      b.type = "button";
-      b.append(el("b", null, fl.code), el("span", null, fl.name), el("small", null, `${fl.hotspots.length} rooms →`));
-      b.addEventListener("pointerenter", () => {
-        state.hoverFloor = fl.index;
-        viewer.highlightLevel(fl.index);
-        list.querySelectorAll(".sc-card__fl").forEach((x, idx) => {
-          x.classList.toggle("is-hot", ([...levelsData].reverse()[idx]?.index) === fl.index);
-        });
-        hero.querySelector(".sc-card__code").textContent = fl.code;
-        hero.querySelector(".sc-card__name").textContent = fl.name;
-        meta.children[0].textContent = `Floor plate: ${Math.round(fl.area)} m²`;
-        meta.children[1].textContent = fl.summary || `${fl.rooms.length} rooms`;
-      });
-      b.addEventListener("pointerleave", () => viewer.highlightLevel(null));
-      b.addEventListener("click", () => setMode("cutaway", fl.index));
-      list.append(b);
-    }
-    extCard.append(list);
   };
 
   // Build Arrival viewpoint tour strip (matches 00:16–00:17)
@@ -1614,12 +1569,11 @@ export async function mountShowcase3D(container, {
     for (const [k, b] of Object.entries(navBtns)) {
       b.setAttribute("aria-selected", String(k === mode));
     }
-    extCard.hidden = mode !== "exterior";
     cutBar.hidden = mode !== "dollhouse";
     arrivalStrip.hidden = true;
     walkHud.hidden = mode !== "walkthrough";
     brand.hidden = mode === "walkthrough";
-    // Show floor dropdown ONLY in Floor Plan cutaway mode (Exterior already has the floor card!)
+    // Show clean floor dropdown ONLY in Floor Plan cutaway mode
     floorPick.hidden = mode !== "cutaway";
     timeWrap.hidden = mode === "walkthrough";
     cadDock.hidden = mode === "walkthrough" || mode === "dollhouse";
@@ -1641,8 +1595,7 @@ export async function mountShowcase3D(container, {
       hotspotEls = [];
       viewer.flyToViewpoint("hero", roadVec, false);
       viewer.setTimeOfDay(state.hour);
-      drawExteriorCard();
-      statusPill.textContent = "Hover any floor on the building or click to step inside";
+      statusPill.textContent = "Drag to orbit · Scroll to zoom · Click any storey to inspect";
     } else if (mode === "dollhouse") {
       hotspotLayer.innerHTML = "";
       hotspotEls = [];
@@ -1788,7 +1741,11 @@ export async function mountShowcase3D(container, {
       viewer.highlightLevel(hitLv);
       if (hitLv !== null && hitLv !== state.hoverFloor) {
         state.hoverFloor = hitLv;
-        drawExteriorCard();
+        const lvInfo = levelsData[hitLv];
+        if (lvInfo) statusPill.textContent = `${lvInfo.name} · ${Math.round(lvInfo.area)} m² · Click to open floor plan`;
+      } else if (hitLv === null && state.hoverFloor !== null) {
+        state.hoverFloor = null;
+        statusPill.textContent = "Drag to orbit · Scroll to zoom · Click any storey to inspect";
       }
     } else if (state.mode === "dollhouse") {
       const pt = viewer.roomAtPoint(e.clientX, e.clientY);

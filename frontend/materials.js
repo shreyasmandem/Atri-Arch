@@ -591,21 +591,28 @@ export function drawSkyForHour(canvas, hour = 17.25) {
   grad.addColorStop(1.00, _lerpRgb(k0[4], k1[4], t));
   g.fillStyle = grad;
   g.fillRect(0, 0, W, H);
-  // Subtle twilight stars above the horizon when dark
-  if (h >= 19.2 && W >= 32) {
-    const alpha = Math.min(0.65, (h - 19.2) / 1.8);
-    g.fillStyle = `rgba(245, 240, 230, ${alpha.toFixed(2)})`;
+  // Crisp pinpoint twilight/night stars above the horizon (high-res canvas avoids horizontal stretching!)
+  if (h >= 19.0 && W >= 256) {
+    const alpha = Math.min(0.85, (h - 19.0) / 1.6);
     let s = 1337;
     const rn = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 42; i++) {
-      g.fillRect(rn() * W, rn() * H * 0.48, 1, 1);
+    const hues = ["255,250,240", "220,234,255", "255,236,210", "238,244,255"];
+    for (let i = 0; i < 160; i++) {
+      const sx = rn() * W;
+      const sy = rn() * H * 0.46;
+      const sr = 0.45 + rn() * 0.85;
+      const sa = alpha * (0.28 + rn() * 0.72) * (1.0 - (sy / (H * 0.5)) * 0.65);
+      g.fillStyle = `rgba(${hues[i % hues.length]}, ${sa.toFixed(2)})`;
+      g.beginPath();
+      g.arc(sx, sy, sr, 0, Math.PI * 2);
+      g.fill();
     }
   }
 }
 
 export function dynamicSkyTexture(hour = 17.25) {
   const c = document.createElement("canvas");
-  c.width = 64; c.height = 256;
+  c.width = 1024; c.height = 512;
   drawSkyForHour(c, hour);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;

@@ -8,7 +8,7 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m9";
+import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m10";
 import { iconHTML } from "./icons.js?v=i2";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
@@ -269,6 +269,7 @@ export class Viewer3D {
     sc.left = -span; sc.right = span; sc.top = span; sc.bottom = -span; sc.far = span * 6;
     sc.updateProjectionMatrix();
     this.sun.position.set(span * 0.35, span * 1.7, span * 1.25);
+    this._buildExteriorNightLights();
 
     if (keepView) {
       if (this.mode) this.setMode(this.mode, this.modeLevel || 0);
@@ -1093,6 +1094,93 @@ export class Viewer3D {
     if (this._timeHour != null) this.setTimeOfDay(this._timeHour);
   }
 
+  // Architectural dusk & night lighting rig: warm 2700K facade wall-washers,
+  // balcony/portico sconces, subtle turquoise underwater pool light & garden uplights.
+  _clearExteriorNightLights() {
+    if (this._nightRig) {
+      this.scene.remove(this._nightRig);
+      this._nightRig.traverse((o) => { o.material?.dispose?.(); });
+      this._nightRig = null;
+    }
+    this._extWashLights = [];
+    this._extSconceHalos = [];
+    this._poolLights = [];
+  }
+
+  _buildExteriorNightLights() {
+    this._clearExteriorNightLights();
+    if (!this.model) return;
+    const hBox = this._houseBox();
+    if (hBox.isEmpty()) return;
+    const rig = new THREE.Group();
+    rig.name = "_architectural_night_rig";
+    const hSize = hBox.getSize(new THREE.Vector3());
+    const hCen = hBox.getCenter(new THREE.Vector3());
+
+    // Place 6 warm architectural grazing lights around the house perimeter so
+    // every facade, colonnade, louver & balcony glows richly at twilight/night.
+    const yLo = hBox.min.y + Math.min(2.1, hSize.y * 0.32);
+    const yHi = hBox.min.y + Math.max(2.6, hSize.y * 0.66);
+    const padX = Math.max(1.3, hSize.x * 0.14);
+    const padZ = Math.max(1.3, hSize.z * 0.14);
+    const washSpecs = [
+      [hCen.x, yLo, hBox.max.z + padZ, 1.15, 16],
+      [hCen.x, yHi, hBox.min.z - padZ, 1.00, 16],
+      [hBox.max.x + padX, yLo, hCen.z, 1.05, 15],
+      [hBox.min.x - padX, yHi, hCen.z, 1.00, 15],
+      [hBox.max.x + padX * 0.65, yHi, hBox.max.z + padZ * 0.65, 0.90, 14],
+      [hBox.min.x - padX * 0.65, yLo, hBox.min.z - padZ * 0.65, 0.90, 14],
+    ];
+    for (const [x, y, z, mult, dist] of washSpecs) {
+      const pl = new THREE.PointLight(0xffbe6b, 0.0, dist, 1.35);
+      pl.position.set(x, y, z);
+      pl.userData.mult = mult;
+      rig.add(pl);
+      this._extWashLights.push(pl);
+    }
+
+    // Subtle warm sconce bloom sprites hugging the 4 upper & lower facade piers
+    const sconcePts = [
+      [hBox.min.x + 0.3, hBox.min.y + 2.35, hBox.max.z + 0.16],
+      [hBox.max.x - 0.3, hBox.min.y + 2.35, hBox.max.z + 0.16],
+      [hBox.min.x + 0.3, hBox.min.y + 2.35, hBox.min.z - 0.16],
+      [hBox.max.x - 0.3, hBox.min.y + 2.35, hBox.min.z - 0.16],
+    ];
+    for (const [x, y, z] of sconcePts) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: glowHaloTexture(),
+        color: 0xffcf84,
+        transparent: true,
+        opacity: 0.0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }));
+      sp.position.set(x, y, z);
+      sp.scale.set(1.65, 1.65, 1.65);
+      rig.add(sp);
+      this._extSconceHalos.push(sp);
+    }
+
+    // Detect swimming pool water mesh and add glowing turquoise underwater illumination!
+    const poolBox = new THREE.Box3();
+    this.model.traverse((o) => {
+      if (!o.isMesh) return;
+      for (const mat of [].concat(o.material || [])) {
+        if (mat?.name === "pool_water") poolBox.expandByObject(o);
+      }
+    });
+    if (!poolBox.isEmpty()) {
+      const pc = poolBox.getCenter(new THREE.Vector3());
+      const poolPl = new THREE.PointLight(0x36e4f5, 0.0, 14, 1.35);
+      poolPl.position.set(pc.x, poolBox.max.y + 0.55, pc.z);
+      rig.add(poolPl);
+      this._poolLights.push(poolPl);
+    }
+
+    this._nightRig = rig;
+    this.scene.add(rig);
+  }
+
   // Continuous time-of-day lighting (6.0 = 6 AM sunrise, 17.25 = 5:15 PM golden, 20.0 = 8 PM night).
   setTimeOfDay(hour = 17.25) {
     const h = Math.max(6.0, Math.min(22.5, Number(hour) || 17.25));
@@ -1104,11 +1192,10 @@ export class Viewer3D {
     const isCutaway = this.mode === "interior" && !this._room360;
     const isDark = h >= 18.4;
     const duskT = Math.max(0, Math.min(1, (h - 16.0) / 3.4));   // 0 at 4pm -> 1 at 7:24pm
-    const nightT = Math.max(0, Math.min(1, (h - 18.2) / 1.8));  // 0 at 6:12pm -> 1 at 8pm
+    const nightT = Math.max(0, Math.min(1, (h - 18.0) / 1.9));  // 0 at 6pm -> 1 at 7:54pm
     const goldenT = Math.max(0, 1 - Math.abs(h - 17.25) / 1.85);
 
     // Sun arc from East (6 AM) through Zenith (12:30 PM) to low West (6:45 PM)
-    // Season adjusts solar declination: summer = high overhead, winter = low southern sun.
     const season = this._sunSeason || "equinox";
     const sElevMul = season === "summer" ? 1.18 : season === "winter" ? 0.72 : 1.0;
     const sZShift = season === "summer" ? -0.35 : season === "winter" ? 0.95 : 0.35;
@@ -1116,36 +1203,61 @@ export class Viewer3D {
     const dayFrac = Math.max(0.03, Math.min(0.97, (h - 6.0) / 13.0));
     const elev = Math.sin(Math.PI * dayFrac);
     const azim = Math.PI * (0.12 + 0.78 * dayFrac);
-    if (nightT < 0.9) {
+    if (nightT < 0.85) {
       this.sun.position.set(
         Math.cos(azim) * span * 1.4,
         Math.max(span * 0.22, elev * span * 1.45 * sElevMul),
         Math.sin(azim) * span * 0.95 + span * sZShift,
       );
     } else {
-      // Soft architectural moonlight angle
-      this.sun.position.set(-span * 0.7, span * 1.35, span * 0.85);
+      // Crisp three-quarter architectural moonlight key casting sculptural relief
+      this.sun.position.set(-span * 0.65, span * 1.35, span * 0.95);
     }
 
     const sunDay = new THREE.Color(0xfff1dc);
     const sunGold = new THREE.Color(0xffb468);
-    const sunMoon = new THREE.Color(0x7c97c8);
+    const sunMoon = new THREE.Color(0x96b8f5);
     const sunCol = sunDay.clone().lerp(sunGold, goldenT * 0.92).lerp(sunMoon, nightT);
     this.sun.color.copy(sunCol);
-    this.sun.intensity = Math.max(0.22, (2.25 * (0.35 + 0.65 * elev)) * (1 - nightT * 0.86));
+    // Keep clean silver-blue moonlight key (>= 0.82) so facades never crush to pitch black
+    this.sun.intensity = Math.max(0.82, (2.25 * (0.38 + 0.62 * elev)) * (1 - nightT * 0.60));
 
     const hemiDay = new THREE.Color(0xdde6ee);
     const hemiGold = new THREE.Color(0xf6cfa8);
-    const hemiNight = new THREE.Color(0x3a4a6e);
+    const hemiNight = new THREE.Color(0x526fa8);
     this.hemi.color.copy(hemiDay).lerp(hemiGold, goldenT * 0.7).lerp(hemiNight, nightT);
     const gDay = new THREE.Color(0x6b604e);
-    const gNight = new THREE.Color(0x1a1612);
+    const gNight = new THREE.Color(0x32281e);
     this.hemi.groundColor.copy(gDay).lerp(gNight, duskT);
-    this.hemi.intensity = (isCutaway ? 0.78 : 0.92) * (1 - nightT * 0.76) + 0.16;
-    this.fill.intensity = 0.42 * (1 - nightT * 0.72) + 0.08;
+    this.hemi.intensity = (isCutaway ? 0.82 : 0.96) * (1 - nightT * 0.42) + 0.12;
 
-    this.scene.environmentIntensity = Math.max(0.14, 1.0 - nightT * 0.82);
-    this.renderer.toneMappingExposure = 1.04 - nightT * 0.06;
+    const fillDay = new THREE.Color(0xbcd0ff);
+    const fillNight = new THREE.Color(0x88aae8);
+    this.fill.color.copy(fillDay).lerp(fillNight, nightT);
+    this.fill.intensity = 0.46 * (1 - nightT * 0.28) + 0.14;
+
+    this.scene.environmentIntensity = Math.max(0.36, 1.0 - nightT * 0.62);
+    this.renderer.toneMappingExposure = 1.06 + nightT * 0.04;
+
+    // Warm architectural facade wall-washers, sconces & turquoise pool glow at dusk/night!
+    const extNightVis = this.mode !== "interior" && !this._room360 && !this.orthoKind;
+    const washPower = extNightVis ? (duskT * 2.2 + nightT * 4.8) : 0.0;
+    for (const pl of this._extWashLights || []) {
+      pl.intensity = washPower * (pl.userData.mult || 1.0);
+    }
+    const sconceAlpha = extNightVis ? Math.min(0.62, duskT * 0.22 + nightT * 0.42) : 0.0;
+    for (const sp of this._extSconceHalos || []) {
+      sp.visible = sconceAlpha > 0.02;
+      sp.material.opacity = sconceAlpha;
+    }
+    const poolPower = extNightVis ? (duskT * 1.4 + nightT * 4.2) : 0.0;
+    for (const pl of this._poolLights || []) pl.intensity = poolPower;
+    for (const wm of this.waterMats || []) {
+      if (wm.emissive) {
+        wm.emissive.setHex(0x168ea4);
+        wm.emissiveIntensity = duskT * 0.28 + nightT * 0.72;
+      }
+    }
 
     // Sky, atmospheric sunset haze & surround ground smoothly match the hour
     if (this.sky) this.scene.background = this.sky;
@@ -1189,11 +1301,11 @@ export class Viewer3D {
       sp.visible = !hiddenLv && !ceilingHidden;
       sp.material.opacity = sp.visible ? haloAlpha : 0;
     }
-    const extGlow = this.mode !== "interior" ? (duskT * 0.45 + nightT * 0.85) : 0;
+    const extGlow = this.mode !== "interior" ? (duskT * 0.52 + nightT * 1.15) : 0;
     for (const m of this.panes || []) {
-      m.emissive.setHex(extGlow > 0.05 ? 0xffbf73 : 0x000000);
+      m.emissive.setHex(extGlow > 0.05 ? 0xffc670 : 0x000000);
       m.emissiveIntensity = extGlow;
-      m.opacity = extGlow > 0.05 ? Math.min(0.86, 0.34 + extGlow * 0.42) : 0.32;
+      m.opacity = extGlow > 0.05 ? Math.min(0.88, 0.36 + extGlow * 0.38) : 0.32;
     }
 
     // Show interior light meshes whenever evening/night OR ceiling is visible
@@ -2162,6 +2274,7 @@ export class Viewer3D {
 
   dispose() {
     this._clearCutawayStencilCaps();
+    this._clearExteriorNightLights();
     this._unbindWalk?.();
     this._unbind360?.();
     this._unbindMeasure?.();

@@ -1695,15 +1695,16 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 .compose__pair > .compose__title { position: relative; isolation: isolate; overflow: hidden; }
 /* Side by side, the hero holds its place while the form scrolls past it. */
 @media (min-width: 981px) { .compose__pair > .compose__title { position: sticky; top: 0; align-self: start; } }
-.hero3d { position: absolute; inset: 0; z-index: -1; }
-.hero3d canvas { width: 100% !important; height: 100% !important; display: block; }
+.hero3d { position: absolute; inset: 0; z-index: -1; background: #0a0b10; }
+.hero3d canvas,
+.hero3d .hero-video { width: 100% !important; height: 100% !important; display: block; object-fit: cover; object-position: center 62%; }
 .hero3d::after { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: linear-gradient(180deg, rgba(11,10,9,0.92) 0%, rgba(11,10,9,0.35) 34%, rgba(11,10,9,0) 55%, rgba(11,10,9,0.55) 100%); }
-.compose__title .headline { position: relative; z-index: 1; text-shadow: 0 2px 24px rgba(0, 0, 0, 0.5); }
-.hero3d__cap { position: absolute; left: var(--gut); bottom: 22px; z-index: 2; display: flex; align-items: center; gap: 10px; margin: 0; font-size: 11px; color: var(--cream-3); letter-spacing: 0.06em; }
-.hero3d__cap i { width: 7px; height: 7px; border-radius: 50%; background: #c4553f; box-shadow: 0 0 0 0 rgba(196, 85, 63, 0.6); animation: live 2s ease-out infinite; }
-.hero3d__cap b { padding-left: 10px; border-left: 1px solid var(--rule-2); font-weight: 500; color: var(--cream-2); }
-@keyframes live { 70% { box-shadow: 0 0 0 8px rgba(196, 85, 63, 0); } 100% { box-shadow: 0 0 0 0 rgba(196, 85, 63, 0); } }
+  background: linear-gradient(180deg, rgba(9,10,14,0.68) 0%, rgba(9,10,14,0.18) 36%, rgba(9,10,14,0) 56%, rgba(9,10,14,0.52) 100%); }
+.compose__title .headline { position: relative; z-index: 1; text-shadow: 0 2px 28px rgba(0, 0, 0, 0.65); }
+.hero3d__cap { position: absolute; left: var(--gut); bottom: 22px; z-index: 2; display: flex; align-items: center; gap: 10px; margin: 0; font-size: 11px; color: var(--cream-3); letter-spacing: 0.06em; text-shadow: 0 1px 10px rgba(0,0,0,0.7); }
+.hero3d__cap i { width: 7px; height: 7px; border-radius: 50%; background: #d8b272; box-shadow: 0 0 0 0 rgba(216, 178, 114, 0.55); animation: live 2.4s ease-out infinite; }
+.hero3d__cap b { padding-left: 10px; border-left: 1px solid rgba(255,255,255,0.2); font-weight: 500; color: var(--cream); }
+@keyframes live { 70% { box-shadow: 0 0 0 8px rgba(216, 178, 114, 0); } 100% { box-shadow: 0 0 0 0 rgba(216, 178, 114, 0); } }
 /* The plot drawing becomes a small live card over the model. */
 .compose__title .plotfig { position: absolute; right: var(--gut); bottom: 18px; z-index: 2; width: 210px; padding: 12px; background: rgba(11, 10, 9, 0.78); border: 1px solid var(--rule-2); backdrop-filter: blur(6px); }
 .compose__title .plotfig svg { min-height: 0; height: 170px; max-height: none; }
