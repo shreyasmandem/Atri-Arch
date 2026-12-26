@@ -9,7 +9,7 @@
 <link rel="preload" href="fonts/Archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
-<link rel="stylesheet" href="rabbit.css?v=r80">
+<link rel="stylesheet" href="rabbit.css?v=r81">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -38,6 +38,7 @@
     <button type="button" class="view-tab" data-view="vastu">Vastu</button>
     <button type="button" class="view-tab" data-view="cost">Cost</button>
     <button type="button" class="view-tab" data-view="report">Report</button>
+    <button type="button" class="view-tab" data-view="downloads">Downloads</button>
   </nav>
 
   <div class="bar__end">
@@ -468,10 +469,7 @@
           <button type="button" class="btn btn--quiet zoom-step" id="zoom-out" aria-label="Zoom out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
           <button type="button" class="btn btn--quiet" id="zoom-val" title="Fit to frame">100%</button>
           <button type="button" class="btn btn--quiet zoom-step" id="zoom-in" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-          <button type="button" class="btn btn--quiet dl-btn" id="dl-svg" aria-label="Download this sheet as SVG" title="Download this sheet as SVG"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>SVG</button>
-          <button type="button" class="btn btn--quiet dl-btn" id="dl-dxf" aria-label="Download as DXF, editable in AutoCAD, BricsCAD, LibreCAD or QCAD" title="Download as DXF: editable CAD (AutoCAD, BricsCAD, LibreCAD, QCAD)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>DXF</button>
-          <button type="button" class="btn btn--quiet dl-btn" id="dl-pdf" aria-label="Download branded Client Presentation PDF brochure" title="Download multi-page Client Presentation PDF brochure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>PDF</button>
-          <button type="button" class="btn btn--quiet" id="share-open" aria-label="Copy shareable link to this project" title="Copy shareable link to this saved project">Share</button>
+          <button type="button" class="btn btn--quiet dl-btn" id="go-downloads" aria-label="Open Downloads & Exports" title="Open all CAD, 3D, Blender & PDF downloads"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>Downloads</button>
         </div>
       </div>
       <div class="plate" id="plate"></div>
@@ -492,6 +490,7 @@
     <div class="pane" data-view="findings" hidden></div>
     <div class="pane" data-view="negotiation" hidden></div>
     <div class="pane" data-view="audit" hidden></div>
+    <div class="pane" data-view="downloads" hidden></div>
   </div>
 
   <aside class="side" aria-label="Verdict">
@@ -546,6 +545,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r104" type="module"></script>
+<script src="studio.js?v=r105" type="module"></script>
 </body>
 </html>

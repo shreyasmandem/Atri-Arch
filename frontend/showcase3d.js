@@ -255,13 +255,6 @@ export async function mountShowcase3D(container, {
   }
 
   const topRight = el("div", "sc-top-r");
-  const dlGlb = el("a", "sc-glass-btn sc-glass-btn--ico");
-  dlGlb.href = `${api}/plans/${planId}/model.glb?interior_mode=true&blender=1`;
-  dlGlb.download = "";
-  dlGlb.title = "Download Blender-refined 3D GLB model";
-  dlGlb.append(icon("download"), document.createTextNode("GLB"));
-
-  topRight.append(dlGlb);
   topBar.append(brand, nav, topRight);
 
   // ── Top-Right "Choose a floor" Dropdown (matches 00:08 & 00:14) ────────
@@ -366,73 +359,12 @@ export async function mountShowcase3D(container, {
   walkRecBtn.type = "button";
   walkRecBtn.title = "Record narrated 3D walkthrough with Ava Neural voice and download MP4";
   setBtnLabel(walkRecBtn, "download", "Export MP4");
-  const walkBlenderBtn = el("button", "sc-wspd sc-wblender", "Blender Cycles");
-  walkBlenderBtn.type = "button";
-  walkBlenderBtn.title = "Render a photorealistic raytraced walkthrough MP4 in Blender 5.3 Cycles";
-  let blenderBusy = false;
-  walkBlenderBtn.addEventListener("click", async () => {
-    if (blenderBusy) return;
-    blenderBusy = true;
-    walkBlenderBtn.classList.add("is-busy");
-    walkBlenderBtn.textContent = "Cycles 0%";
-    try {
-      const r = await fetch(`${api}/plans/${planId}/blender-walkthrough?frames=24&samples=12&width=768&height=480`, { method: "POST" });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const { job_id } = await r.json();
-      const poll = async () => {
-        if (disposed) return;
-        const sr = await fetch(`${api}/plans/${planId}/blender-walkthrough/${job_id}`);
-        if (!sr.ok) throw new Error(`HTTP ${sr.status}`);
-        const st = await sr.json();
-        if (st.status === "done" && st.mp4_url) {
-          walkBlenderBtn.textContent = "Cycles Done ✓";
-          const a = document.createElement("a");
-          a.href = st.mp4_url;
-          a.download = `${planId}_blender_cycles_walkthrough.mp4`;
-          document.body.append(a);
-          a.click();
-          a.remove();
-          setTimeout(() => {
-            blenderBusy = false;
-            walkBlenderBtn.classList.remove("is-busy");
-            walkBlenderBtn.textContent = "Blender Cycles";
-          }, 2600);
-          return;
-        }
-        if (st.status === "failed") {
-          throw new Error(st.error || "Blender render failed");
-        }
-        walkBlenderBtn.textContent = `Cycles ${st.percent || 0}%`;
-        setTimeout(() => poll().catch((e) => {
-          blenderBusy = false;
-          walkBlenderBtn.classList.remove("is-busy");
-          walkBlenderBtn.textContent = "Blender Cycles";
-          statusPill.textContent = `Blender Cycles: ${e.message}`;
-        }), 2000);
-      };
-      setTimeout(() => poll().catch((e) => {
-        blenderBusy = false;
-        walkBlenderBtn.classList.remove("is-busy");
-        walkBlenderBtn.textContent = "Blender Cycles";
-        statusPill.textContent = `Blender Cycles: ${e.message}`;
-      }), 1800);
-    } catch (e) {
-      blenderBusy = false;
-      walkBlenderBtn.classList.remove("is-busy");
-      walkBlenderBtn.textContent = "Blender Cycles";
-      statusPill.textContent = `Blender Cycles: ${e.message}`;
-    }
-  });
-  const walkBlendDl = el("a", "sc-wspd sc-wblender", ".blend");
-  walkBlendDl.href = `${api}/plans/${planId}/scene.blend`;
-  walkBlendDl.download = `${planId}.blend`;
-  walkBlendDl.title = "Download full Blender 5.3 Cycles scene (.blend) with lights & camera rig";
   const walkPrompt = el("span", "sc-wprompt", "Guided architectural tour");
   const walkTrack = el("div", "sc-wtrack");
   const walkFill = el("i", "sc-wtrack__fill");
   const walkDots = el("div", "sc-wdots");
   walkTrack.append(walkFill);
-  walkDock.append(walkAutoBtn, walkVoiceBtn, walkSpdBtn, walkRecBtn, walkBlenderBtn, walkBlendDl, walkPrompt, walkTrack, walkDots);
+  walkDock.append(walkAutoBtn, walkVoiceBtn, walkSpdBtn, walkRecBtn, walkPrompt, walkTrack, walkDots);
 
   // Finale decision card: "Is this your home?" -> Luxury Villa Summary Card (00:22-00:23 in 2.mp4)
   const finaleWrap = el("div", "sc-finale");

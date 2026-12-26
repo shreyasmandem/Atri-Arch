@@ -703,10 +703,11 @@ async function initHome() {
       $("why").hidden = true;
     }
   });
-  $("dl-svg").addEventListener("click", downloadSheet);
-  $("dl-dxf").addEventListener("click", downloadDxf);
-  $("dl-pdf")?.addEventListener("click", downloadBrochurePdf);
+  $("dl-svg")?.addEventListener("click", downloadSheet);
+  $("dl-dxf")?.addEventListener("click", downloadDxf);
+  $("dl-pdf")?.addEventListener("click", () => downloadBrochurePdf());
   $("share-open")?.addEventListener("click", copyShareLink);
+  $("go-downloads")?.addEventListener("click", () => showView("downloads"));
   $("projects-open")?.addEventListener("click", openProjectsModal);
   $("compare-open")?.addEventListener("click", openCompareModal);
   $("smod-close")?.addEventListener("click", () => { $("studio-modal").hidden = true; });
@@ -1698,6 +1699,7 @@ function showView(v, { fromHistory = false } = {}) {
   if (v === "findings") renderFindings();
   if (v === "negotiation") renderNegotiation();
   if (v === "audit") renderAudit();
+  if (v === "downloads") renderDownloads();
 }
 
 const pane = (v) => document.querySelector(`.pane[data-view="${v}"]`);
@@ -2539,7 +2541,7 @@ async function renderModel() {
   const url = `${API}/plans/${id}/model.glb?${q}`;
 
   try {
-    const { mountShowcase3D } = await import("./showcase3d.js?v=sc20");
+    const { mountShowcase3D } = await import("./showcase3d.js?v=sc21");
     if (S.view !== "model" || S.activeId !== id) return;
     S.viewer = await mountShowcase3D(p, {
       api: API,
@@ -4447,11 +4449,12 @@ function openWhy() {
 
 /* ── Client PDF Brochure, Saved Projects Library, Scheme Comparison & Share ── */
 
-async function downloadBrochurePdf() {
+async function downloadBrochurePdf(triggerBtn = null) {
   const id = S.activeId;
   if (!id) return;
-  const btn = $("dl-pdf");
-  if (btn) btn.disabled = true;
+  const btn = triggerBtn || $("dl-pdf");
+  const origLabel = btn ? btn.textContent : "";
+  if (btn) { btn.disabled = true; btn.textContent = "Building PDF…"; }
   toast("Generating branded Client Presentation PDF brochure…");
   try {
     let exterior_png = null;
@@ -4484,8 +4487,261 @@ async function downloadBrochurePdf() {
   } catch (err) {
     toast(`Could not build PDF brochure (${err.message}).`);
   } finally {
-    if (btn) btn.disabled = false;
+    if (btn) { btn.disabled = false; btn.textContent = origLabel || "Download PDF"; }
   }
+}
+
+function downloadRoomScheduleCsv() {
+  const plan = cur()?.plan;
+  if (!plan) return toast("No plan loaded yet.");
+  const rows = [["Floor", "Room", "Type", "Width (m)", "Depth (m)", "Area (m²)", "Area (sq ft)"]];
+  for (const lv of (plan.levels || [])) {
+    for (const r of (lv.rooms || [])) {
+      const xs = (r.polygon || []).map((p) => p.x);
+      const ys = (r.polygon || []).map((p) => p.y);
+      const w = xs.length ? (Math.max(...xs) - Math.min(...xs)) : 0;
+      const d = ys.length ? (Math.max(...ys) - Math.min(...ys)) : 0;
+      const area = Number(r.area || w * d || 0);
+      rows.push([
+        floorName(lv.index),
+        r.name || cap(r.type || ""),
+        r.type || "",
+        w.toFixed(2),
+        d.toFixed(2),
+        area.toFixed(2),
+        Math.round(area * 10.7639),
+      ]);
+    }
+  }
+  const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${S.activeId || "plan"}_room_schedule.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+  toast("Room area schedule CSV downloaded.");
+}
+
+function renderDownloads() {
+  const s = scrollPane("downloads");
+  const id = S.activeId;
+  const plan = cur()?.plan;
+  if (!id || !plan) {
+    s.append(el("p", "empty", "Generate a design first to access all downloads and exports."));
+    return;
+  }
+
+  const levels = plan.levels || [];
+  const pal = S.palette || {};
+  const glbQ = new URLSearchParams({ interior_mode: "true", blender: "1" });
+  if (pal.id) glbQ.set("palette", pal.id);
+  if (pal.design) glbQ.set("design", pal.design);
+  const blendQ = new URLSearchParams();
+  if (pal.id) blendQ.set("palette", pal.id);
+  if (pal.design) blendQ.set("design", pal.design);
+
+  const hub = el("div", "dl-hub");
+  const head = el("div", "dl-head");
+  head.append(
+    el("h2", "dl-head__t", "Downloads & Studio Exports"),
+    el("p", "dl-head__d", `${plan.name || "Selected Scheme"} · ${Math.round(plan.total_built_area || 0)} m² · ${levels.length} ${levels.length === 1 ? "floor" : "floors"} — every CAD drawing, 3D model, Blender scene, walkthrough render, and schedule in one place.`),
+  );
+  hub.append(head);
+
+  const grid = el("div", "dl-grid");
+
+  const makeCard = (kicker, title, items) => {
+    const card = el("section", "dl-card");
+    const h = el("div", "dl-card__h");
+    h.append(el("span", "dl-card__k", kicker), el("h3", "dl-card__t", title));
+    card.append(h);
+    const list = el("div", "dl-list");
+    for (const it of items) {
+      const row = el("div", "dl-row");
+      const info = el("div", "dl-row__info");
+      const titleLine = el("div", "dl-row__top");
+      titleLine.append(el("b", null, it.name), el("span", "dl-badge", it.ext));
+      info.append(titleLine, el("p", "dl-row__desc", it.desc));
+      const acts = el("div", "dl-acts");
+      for (const act of it.actions) {
+        if (act.href) {
+          const a = el("a", `btn ${act.primary ? "btn--cream" : "btn--line"} dl-act`, act.label);
+          a.href = act.href;
+          a.download = act.download || "";
+          acts.append(a);
+        } else {
+          const b = el("button", `btn ${act.primary ? "btn--cream" : "btn--line"} dl-act`, act.label);
+          b.type = "button";
+          b.addEventListener("click", () => act.onClick(b));
+          acts.append(b);
+        }
+      }
+      row.append(info, acts);
+      list.append(row);
+    }
+    card.append(list);
+    return card;
+  };
+
+  // 1. CAD & Drawings
+  const dxfActions = levels.map((lv) => ({
+    label: `${floorName(lv.index)} DXF`,
+    href: S.exportUrls[`dxf_level_${lv.index}`] || `${API}/plans/${id}/level-${lv.index}.dxf`,
+    download: `${id}_level_${lv.index}.dxf`,
+  }));
+
+  grid.append(makeCard("01 · CAD & Presentation", "Architectural Drawings", [
+    {
+      name: "Client Presentation Brochure",
+      ext: "PDF",
+      desc: "Branded multi-page dossier with floor plans, elevations, Vastu report & itemized Indian BOQ.",
+      actions: [{ label: "Download PDF", primary: true, onClick: (btn) => downloadBrochurePdf(btn) }],
+    },
+    {
+      name: "AutoCAD Editable Plans",
+      ext: "DXF",
+      desc: "True-scale CAD layers ready for AutoCAD, BricsCAD, LibreCAD, or QCAD — one file per floor.",
+      actions: dxfActions,
+    },
+    {
+      name: "Vector Drawing Sheet",
+      ext: "SVG",
+      desc: "Crisp scalable vector export of the currently open drawing sheet for print or Illustrator.",
+      actions: [{ label: "Download SVG", onClick: () => downloadSheet() }],
+    },
+    {
+      name: "Room Area Schedule",
+      ext: "CSV",
+      desc: "Complete floor-by-floor table of room widths, depths, and areas in m² & sq ft.",
+      actions: [{ label: "Download CSV", onClick: () => downloadRoomScheduleCsv() }],
+    },
+  ]));
+
+  // 2. 3D Models & Blender Studio
+  grid.append(makeCard("02 · 3D & Blender", "3D Models & Scenes", [
+    {
+      name: "Blender 5.3 Cycles Scene",
+      ext: ".BLEND",
+      desc: "Ready-to-render native Blender file with upgraded PBR shaders, warm 2900K room lights & rigged cinema camera.",
+      actions: [{
+        label: "Download .blend",
+        primary: true,
+        href: `${API}/plans/${id}/scene.blend${blendQ.size ? `?${blendQ}` : ""}`,
+        download: `${id}.blend`,
+      }],
+    },
+    {
+      name: "Interactive 3D Building Model",
+      ext: "GLB",
+      desc: "Blender edge-beveled glTF binary with full interiors, furniture, doors, windows & landscaping.",
+      actions: [{
+        label: "Download GLB",
+        href: `${API}/plans/${id}/model.glb?${glbQ}`,
+        download: `${id}.glb`,
+      }],
+    },
+    {
+      name: "Wavefront 3D CAD Mesh",
+      ext: "OBJ",
+      desc: "Universal polygonal 3D mesh for SketchUp, Rhino, Revit, or 3ds Max.",
+      actions: [{
+        label: "Download OBJ",
+        href: `${API}/plans/${id}/model.obj`,
+        download: `${id}.obj`,
+      }],
+    },
+  ]));
+
+  // 3. Walkthrough Video & Renders
+  let cyclesBusy = false;
+  grid.append(makeCard("03 · Cinema & Video", "Walkthrough Renders", [
+    {
+      name: "Blender Cycles Walkthrough",
+      ext: "MP4",
+      desc: "Raytraced Blender 5.3 Cycles walkthrough video rendered server-side with denoised global illumination.",
+      actions: [{
+        label: "Render Cycles MP4",
+        primary: true,
+        onClick: async (btn) => {
+          if (cyclesBusy) return;
+          cyclesBusy = true;
+          btn.disabled = true;
+          btn.textContent = "Cycles 0%";
+          toast("Starting Blender 5.3 Cycles walkthrough render…");
+          try {
+            const r = await fetch(`${API}/plans/${id}/blender-walkthrough?frames=24&samples=12&width=768&height=480`, { method: "POST" });
+            if (!r.ok) throw new Error(`HTTP ${r.status}`);
+            const { job_id } = await r.json();
+            const poll = async () => {
+              const sr = await fetch(`${API}/plans/${id}/blender-walkthrough/${job_id}`);
+              if (!sr.ok) throw new Error(`HTTP ${sr.status}`);
+              const st = await sr.json();
+              if (st.status === "done" && st.mp4_url) {
+                btn.textContent = "Downloaded ✓";
+                const a = document.createElement("a");
+                a.href = st.mp4_url;
+                a.download = `${id}_blender_cycles_walkthrough.mp4`;
+                document.body.append(a);
+                a.click();
+                a.remove();
+                toast("Blender Cycles walkthrough MP4 downloaded.");
+                setTimeout(() => { cyclesBusy = false; btn.disabled = false; btn.textContent = "Render Cycles MP4"; }, 2500);
+                return;
+              }
+              if (st.status === "failed") throw new Error(st.error || "Render failed");
+              btn.textContent = `Cycles ${st.percent || 0}%`;
+              setTimeout(() => poll().catch((err) => {
+                cyclesBusy = false; btn.disabled = false; btn.textContent = "Render Cycles MP4";
+                toast(`Blender Cycles failed: ${err.message}`);
+              }), 2000);
+            };
+            setTimeout(() => poll().catch((err) => {
+              cyclesBusy = false; btn.disabled = false; btn.textContent = "Render Cycles MP4";
+              toast(`Blender Cycles failed: ${err.message}`);
+            }), 1800);
+          } catch (err) {
+            cyclesBusy = false;
+            btn.disabled = false;
+            btn.textContent = "Render Cycles MP4";
+            toast(`Blender Cycles failed: ${err.message}`);
+          }
+        },
+      }],
+    },
+    {
+      name: "Live Narrated 3D Tour",
+      ext: "3D + VOICE",
+      desc: "Open the real-time 3D Walkthrough with Ava Neural narration and instant browser MP4 recording.",
+      actions: [{
+        label: "Open 3D Walkthrough",
+        onClick: () => showView("model"),
+      }],
+    },
+  ]));
+
+  // 4. Interior Specification & Share
+  grid.append(makeCard("04 · Data & Collaboration", "Specifications & Sharing", [
+    {
+      name: "Interior Finishes & BOQ Spec",
+      ext: "JSON",
+      desc: "Structured room-by-room furniture placements, colour palettes, material codes & interior costing.",
+      actions: [{
+        label: "Download JSON",
+        href: `${API}/plans/${id}/interior/export.json`,
+        download: `${id}_interior_spec.json`,
+      }],
+    },
+    {
+      name: "Shareable Project Link",
+      ext: "URL",
+      desc: "Copy a direct link to reopen this saved project and active scheme in any browser.",
+      actions: [{ label: "Copy Share Link", onClick: () => copyShareLink() }],
+    },
+  ]));
+
+  hub.append(grid);
+  s.append(hub);
 }
 
 async function copyShareLink() {
