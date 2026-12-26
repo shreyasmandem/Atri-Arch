@@ -9,12 +9,9 @@
    ═══════════════════════════════════════════════════════════════════════ */
 
 const HOUSES = [
-  ["demo/house1.glb", "Kerala · colonnade · tiled hip roof"],
-  ["demo/house0.glb", "Haveli · jharokhas · sandstone"],
-  ["demo/house2.glb", "Tropical · louvres · timber pergola"],
-  ["demo/house3.glb", "Contemporary · cantilevered frame"],
-  ["demo/house4.glb", "Nordic · timber gable"],
-  ["demo/house5.glb", "Mid-century · breeze block · butterfly roof"],
+  ["demo/hero_tropical.glb", "Tropical Modern"],
+  ["demo/hero_classical.glb", "Classical Luxury"],
+  ["demo/hero_contemporary.glb", "Contemporary Minimal"],
 ];
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
 const ease = (t) => 1 - Math.pow(1 - t, 3);
@@ -113,14 +110,14 @@ export async function mountHero(host, caption) {
     busy = true;
     const [url, label] = HOUSES[k % HOUSES.length];
     try {
-      // Frame the house comfortably in the lower 62% clear of the top headline
-      await viewer.load(url, { keepView: !first, front: [0, 1], zoom: 1.14, lift: 0.92 });
-      // Warm golden-hour architectural lighting (4:25 PM): sunlit cream stucco,
-      // terracotta roofs, timber louvers & soft shadows — never a dark silhouette!
-      viewer.setTimeOfDay(16.45);
-      if (viewer.hemi) viewer.hemi.intensity = Math.max(viewer.hemi.intensity || 1, 1.28);
-      if (viewer.fill) viewer.fill.intensity = Math.max(viewer.fill.intensity || 0.5, 0.85);
-      if (viewer.renderer) viewer.renderer.toneMappingExposure = 1.24;
+      // Frame the house comfortably in the lower 64% clear of the top headline
+      await viewer.load(url, { keepView: !first, front: [0, 1], zoom: 1.04, lift: 0.88 });
+      // Warm golden-hour architectural lighting (4:20 PM): sunlit travertine/stucco,
+      // teak louvers, glowing glass railings, lush lawn & crisp shadows!
+      viewer.setTimeOfDay(16.35);
+      if (viewer.hemi) viewer.hemi.intensity = Math.max(viewer.hemi.intensity || 1, 1.32);
+      if (viewer.fill) viewer.fill.intensity = Math.max(viewer.fill.intensity || 0.5, 0.88);
+      if (viewer.renderer) viewer.renderer.toneMappingExposure = 1.22;
       // Ensure every demo GLB mesh has valid vertex normals (older demo GLBs omit NORMAL)
       viewer.model?.traverse((o) => {
         if (!o.isMesh || !o.geometry) return;

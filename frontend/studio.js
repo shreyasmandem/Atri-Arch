@@ -532,8 +532,8 @@ async function initHome() {
   if (!host) return;
   const { mountHome } = await import("./home.js");
   // The live hero, the airflow tile and the committee: the page's own proof.
-  import("./home-hero.js?v=h12").then(({ mountHero, mountAirShowcase }) => {
-    mountHero($("hero3d"), $("hero-cap"));
+  import("./home-hero.js?v=h13").then(({ mountHero, mountAirShowcase }) => {
+    mountHero($("hero3d"), null);
     const air = $("show-air");
     if (air) new IntersectionObserver((es, o) => { if (es[0].isIntersecting) { mountAirShowcase(air); o.disconnect(); } }).observe(air);
   });
