@@ -5,9 +5,11 @@ from __future__ import annotations
 from hashlib import sha256
 from pathlib import Path
 import re
+import subprocess
+import tempfile
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
@@ -214,4 +216,46 @@ async def synthesize_tts(req: TTSRequest) -> Response:
         content=cache_path.read_bytes(),
         media_type="audio/mpeg",
         headers={"Cache-Control": "public, max-age=86400"},
+    )
+
+
+@router.post("/video/remux-mp4")
+async def remux_walkthrough_mp4(file: UploadFile = File(...)) -> Response:
+    """Remux browser-recorded WebM walkthrough + AvaNeural audio into a crisp H.264/AAC MP4."""
+    raw = await file.read()
+    if not raw or len(raw) > 120 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Invalid walkthrough recording size.")
+    import shutil
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        try:
+            import imageio_ffmpeg
+
+            ffmpeg_bin = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception as exc:
+            raise HTTPException(status_code=503, detail=f"ffmpeg unavailable: {exc}") from exc
+
+    with tempfile.TemporaryDirectory(prefix="atri_vid_") as td:
+        in_path = Path(td) / "input.webm"
+        out_path = Path(td) / "walkthrough.mp4"
+        in_path.write_bytes(raw)
+        cmd = [
+            ffmpeg_bin, "-y",
+            "-i", str(in_path),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "21",
+            "-pix_fmt", "yuv420p",
+            "-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:a", "aac", "-b:a", "160k",
+            "-movflags", "+faststart",
+            str(out_path),
+        ]
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        if proc.returncode != 0 or not out_path.exists():
+            raise HTTPException(status_code=500, detail=f"MP4 encode failed: {proc.stderr[-300:]}")
+        mp4_bytes = out_path.read_bytes()
+
+    return Response(
+        content=mp4_bytes,
+        media_type="video/mp4",
+        headers={"Content-Disposition": 'attachment; filename="atri-arch-walkthrough.mp4"'},
     )

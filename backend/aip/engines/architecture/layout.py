@@ -4473,7 +4473,7 @@ class LayoutGenerator:
             structural_system=StructuralSystem.RCC_FRAME,
             style=self.brief.style.primary.value,
         )
-        plan.column_grid = self._build_column_grid(envelope)
+        plan.column_grid = self._build_column_grid(envelope, plan.levels[0].rooms if plan.levels else None)
         # A drawn parti is not shuffled: swapping room identities to mend a
         # door is the search's repair, and it moves a car porch to the back.
         self._place_openings(plan, envelope, repair=not getattr(self, "_open_outline", False))
@@ -4591,24 +4591,56 @@ class LayoutGenerator:
             )
         ]
 
-    def _build_column_grid(self, envelope: BoundingBox) -> ColumnGrid:
-        """Regular RCC grid sized to economical spans.
+    def _build_column_grid(self, envelope: BoundingBox, rooms: list[Room] | None = None) -> ColumnGrid:
+        """Wall-coordinated RCC column grid sized to economical 2.2–4.8 m spans.
 
-        3.0-4.5 m bays keep beam depths and slab thickness at their cheapest for
-        Indian residential construction; the grid is chosen to hit that band.
+        Prefers actual room wall lines from the ground floor so columns sit cleanly
+        at wall intersections instead of landing inside living rooms or bedrooms,
+        falling back to intermediate subdivisions only when a span exceeds 5.0 m.
         """
-        def spacings(total: float) -> list[float]:
-            bays = max(1, round(total / 3.8))
-            span = total / bays
-            while span > 4.8 and bays < 12:
-                bays += 1
-                span = total / bays
-            return [round(span, 3)] * bays
+        def _snap_axis(lo: float, hi: float, coords: list[float]) -> list[float]:
+            total = hi - lo
+            if total <= 0.1:
+                return [round(max(total, 0.5), 3)]
+            # Deduplicate interior wall coordinates (within 18 cm tolerance)
+            pts: list[float] = []
+            for c in sorted(coords):
+                if c <= lo + 0.45 or c >= hi - 0.45:
+                    continue
+                if not pts or abs(c - pts[-1]) > 0.18:
+                    pts.append(c)
+            # Greedily select wall lines keeping bays between 2.1 m and 4.9 m
+            chosen = [lo]
+            cur = lo
+            while hi - cur > 4.95:
+                cands = [p for p in pts if cur + 2.05 <= p <= min(cur + 4.95, hi - 1.75)]
+                if cands:
+                    # Pick the wall line closest to an economical 3.6 m bay
+                    target = min(cur + 3.65, (cur + hi) / 2.0 if (hi - cur) <= 7.8 else cur + 3.8)
+                    nxt = min(cands, key=lambda p: abs(p - target))
+                else:
+                    rem = hi - cur
+                    bays_left = max(2, math.ceil(rem / 4.6))
+                    nxt = cur + rem / bays_left
+                chosen.append(nxt)
+                cur = nxt
+            chosen.append(hi)
+            return [round(chosen[i + 1] - chosen[i], 3) for i in range(len(chosen) - 1)]
+
+        xs_walls: list[float] = []
+        ys_walls: list[float] = []
+        if rooms:
+            for r in rooms:
+                if r.type.is_outdoor or len(r.polygon) < 3:
+                    continue
+                bb = r.bbox
+                xs_walls.extend([bb.min_x, bb.max_x])
+                ys_walls.extend([bb.min_y, bb.max_y])
 
         return ColumnGrid(
             system=StructuralSystem.RCC_FRAME,
-            x_spacings=spacings(envelope.width),
-            y_spacings=spacings(envelope.height),
+            x_spacings=_snap_axis(envelope.min_x, envelope.max_x, xs_walls),
+            y_spacings=_snap_axis(envelope.min_y, envelope.max_y, ys_walls),
             origin=Vec2(envelope.min_x, envelope.min_y),
             column_size=(0.23, 0.45),
             beam_depth=0.45,
@@ -4648,13 +4680,14 @@ class LayoutGenerator:
                     w for w in level.walls
                     if room.id in w.rooms and w.kind is WallKind.EXTERIOR
                 ]
-                if not exterior and room.type.is_habitable:
-                    # No outside wall: a window may open onto a courtyard, a
-                    # verandah or a terrace that this room shares a wall with.
+                if not exterior and (room.type.is_habitable or room.type.is_wet):
+                    # No outside wall: a habitable window or wet-room ventilator may open
+                    # onto an adjacent courtyard, verandah, terrace, or ventilation shaft
+                    # (NBC 2016 Cl. 20.1.1 / 12.4.3(f)).
                     exterior = [
                         w for w in level.walls
                         if room.id in w.rooms and any(
-                            other.type.is_outdoor and other.id in w.rooms
+                            (other.type.is_outdoor or other.type is RoomType.SHAFT) and other.id in w.rooms
                             for other in level.rooms if other.id != room.id
                         )
                     ]

@@ -169,7 +169,7 @@ DEFAULT_ROOM_AREAS: dict[RoomType, float] = {
 # Statutory minimum areas, National Building Code of India 2016 Part 3.
 NBC_MIN_AREAS: dict[RoomType, float] = {
     RoomType.MASTER_BEDROOM: 9.5, RoomType.BEDROOM: 9.5, RoomType.GUEST_BEDROOM: 9.5,
-    RoomType.CHILDREN_BEDROOM: 9.5, RoomType.LIVING: 9.5, RoomType.KITCHEN: 5.5,
+    RoomType.CHILDREN_BEDROOM: 9.5, RoomType.LIVING: 9.5, RoomType.KITCHEN: 5.0,
     RoomType.BATHROOM: 1.8, RoomType.TOILET: 1.1, RoomType.STUDY: 7.5,
 }
 

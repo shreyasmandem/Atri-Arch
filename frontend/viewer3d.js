@@ -72,7 +72,7 @@ export class Viewer3D {
     this.THREE = THREE;          // for callers that measure the model (part labels)
     this.daylight = daylight;
     this.showcase = showcase;
-    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false }));
+    const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, stencil: true, preserveDrawingBuffer: true }));
     r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1725,6 +1725,144 @@ export class Viewer3D {
     for (const cb of this._frameCbs) cb(ts);
   }
 
+  // Raycast directly onto any building level to map a 3D click -> plan (x, y, level)
+  roomAtPoint(clientX, clientY) {
+    if (!this.model) return null;
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    const rc = (this._ray ||= new THREE.Raycaster());
+    rc.setFromCamera(ndc, this.orthoKind ? this.ortho : this.camera);
+    const targets = [];
+    this.model.traverse((o) => {
+      if (o.isMesh && o.visible && /^level_\d+__/.test(o.name) && !/__ceilings__/.test(o.name)) {
+        targets.push(o);
+      }
+    });
+    const plane = this._dollhousePlane || null;
+    const hits = rc.intersectObjects(targets, false);
+    for (const h of hits) {
+      if (plane && plane.distanceToPoint(h.point) < -0.02) continue;
+      let vis = true;
+      for (let p = h.object; p; p = p.parent) if (!p.visible) { vis = false; break; }
+      if (!vis) continue;
+      const m = /^level_(\d+)__/.exec(h.object.name);
+      if (!m) continue;
+      const local = this.model.worldToLocal(h.point.clone());
+      return { x: local.x, y: -local.z, level: +m[1], point: h.point };
+    }
+    return null;
+  }
+
+  _clearCutawayStencilCaps() {
+    if (this._cutCapGroup) {
+      this.scene.remove(this._cutCapGroup);
+      this._cutCapGroup.traverse((o) => {
+        if (o.userData?._capOwnGeo) o.geometry?.dispose?.();
+        if (o.material) {
+          for (const m of [].concat(o.material)) m.dispose?.();
+        }
+      });
+      this._cutCapGroup = null;
+      this._cutCapPlaneMesh = null;
+    }
+    this._dollhousePlane = null;
+  }
+
+  _buildCutawayStencilCaps(plane, box) {
+    this._clearCutawayStencilCaps();
+    if (!this.model || !plane) return;
+    this._dollhousePlane = plane;
+    const group = new THREE.Group();
+    group.name = "_cutaway_stencil_caps";
+
+    const backMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+      depthTest: false,
+      side: THREE.BackSide,
+      clippingPlanes: [plane],
+      stencilWrite: true,
+      stencilRef: 0,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      stencilFail: THREE.IncrementWrapStencilOp,
+      stencilZFail: THREE.IncrementWrapStencilOp,
+      stencilZPass: THREE.IncrementWrapStencilOp,
+    });
+    const frontMat = new THREE.MeshBasicMaterial({
+      colorWrite: false,
+      depthWrite: false,
+      depthTest: false,
+      side: THREE.FrontSide,
+      clippingPlanes: [plane],
+      stencilWrite: true,
+      stencilRef: 0,
+      stencilFunc: THREE.AlwaysStencilFunc,
+      stencilFail: THREE.DecrementWrapStencilOp,
+      stencilZFail: THREE.DecrementWrapStencilOp,
+      stencilZPass: THREE.DecrementWrapStencilOp,
+    });
+
+    this.model.updateMatrixWorld(true);
+    this.model.traverse((o) => {
+      if (!o.isMesh || !o.visible || !o.geometry) return;
+      // Only watertight architectural solids (walls, slabs, plinths, floors, columns) get poché caps
+      if (!/^level_\d+__(plaster|ex_|wall|slab|plinth|column|floor|stair|brick|stone|concrete|terrazzo)/.test(o.name)) return;
+      if (/__furniture__|__lights__|__glass__|__window__|__ceilings__|__door|__facade__|__rail/.test(o.name)) return;
+      const mBack = new THREE.Mesh(o.geometry, backMat);
+      mBack.matrixAutoUpdate = false;
+      mBack.matrix.copy(o.matrixWorld);
+      mBack.renderOrder = 2;
+      const mFront = new THREE.Mesh(o.geometry, frontMat);
+      mFront.matrixAutoUpdate = false;
+      mFront.matrix.copy(o.matrixWorld);
+      mFront.renderOrder = 2;
+      group.add(mBack, mFront);
+    });
+
+    const sz = box.getSize(new THREE.Vector3());
+    const span = Math.max(sz.x, sz.y, sz.z) * 2.2;
+    const capGeo = new THREE.PlaneGeometry(span, span);
+    const capMat = new THREE.MeshStandardMaterial({
+      color: 0x26221e,
+      roughness: 0.90,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+      stencilWrite: true,
+      stencilRef: 0,
+      stencilFunc: THREE.NotEqualStencilFunc,
+      stencilFail: THREE.ZeroStencilOp,
+      stencilZFail: THREE.ZeroStencilOp,
+      stencilZPass: THREE.ZeroStencilOp,
+    });
+    const capMesh = new THREE.Mesh(capGeo, capMat);
+    capMesh.userData._capOwnGeo = true;
+    capMesh.renderOrder = 6;
+    capMesh.onAfterRender = (renderer) => { renderer.clearStencil(); };
+    group.add(capMesh);
+
+    this._cutCapGroup = group;
+    this._cutCapPlaneMesh = capMesh;
+    this._cutCapBackMat = backMat;
+    this._cutCapFrontMat = frontMat;
+    this.scene.add(group);
+    this._updateCutawayCapTransform(plane, box);
+  }
+
+  _updateCutawayCapTransform(plane, box) {
+    if (!this._cutCapPlaneMesh || !plane) return;
+    this._dollhousePlane = plane;
+    if (this._cutCapBackMat) this._cutCapBackMat.clippingPlanes = [plane];
+    if (this._cutCapFrontMat) this._cutCapFrontMat.clippingPlanes = [plane];
+    const c = box.getCenter(new THREE.Vector3());
+    const proj = plane.projectPoint(c, new THREE.Vector3());
+    this._cutCapPlaneMesh.position.copy(proj);
+    const target = proj.clone().add(plane.normal);
+    this._cutCapPlaneMesh.lookAt(target);
+  }
+
   // ── Architectural Section Cutaway ("Dollhouse") View ─────────────────
   // Slices away one exterior wall + hides the roof so ALL floors stack
   // visibly in a single elevated 3/4 isometric cutaway, while leaving the
@@ -1845,19 +1983,26 @@ export class Viewer3D {
     }
 
     this._applyBuildingClip(plane, hideRoof);
+    if (!this._cutCapGroup) this._buildCutawayStencilCaps(plane, box);
+    else this._updateCutawayCapTransform(plane, box);
     this._dollhouseState = { side, depthFrac: f, hideRoof: !!hideRoof, cutMeters };
 
     if (moveCamera) {
-      // Telephoto architectural cutaway lens (27° FOV) for crisp isometric-style diorama look
+      // Telephoto architectural cutaway lens (27° FOV) framed generously around all floors
       this.camera.fov = 27;
       this.camera.updateProjectionMatrix();
       this.controls.minDistance = 4.0;
       this.controls.maxDistance = Math.max(this.span || 24, 14) * 3.8;
       this.controls.maxPolarAngle = Math.PI * 0.485;
-      const diag = Math.hypot(size.x, size.y * 1.35, size.z);
+      // Tighten sun shadow frustum around the house box for crisp grounded shadows
+      const sc = this.sun.shadow.camera;
+      const hSpan = Math.max(size.x, size.z, size.y) * 0.95;
+      sc.left = -hSpan; sc.right = hSpan; sc.top = hSpan; sc.bottom = -hSpan;
+      sc.updateProjectionMatrix();
+      const diag = Math.hypot(size.x, size.y * 1.4, size.z);
       const fov = (this.camera.fov * Math.PI) / 180;
-      const dist = (diag / (2 * Math.tan(fov / 2))) / Math.min(1, this.camera.aspect || 1) * 0.92;
-      const at = new THREE.Vector3(centre.x, box.min.y + size.y * 0.46, centre.z);
+      const dist = (diag / (2 * Math.tan(fov / 2))) / Math.min(1, this.camera.aspect || 1) * 1.24;
+      const at = new THREE.Vector3(centre.x, box.min.y + size.y * 0.42, centre.z);
       const eye = at.clone().addScaledVector(camDir, dist);
       this._glideCamera(eye, at, instant, 720);
     }
@@ -1868,7 +2013,13 @@ export class Viewer3D {
     if (!this._dollhouse) return;
     this._dollhouse = false;
     this._dollhouseState = null;
+    this._clearCutawayStencilCaps();
     this._applyBuildingClip(null, false);
+    if (this.span && this.sun?.shadow?.camera) {
+      const sc = this.sun.shadow.camera;
+      sc.left = -this.span; sc.right = this.span; sc.top = this.span; sc.bottom = -this.span;
+      sc.updateProjectionMatrix();
+    }
     this.camera.fov = 38;
     this.camera.updateProjectionMatrix();
   }
@@ -2010,6 +2161,7 @@ export class Viewer3D {
   }
 
   dispose() {
+    this._clearCutawayStencilCaps();
     this._unbindWalk?.();
     this._unbind360?.();
     this._unbindMeasure?.();

@@ -131,6 +131,180 @@ async def edit_plan(
             "rooms": describe_rooms(new)}
 
 
+@router.get("/projects")
+async def list_saved_projects(
+    limit: int = Query(default=30, ge=1, le=100),
+    session: AsyncSession = Depends(get_session),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """List recently saved projects from SQLite for the studio Saved Projects drawer."""
+    from sqlalchemy import select
+    from aip.db.models import Project
+
+    rows = (
+        await session.execute(
+            select(Project)
+            .where(Project.firm_id == principal.firm.id)
+            .order_by(Project.created_at.desc())
+            .limit(limit)
+        )
+    ).scalars().all()
+    items = []
+    for p in rows:
+        sp = p.selected_plan or {}
+        if not sp or not sp.get("levels"):
+            continue
+        site = sp.get("site") or {}
+        pts = site.get("boundary") or []
+        xs = [q["x"] if isinstance(q, dict) else q[0] for q in pts] if pts else []
+        ys = [q["y"] if isinstance(q, dict) else q[1] for q in pts] if pts else []
+        w_m = (max(xs) - min(xs)) if xs else 0.0
+        d_m = (max(ys) - min(ys)) if ys else 0.0
+        roads = site.get("road_directions") or ["N"]
+        items.append({
+            "id": p.id,
+            "name": p.name or sp.get("name") or "Saved Residence",
+            "created_at": p.created_at.isoformat() if p.created_at else "",
+            "plan_id": sp.get("id") or "",
+            "plot_w_ft": round(w_m * 3.28084),
+            "plot_d_ft": round(d_m * 3.28084),
+            "road": roads[0] if roads else "N",
+            "levels": len(sp.get("levels") or []),
+            "built_area": round(float(sp.get("total_built_area") or 0.0), 1),
+            "vastu_score": (p.vastu_report or {}).get("score"),
+            "cost_total": (p.cost_estimate or {}).get("total"),
+        })
+    return {"projects": items}
+
+
+@router.get("/projects/{project_id}")
+async def load_saved_project(
+    project_id: str,
+    session: AsyncSession = Depends(get_session),
+    principal: Principal = Depends(get_principal),
+) -> dict[str, Any]:
+    """Rehydrate a saved SQLite project and its plans into memory so the studio can open it."""
+    from sqlalchemy import select
+    from aip.db.models import DesignSession, Project
+
+    project = await session.get(Project, project_id)
+    if project is None or project.firm_id != principal.firm.id:
+        raise HTTPException(status_code=404, detail="Saved project not found.")
+    sp_raw = project.selected_plan or {}
+    if not sp_raw or not sp_raw.get("levels"):
+        raise HTTPException(status_code=404, detail="This project has no saved floor plan.")
+
+    plan = FloorPlan.model_validate(sp_raw)
+    store = get_plan_store()
+    store.put(principal.firm.id, plan)
+    plan_ids = [plan.id]
+
+    sess = (
+        await session.execute(
+            select(DesignSession)
+            .where(DesignSession.project_id == project.id)
+            .order_by(DesignSession.created_at.desc())
+            .limit(1)
+        )
+    ).scalars().first()
+    res = (sess.result or {}) if sess else {}
+    consensus = (sess.consensus or res.get("consensus") or {}) if sess else {}
+    if isinstance(res.get("all_plans"), list):
+        for raw_p in res["all_plans"]:
+            try:
+                cp = FloorPlan.model_validate(raw_p)
+                store.put(principal.firm.id, cp)
+                if cp.id not in plan_ids:
+                    plan_ids.append(cp.id)
+            except Exception:
+                continue
+    if isinstance(res.get("plan_ids"), list):
+        for pid in res["plan_ids"]:
+            if pid not in plan_ids and store.get(pid, principal.firm.id) is not None:
+                plan_ids.append(pid)
+
+    vastu = project.vastu_report or json.loads(analyse_vastu(plan, 0.5).model_dump_json())
+    cost = project.cost_estimate or json.loads(estimate_cost(plan, schedule=default_schedule()).model_dump_json())
+
+    return {
+        "project_id": project.id,
+        "name": project.name,
+        "brief": project.brief or {},
+        "winner_plan_id": plan.id,
+        "selected_candidate_id": res.get("selected_candidate_id") or plan.id,
+        "plan_ids": plan_ids,
+        "plan": json.loads(plan.model_dump_json()),
+        "vastu": vastu,
+        "cost": cost,
+        "consensus": consensus,
+        "explanation": res.get("explanation") or "",
+        "recommendations": res.get("recommendations") or [],
+        "voices": res.get("voices") or [],
+        "drawing_urls": {},
+        "export_urls": {},
+    }
+
+
+class BrochureRequest(BaseModel):
+    project_name: str = Field(default="", max_length=200)
+    exterior_png: str | None = Field(default=None)
+    cutaway_png: str | None = Field(default=None)
+    tradition_weight: float = Field(default=0.5, ge=0.0, le=1.0)
+
+
+@router.get("/{plan_id}/brochure.pdf", response_class=Response)
+async def get_brochure_pdf(
+    plan_id: str,
+    project_name: str = Query(default=""),
+    principal: Principal = Depends(get_principal),
+) -> Response:
+    """Download a branded multi-page Client Presentation PDF brochure for this scheme."""
+    return await post_brochure_pdf(plan_id, BrochureRequest(project_name=project_name), principal)
+
+
+@router.post("/{plan_id}/brochure.pdf", response_class=Response)
+async def post_brochure_pdf(
+    plan_id: str,
+    payload: BrochureRequest,
+    principal: Principal = Depends(get_principal),
+) -> Response:
+    """Generate a branded multi-page PDF brochure embedding optional live 3D Exterior/Cutaway renders."""
+    from aip.engines.experience.brochure import build_brochure_pdf
+
+    plan = _load(plan_id, principal)
+    vastu_rep = json.loads(analyse_vastu(plan, payload.tradition_weight).model_dump_json())
+    cost_rep = json.loads(estimate_cost(plan, schedule=default_schedule()).model_dump_json())
+    comp = compliance_analysis(plan)
+    comp_rep = {
+        "score": float(comp.score),
+        "summary": str(comp.summary),
+        "detail": dict(comp.detail or {}),
+        "findings": [
+            {
+                "code": getattr(f, "code", ""),
+                "severity": getattr(getattr(f, "severity", None), "value", str(getattr(f, "severity", ""))),
+                "message": getattr(f, "message", "") or getattr(f, "summary", ""),
+            }
+            for f in (comp.findings or [])
+        ],
+    }
+    pdf_bytes = await asyncio.to_thread(
+        build_brochure_pdf,
+        plan,
+        project_name=payload.project_name or plan.name,
+        vastu=vastu_rep,
+        cost=cost_rep,
+        compliance=comp_rep,
+        exterior_png=payload.exterior_png,
+        cutaway_png=payload.cutaway_png,
+    )
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="atri-arch-{plan.id}-brochure.pdf"'},
+    )
+
+
 @router.get("/{plan_id}")
 async def get_plan(plan_id: str, principal: Principal = Depends(get_principal)) -> dict[str, Any]:
     return json.loads(_load(plan_id, principal).model_dump_json())

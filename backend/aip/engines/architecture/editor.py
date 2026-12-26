@@ -197,6 +197,28 @@ def _resize(plan: FloorPlan, room: Room, op: dict[str, Any], bounds: BoundingBox
     level = next(lv for lv in plan.levels if room in lv.rooms)
     by_id = {r.id: r for r in level.rooms}
     done: list[str] = []
+    # Explicit wall-drag op: { op: "resize", room, edge: "e"|"w"|"n"|"s", delta: metres }
+    explicit_edge = str(op.get("edge") or "").lower()
+    if explicit_edge in ("e", "w", "n", "s") and op.get("delta") is not None:
+        try:
+            d = float(op.get("delta") or 0.0)
+        except (TypeError, ValueError) as exc:
+            raise EditError("delta must be a number of metres") from exc
+        if abs(d) < 0.05:
+            raise EditError("Move the wall by at least 0.1 m.")
+        d = max(-MAX_STEP, min(MAX_STEP, round(d, 2)))
+        changes = _slide(level.rooms, room, explicit_edge, d, bounds)
+        for rid, r in changes.items():
+            _set_rect(by_id[rid], r)
+        took = sorted({_label(by_id[rid]) for rid in changes if rid != room.id})
+        edge_word = {"e": "east", "w": "west", "n": "north", "s": "south"}[explicit_edge]
+        verb = "outward" if d > 0 else "inward"
+        done.append(
+            f"{edge_word} wall {abs(d):.1f} m {verb}"
+            + (f" (with {', '.join(took)})" if took else " (into the setback)")
+        )
+        return f"{_label(room)}: " + ", ".join(done), level.index
+
     for key, edges, unit in (("width", ("e", "w"), "wider"), ("depth", ("n", "s"), "deeper")):
         try:
             d = float(op.get(key) or 0.0)

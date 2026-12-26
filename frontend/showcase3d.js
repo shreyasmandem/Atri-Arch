@@ -14,7 +14,7 @@
    • VASTU 3D: One-click 3D Vastu mandala overlay on any floor.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { Viewer3D } from "./viewer3d.js?v=p23";
+import { Viewer3D } from "./viewer3d.js?v=p25";
 import { icon } from "./icons.js?v=i2";
 
 const el = (tag, cls, text) => {
@@ -366,12 +366,16 @@ export async function mountShowcase3D(container, {
     walkSpdBtn.textContent = lbl;
     viewer?.setWalkthroughSpeed?.(mult);
   });
+  const walkRecBtn = el("button", "sc-wspd sc-wrec");
+  walkRecBtn.type = "button";
+  walkRecBtn.title = "Record narrated 3D walkthrough with Ava Neural voice and download MP4";
+  setBtnLabel(walkRecBtn, "download", "Export MP4");
   const walkPrompt = el("span", "sc-wprompt", "Guided architectural tour");
   const walkTrack = el("div", "sc-wtrack");
   const walkFill = el("i", "sc-wtrack__fill");
   const walkDots = el("div", "sc-wdots");
   walkTrack.append(walkFill);
-  walkDock.append(walkAutoBtn, walkVoiceBtn, walkSpdBtn, walkPrompt, walkTrack, walkDots);
+  walkDock.append(walkAutoBtn, walkVoiceBtn, walkSpdBtn, walkRecBtn, walkPrompt, walkTrack, walkDots);
 
   // Finale decision card: "Is this your home?" -> Luxury Villa Summary Card (00:22-00:23 in 2.mp4)
   const finaleWrap = el("div", "sc-finale");
@@ -912,7 +916,13 @@ export async function mountShowcase3D(container, {
     viewer.exitRoom360();
     requestAnimationFrame(() => {
       viewer.resize();
-      if (!silent) buildHotspots();
+      if (!silent) {
+        if (state.mode === "dollhouse") {
+          viewer.enterDollhouseCutaway(dhState.side, dhState.depth, dhState.hideRoof, true);
+        } else {
+          buildHotspots();
+        }
+      }
     });
   };
 
@@ -1340,7 +1350,109 @@ export async function mountShowcase3D(container, {
   let speakSeq = 0;
   const ttsCache = new Map(); // text -> Promise<string | null> (object URL)
   const walkAudio = new Audio();
+  walkAudio.crossOrigin = "anonymous";
   walkAudio.preload = "auto";
+  // Web Audio graph so live recording captures the exact AvaNeural voiceover!
+  let recAudioCtx = null;
+  let recAudioDest = null;
+  let walkRecorder = null;
+  let walkRecChunks = [];
+  let isRecordingTour = false;
+  const ensureAudioGraph = () => {
+    if (recAudioCtx) {
+      if (recAudioCtx.state === "suspended") recAudioCtx.resume().catch(() => {});
+      return recAudioDest;
+    }
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      recAudioCtx = new AC();
+      const src = recAudioCtx.createMediaElementSource(walkAudio);
+      recAudioDest = recAudioCtx.createMediaStreamDestination();
+      src.connect(recAudioCtx.destination);
+      src.connect(recAudioDest);
+      return recAudioDest;
+    } catch {
+      return null;
+    }
+  };
+
+  const stopTourRecording = async (save = true) => {
+    if (!isRecordingTour || !walkRecorder) return;
+    isRecordingTour = false;
+    walkRecBtn.classList.remove("is-rec");
+    setBtnLabel(walkRecBtn, "download", save ? "Encoding MP4…" : "Export MP4");
+    walkRecBtn.disabled = save;
+    const rec = walkRecorder;
+    walkRecorder = null;
+    await new Promise((resolve) => {
+      rec.onstop = resolve;
+      try { if (rec.state !== "inactive") rec.stop(); else resolve(); } catch { resolve(); }
+    });
+    if (!save || !walkRecChunks.length) {
+      walkRecChunks = [];
+      walkRecBtn.disabled = false;
+      setBtnLabel(walkRecBtn, "download", "Export MP4");
+      return;
+    }
+    const blob = new Blob(walkRecChunks, { type: rec.mimeType || "video/webm" });
+    walkRecChunks = [];
+    const safeName = `atri-arch-${schemeName.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-walkthrough`;
+    try {
+      const fd = new FormData();
+      fd.append("file", blob, `${safeName}.webm`);
+      const resp = await fetch(`${api}/video/remux-mp4`, { method: "POST", body: fd });
+      if (resp.ok) {
+        const mp4 = await resp.blob();
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(mp4);
+        a.download = `${safeName}.mp4`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+        toast?.("Downloaded narrated Walkthrough MP4 (Ava Neural voice).");
+      } else {
+        throw new Error(`HTTP ${resp.status}`);
+      }
+    } catch {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = `${safeName}.webm`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      toast?.("Downloaded Walkthrough WebM video.");
+    } finally {
+      walkRecBtn.disabled = false;
+      setBtnLabel(walkRecBtn, "download", "Export MP4");
+    }
+  };
+
+  walkRecBtn.addEventListener("click", () => {
+    if (isRecordingTour) {
+      stopTourRecording(true);
+      return;
+    }
+    if (!window.MediaRecorder || !viewer?.renderer?.domElement?.captureStream) {
+      toast?.("Video recording is not supported in this browser.");
+      return;
+    }
+    try {
+      const vStream = viewer.renderer.domElement.captureStream(30);
+      const aDest = ensureAudioGraph();
+      const tracks = [...vStream.getVideoTracks(), ...(aDest ? aDest.stream.getAudioTracks() : [])];
+      const combined = new MediaStream(tracks);
+      const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
+      walkRecChunks = [];
+      walkRecorder = new MediaRecorder(combined, mime ? { mimeType: mime, videoBitsPerSecond: 6_000_000 } : undefined);
+      walkRecorder.ondataavailable = (ev) => { if (ev.data && ev.data.size > 0) walkRecChunks.push(ev.data); };
+      walkRecorder.start(400);
+      isRecordingTour = true;
+      walkRecBtn.classList.add("is-rec");
+      setBtnLabel(walkRecBtn, "pause", "Stop & Save");
+      toast?.("Recording narrated 3D Walkthrough… click Stop & Save anytime or let the tour finish.");
+      restartWalk();
+    } catch (err) {
+      toast?.(`Could not start video recording (${err.message}).`);
+    }
+  });
 
   const fetchTtsUrl = (text) => {
     if (!text) return Promise.resolve(null);
@@ -1489,6 +1601,7 @@ export async function mountShowcase3D(container, {
       viewer.exitDollhouseCutaway();
     }
     if (state.mode === "walkthrough" && mode !== "walkthrough") {
+      if (isRecordingTour) stopTourRecording(false);
       viewer.stopWalkthroughPath();
       stopVoice();
       walkAuto = false;
@@ -1582,6 +1695,7 @@ export async function mountShowcase3D(container, {
           }
           if (t >= 0.96) {
             finaleWrap.hidden = false;
+            if (isRecordingTour) stopTourRecording(true);
           } else if (t < 0.92 && !finaleWrap.hidden) {
             finaleWrap.hidden = true;
             askCard.hidden = false;
@@ -1661,28 +1775,50 @@ export async function mountShowcase3D(container, {
     toast?.("3D PNG snapshot downloaded.");
   });
 
-  // Interactive hover & click directly on 3D floors in EXTERIOR mode!
+  // Interactive hover & click directly on 3D floors in EXTERIOR mode,
+  // AND click ANY room directly in CUTAWAY (Dollhouse) mode to step into 360°!
   let downPt = null;
   const dom = viewer.renderer.domElement;
   dom.addEventListener("pointerdown", (e) => { downPt = [e.clientX, e.clientY]; });
   dom.addEventListener("pointermove", (e) => {
-    if (measureOn || state.mode !== "exterior" || state.room360 || e.buttons) return;
-    const hitLv = viewer.levelAt(e.clientX, e.clientY);
-    dom.style.cursor = hitLv !== null ? "pointer" : "";
-    viewer.highlightLevel(hitLv);
-    if (hitLv !== null && hitLv !== state.hoverFloor) {
-      state.hoverFloor = hitLv;
-      drawExteriorCard();
+    if (measureOn || state.room360 || e.buttons) return;
+    if (state.mode === "exterior") {
+      const hitLv = viewer.levelAt(e.clientX, e.clientY);
+      dom.style.cursor = hitLv !== null ? "pointer" : "";
+      viewer.highlightLevel(hitLv);
+      if (hitLv !== null && hitLv !== state.hoverFloor) {
+        state.hoverFloor = hitLv;
+        drawExteriorCard();
+      }
+    } else if (state.mode === "dollhouse") {
+      const pt = viewer.roomAtPoint(e.clientX, e.clientY);
+      dom.style.cursor = pt ? "pointer" : "";
     }
   });
   dom.addEventListener("pointerleave", () => {
     if (state.mode === "exterior") viewer.highlightLevel(null);
   });
   dom.addEventListener("click", (e) => {
-    if (measureOn || state.mode !== "exterior" || state.room360) return;
+    if (measureOn || state.room360) return;
     if (downPt && Math.hypot(e.clientX - downPt[0], e.clientY - downPt[1]) > 5) return;
-    const hitLv = viewer.levelAt(e.clientX, e.clientY);
-    if (hitLv !== null) setMode("cutaway", hitLv);
+    if (state.mode === "exterior") {
+      const hitLv = viewer.levelAt(e.clientX, e.clientY);
+      if (hitLv !== null) setMode("cutaway", hitLv);
+    } else if (state.mode === "dollhouse") {
+      const hit = viewer.roomAtPoint(e.clientX, e.clientY);
+      if (!hit) return;
+      const lv = levelsData[hit.level];
+      if (!lv) return;
+      const rm = lv.rooms.find((r) => hit.x >= r.box.x0 - 0.15 && hit.x <= r.box.x1 + 0.15 && hit.y >= r.box.y0 - 0.15 && hit.y <= r.box.y1 + 0.15)
+        || lv.hotspots.slice().sort((a, b) => Math.hypot(a.cx - hit.x, a.cy - hit.y) - Math.hypot(b.cx - hit.x, b.cy - hit.y))[0];
+      if (rm) {
+        state.floor = hit.level;
+        const list = lv.hotspots.some((h) => h.id === rm.id) ? lv.hotspots : [rm, ...lv.hotspots];
+        const idx = Math.max(0, list.findIndex((h) => h.id === rm.id));
+        viewer.exitDollhouseCutaway();
+        openRoom360(rm, idx, list);
+      }
+    }
   });
 
   // ── Load GLB Model + Room Metadata ─────────────────────────────────────
@@ -1723,6 +1859,7 @@ export async function mountShowcase3D(container, {
     setMode,
     dispose() {
       disposed = true;
+      if (isRecordingTour) stopTourRecording(false);
       unsubFrame?.();
       document.removeEventListener("keydown", onKeyDown);
       document.removeEventListener("click", onDocClick);

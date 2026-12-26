@@ -8,7 +8,7 @@
    ═══════════════════════════════════════════════════════════════════════ */
 
 import { atelier, person, avatar } from "./atelier.js?v=s2";
-import { mountEditor } from "./editor.js?v=e5";
+import { mountEditor } from "./editor.js?v=e7";
 import { icon } from "./icons.js?v=i2";
 import { autoSetbacks } from "./setbacks.js";
 
@@ -607,8 +607,17 @@ async function initHome() {
   });
   $("dl-svg").addEventListener("click", downloadSheet);
   $("dl-dxf").addEventListener("click", downloadDxf);
+  $("dl-pdf")?.addEventListener("click", downloadBrochurePdf);
+  $("share-open")?.addEventListener("click", copyShareLink);
+  $("projects-open")?.addEventListener("click", openProjectsModal);
+  $("compare-open")?.addEventListener("click", openCompareModal);
+  $("smod-close")?.addEventListener("click", () => { $("studio-modal").hidden = true; });
+  $("studio-modal")?.addEventListener("click", (e) => { if (e.target === $("studio-modal")) $("studio-modal").hidden = true; });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("studio-modal") && !$("studio-modal").hidden) $("studio-modal").hidden = true; });
   initPlate();
   initEditDrawer();
+  // Auto-hydrate shared project links (`#project=<projectId>&plan=<planId>`)
+  hydrateSharedProject();
   document.querySelectorAll(".view-tab").forEach((t) =>
     t.addEventListener("click", () => showView(t.dataset.view)));
 
@@ -1189,7 +1198,15 @@ function buildSchemeTabs() {
     b.addEventListener("click", () => selectScheme(id));
     wrap.append(b);
   });
+  const cmpBtn = $("compare-open");
+  if (cmpBtn) cmpBtn.hidden = (S.planIds || []).length < 2;
 }
+
+const budgetNumber = (b) => {
+  if (typeof b === "number") return Number.isFinite(b) ? b : 0;
+  if (b && typeof b === "object") return Number(b.target ?? b.max ?? b.amount ?? 0) || 0;
+  return Number(b) || 0;
+};
 
 async function selectScheme(id) {
   if (id === S.activeId) return;
@@ -1203,7 +1220,7 @@ async function selectScheme(id) {
       const winnerCost = S.plans[S.winnerId]?.cost;
       const costBody = {
         plan_id: id,
-        budget: S.briefSent?.budget || 0,
+        budget: budgetNumber(S.briefSent?.budget),
         ...pricedAs(winnerCost),
       };
       if (!costBody.finish_tier && S.briefSent?.finish_tier) costBody.finish_tier = S.briefSent.finish_tier;
@@ -1322,7 +1339,7 @@ async function adoptEdited(newId) {
       jf(`${API}/plans/${newId}`),
       jf(`${API}/plans/vastu`, { plan_id: newId, tradition_weight: S.plans[oldId]?.vastu?.tradition_weight ?? 0.5, compare_to: oldId }),
       // Priced at the specification and region the plan before it was, so an edit moves the estimate only by what it changed.
-    jf(`${API}/plans/cost`, { plan_id: newId, budget: S.briefSent?.budget || 0, ...pricedAs(S.plans[oldId]?.cost) }),
+    jf(`${API}/plans/cost`, { plan_id: newId, budget: budgetNumber(S.briefSent?.budget), ...pricedAs(S.plans[oldId]?.cost) }),
     ]);
   } catch (err) {
     toast(`The edit was made but could not be loaded (${err.message}). The plan on screen is unchanged.`);
@@ -1671,7 +1688,7 @@ function initEditDrawer() {
     drawer.closest(".pane")?.classList.toggle("is-editing", on);
     open.textContent = on ? "Done editing" : "Edit design";
     const svg = $("plate")?.querySelector("svg");
-    if (on) S.editSync?.(); else svg?.classList.remove("is-editing", "is-swapping");
+    if (on) S.editSync?.(); else { svg?.classList.remove("is-editing", "is-swapping"); svg?.querySelectorAll(".ed-handles").forEach((g) => g.remove()); }
   };
   open.addEventListener("click", () => set(drawer.hidden));
   $("editdrawer-x")?.addEventListener("click", () => set(false));
@@ -1702,8 +1719,12 @@ function initPlate() {
   };
   plate.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || own(e)) return;
+    if (e.target.closest?.(".ed-handles")) return;
     fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    plate.setPointerCapture(e.pointerId);
+    // Avoid capturing pointer on editable room clicks so SVG polygon click targets stay intact!
+    if (!e.target.closest?.("svg.is-editing polygon[data-room]")) {
+      plate.setPointerCapture(e.pointerId);
+    }
     if (fingers.size === 2) {
       plateView.drag = null;
       pinch = { ...spread(), z: plateView.z };
@@ -1773,7 +1794,7 @@ async function loadOrthoSheet(key) {
     cut.append(cutIn);
     tools.append(sun, cut);
     plate.append(host, tools);
-    const { Viewer3D } = await import("./viewer3d.js?v=p22");
+    const { Viewer3D } = await import("./viewer3d.js?v=p25");
     if (S.sheet !== key) return;
     S.sheetViewer = new Viewer3D(host);
     S.sheetViewerPlan = id;
@@ -2369,7 +2390,7 @@ async function renderModel() {
   const url = `${API}/plans/${id}/model.glb?${q}`;
 
   try {
-    const { mountShowcase3D } = await import("./showcase3d.js?v=sc15");
+    const { mountShowcase3D } = await import("./showcase3d.js?v=sc17");
     if (S.view !== "model" || S.activeId !== id) return;
     S.viewer = await mountShowcase3D(p, {
       api: API,
@@ -2446,7 +2467,7 @@ async function renderExterior() {
     });
   };
   try {
-    const { Viewer3D } = await import("./viewer3d.js?v=p22");
+    const { Viewer3D } = await import("./viewer3d.js?v=p25");
     if (S.view !== "exterior" || S.activeId !== id) return;
     S.exViewer = new Viewer3D(stage, { daylight: true });
     const road = { N: [0, 1], NE: [0.7, 0.7], E: [1, 0], SE: [0.7, -0.7], S: [0, -1], SW: [-0.7, -0.7], W: [-1, 0], NW: [-0.7, 0.7] }[(cur().plan?.site?.road_directions || ["N"])[0]];
@@ -4240,6 +4261,219 @@ function openWhy() {
   for (const p of String(text).split(/\n{2,}/)) if (p.trim()) b.append(el("p", null, p.trim()));
   $("why").hidden = false;
   $("why-close").focus();
+}
+
+/* ── Client PDF Brochure, Saved Projects Library, Scheme Comparison & Share ── */
+
+async function downloadBrochurePdf() {
+  const id = S.activeId;
+  if (!id) return;
+  const btn = $("dl-pdf");
+  if (btn) btn.disabled = true;
+  toast("Generating branded Client Presentation PDF brochure…");
+  try {
+    let exterior_png = null;
+    let cutaway_png = null;
+    if (S.viewer?.viewer?.snapshotDataUrl) {
+      const snap = S.viewer.viewer.snapshotDataUrl();
+      if (snap) {
+        if (S.viewer.viewer._dollhouse) cutaway_png = snap;
+        else exterior_png = snap;
+      }
+    }
+    const resp = await fetch(`${API}/plans/${id}/brochure.pdf`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        project_name: S.briefSent?.project_name || cur()?.plan?.name || "Atri Arch Residence",
+        exterior_png,
+        cutaway_png,
+        tradition_weight: cur()?.vastu?.tradition_weight ?? 0.5,
+      }),
+    });
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const blob = await resp.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `atri-arch-${id}-brochure.pdf`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast("Client Presentation PDF brochure downloaded.");
+  } catch (err) {
+    toast(`Could not build PDF brochure (${err.message}).`);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function copyShareLink() {
+  if (!S.projectId && !S.activeId) return;
+  const hash = `#project=${encodeURIComponent(S.projectId || "")}&plan=${encodeURIComponent(S.activeId || "")}`;
+  const url = `${location.origin}${location.pathname}${hash}`;
+  try { history.replaceState(null, "", hash); } catch {}
+  try {
+    await navigator.clipboard.writeText(url);
+    toast("Shareable project link copied to clipboard.");
+  } catch {
+    prompt("Copy this shareable project link:", url);
+  }
+}
+
+async function openSavedProject(projectId, preferredPlanId = null) {
+  if (!projectId) return;
+  toast("Loading saved project…");
+  try {
+    const r = await fetch(`${API}/plans/projects/${encodeURIComponent(projectId)}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    S.briefSent = d.brief || S.briefSent || {};
+    S.winnerId = d.winner_plan_id;
+    S.candidateId = d.selected_candidate_id || d.winner_plan_id;
+    S.activeId = (preferredPlanId && (d.plan_ids || []).includes(preferredPlanId)) ? preferredPlanId : d.winner_plan_id;
+    S.planIds = d.plan_ids || [d.winner_plan_id];
+    S.consensus = d.consensus || {};
+    S.explanation = d.explanation || "";
+    S.recommendations = d.recommendations || [];
+    S.projectId = d.project_id;
+    S.voices = d.voices || [];
+    S.plans[d.winner_plan_id] = { plan: d.plan, vastu: d.vastu, cost: d.cost };
+    rememberPlan(d.plan);
+    S.sheet = "plan_level_0";
+    if ($("studio-modal")) $("studio-modal").hidden = true;
+    phase("review");
+    $("restart").hidden = false;
+    buildSchemeTabs();
+    buildSheetTabs();
+    renderAll();
+    showView("drawings");
+    toast(`Opened "${d.name || "Saved project"}".`);
+  } catch (err) {
+    toast(`Could not load project (${err.message}).`);
+  }
+}
+
+async function openProjectsModal() {
+  const modal = $("studio-modal"), head = $("smod-h"), body = $("smod-body");
+  if (!modal || !body) return;
+  head.textContent = "Saved Projects";
+  body.innerHTML = `<p class="empty-note">Loading saved designs…</p>`;
+  modal.hidden = false;
+  try {
+    const r = await fetch(`${API}/plans/projects`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const d = await r.json();
+    const list = d.projects || [];
+    if (!list.length) {
+      body.innerHTML = `<p class="empty-note">No saved projects yet. Generate a house design to save it automatically.</p>`;
+      return;
+    }
+    const wrap = el("div", "proj-list");
+    for (const p of list) {
+      const card = el("button", "proj-card");
+      card.type = "button";
+      const dt = p.created_at ? new Date(p.created_at).toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
+      const plotTxt = p.plot_w_ft && p.plot_d_ft ? `${p.plot_w_ft}×${p.plot_d_ft} ft · ${p.road}-facing` : `${p.levels} levels`;
+      card.innerHTML = `
+        <div class="proj-card__main">
+          <b>${p.name}</b>
+          <span>${plotTxt} · ${p.levels} ${p.levels === 1 ? "floor" : "floors"} · ${p.built_area} m²</span>
+        </div>
+        <div class="proj-card__meta">
+          <span>${p.cost_total ? inr(p.cost_total) : "—"}</span>
+          <span>${p.vastu_score != null ? `Vastu ${Math.round(p.vastu_score)}` : ""}</span>
+          <small>${dt}</small>
+        </div>
+      `;
+      card.addEventListener("click", () => openSavedProject(p.id, p.plan_id));
+      wrap.append(card);
+    }
+    body.replaceChildren(wrap);
+  } catch (err) {
+    body.innerHTML = `<p class="empty-note">Could not load saved projects (${err.message}).</p>`;
+  }
+}
+
+async function openCompareModal() {
+  const modal = $("studio-modal"), head = $("smod-h"), body = $("smod-body");
+  if (!modal || !body || !(S.planIds || []).length) return;
+  head.textContent = "Compare Schemes Side-by-Side";
+  body.innerHTML = `<p class="empty-note">Loading scheme metrics…</p>`;
+  modal.hidden = false;
+
+  // Ensure every scheme in S.planIds has plan + vastu + cost loaded
+  const tw = STANCE_WEIGHT[S.briefSent?.vastu] ?? 0.5;
+  const winnerCost = S.plans[S.winnerId]?.cost;
+  await Promise.all(S.planIds.map(async (id) => {
+    if (S.plans[id]?.plan && S.plans[id]?.vastu && S.plans[id]?.cost) return;
+    S.plans[id] ||= {};
+    try {
+      const [plan, vastu, cost] = await Promise.all([
+        S.plans[id].plan || fetch(`${API}/plans/${id}`).then((r) => (r.ok ? r.json() : null)),
+        S.plans[id].vastu || fetch(`${API}/plans/vastu`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: id, tradition_weight: tw }) }).then((r) => (r.ok ? r.json() : null)),
+        S.plans[id].cost || fetch(`${API}/plans/cost`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ plan_id: id, budget: budgetNumber(S.briefSent?.budget), ...pricedAs(winnerCost) }) }).then((r) => (r.ok ? r.json() : null)),
+      ]);
+      if (plan) { S.plans[id].plan = plan; rememberPlan(plan); }
+      if (vastu) S.plans[id].vastu = vastu;
+      if (cost) S.plans[id].cost = cost;
+    } catch {}
+  }));
+
+  const ranked = S.consensus?.ranking || [];
+  const tbl = el("table", "cmp-table");
+  const thead = el("thead");
+  const hrow = el("tr");
+  hrow.append(el("th", null, "Metric"));
+  S.planIds.forEach((id, i) => {
+    const th = el("th", id === S.activeId ? "is-cur" : "");
+    th.append(el("b", null, `Scheme ${String.fromCharCode(65 + i)}`));
+    if (id === S.activeId) th.append(el("span", "cmp-tag", "Active"));
+    hrow.append(th);
+  });
+  thead.append(hrow);
+
+  const metrics = [
+    ["Committee Score", (id) => { const r = ranked.find((x) => x.candidate_id === id); return r ? r.score.toFixed(2) : "—"; }],
+    ["Total Built Area", (id) => { const p = S.plans[id]?.plan; return p ? `${Math.round(p.total_built_area * 10.7639).toLocaleString()} sq ft (${p.total_built_area.toFixed(0)} m²)` : "—"; }],
+    ["Ground Coverage", (id) => { const p = S.plans[id]?.plan; return p && p.site?.plot_area ? `${Math.round((p.footprint_area / p.site.plot_area) * 100)}% (${p.footprint_area.toFixed(0)} m²)` : "—"; }],
+    ["Achieved FAR", (id) => { const p = S.plans[id]?.plan; return p ? `${p.achieved_far.toFixed(2)} / ${p.site?.max_far ?? "—"}` : "—"; }],
+    ["Storeys & Rooms", (id) => { const p = S.plans[id]?.plan; return p ? `${p.levels.length} floors · ${p.levels.reduce((a, l) => a + l.rooms.length, 0)} rooms` : "—"; }],
+    ["Vastu Score", (id) => { const v = S.plans[id]?.vastu; return v?.score != null ? `${Math.round(v.score)} / 100` : "—"; }],
+    ["Estimated Cost", (id) => { const c = S.plans[id]?.cost; return c?.total ? inr(c.total) : "—"; }],
+  ];
+  const tbody = el("tbody");
+  for (const [label, fn] of metrics) {
+    const tr = el("tr");
+    tr.append(el("td", "cmp-k", label));
+    for (const id of S.planIds) tr.append(el("td", id === S.activeId ? "is-cur" : "", fn(id)));
+    tbody.append(tr);
+  }
+  const actRow = el("tr");
+  actRow.append(el("td", "cmp-k", "Action"));
+  S.planIds.forEach((id, i) => {
+    const td = el("td", id === S.activeId ? "is-cur" : "");
+    const btn = el("button", id === S.activeId ? "btn btn--quiet" : "btn btn--cream", id === S.activeId ? "Selected" : `Switch to ${String.fromCharCode(65 + i)}`);
+    btn.type = "button";
+    btn.disabled = id === S.activeId;
+    btn.addEventListener("click", async () => {
+      modal.hidden = true;
+      await selectScheme(id);
+    });
+    td.append(btn);
+    actRow.append(td);
+  });
+  tbody.append(actRow);
+  tbl.append(thead, tbody);
+  body.replaceChildren(tbl);
+}
+
+function hydrateSharedProject() {
+  const hash = location.hash || "";
+  const m = /project=([^&]+)/.exec(hash);
+  if (!m) return;
+  const projId = decodeURIComponent(m[1]);
+  const pm = /plan=([^&]+)/.exec(hash);
+  const planId = pm ? decodeURIComponent(pm[1]) : null;
+  if (projId) openSavedProject(projId, planId);
 }
 
 

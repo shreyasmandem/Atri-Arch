@@ -9,7 +9,7 @@
 <link rel="preload" href="fonts/Archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
-<link rel="stylesheet" href="rabbit.css?v=r74">
+<link rel="stylesheet" href="rabbit.css?v=r75">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -26,6 +26,7 @@
 
   <div class="bar__mid">
     <div class="schemes" id="schemes" role="tablist" aria-label="Schemes"></div>
+    <button type="button" class="btn btn--quiet bar__cmp" id="compare-open" title="Compare all generated schemes side-by-side" hidden>Compare</button>
   </div>
 
   <nav class="views" id="views" aria-label="Views">
@@ -41,6 +42,7 @@
 
   <div class="bar__end">
     <p class="engine" aria-live="polite"><i id="engine-dot" data-tone="running"></i><span id="engine-note">Connecting</span></p>
+    <button type="button" class="btn btn--line" id="projects-open" title="Open a previously saved project">Projects</button>
     <button type="button" class="btn btn--line bar__back" id="back" aria-label="Back to plans" hidden>Back</button>
     <button type="button" class="btn btn--line" id="resume" hidden>Back to your designs</button>
     <button type="button" class="btn btn--line" id="restart" hidden>New brief</button>
@@ -436,6 +438,8 @@
           <button type="button" class="btn btn--quiet zoom-step" id="zoom-in" aria-label="Zoom in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
           <button type="button" class="btn btn--quiet dl-btn" id="dl-svg" aria-label="Download this sheet as SVG" title="Download this sheet as SVG"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>SVG</button>
           <button type="button" class="btn btn--quiet dl-btn" id="dl-dxf" aria-label="Download as DXF, editable in AutoCAD, BricsCAD, LibreCAD or QCAD" title="Download as DXF: editable CAD (AutoCAD, BricsCAD, LibreCAD, QCAD)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>DXF</button>
+          <button type="button" class="btn btn--quiet dl-btn" id="dl-pdf" aria-label="Download branded Client Presentation PDF brochure" title="Download multi-page Client Presentation PDF brochure"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg>PDF</button>
+          <button type="button" class="btn btn--quiet" id="share-open" aria-label="Copy shareable link to this project" title="Copy shareable link to this saved project">Share</button>
         </div>
       </div>
       <div class="plate" id="plate"></div>
@@ -495,9 +499,21 @@
   </div>
 </div>
 
+<div class="sheetover" id="studio-modal" hidden>
+  <div class="sheetover__panel sheetover__panel--wide" role="dialog" aria-modal="true" aria-labelledby="smod-h">
+    <div class="sheetover__bar">
+      <h2 id="smod-h">Saved Projects</h2>
+      <button type="button" class="x" id="smod-close" aria-label="Close">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <div class="sheetover__body" id="smod-body"></div>
+  </div>
+</div>
+
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r88" type="module"></script>
+<script src="studio.js?v=r91" type="module"></script>
 </body>
 </html>

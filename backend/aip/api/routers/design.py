@@ -334,6 +334,41 @@ async def stream_design(
                     store.put_many(firm_id, result.plans)
                     if result.winner:
                         store.put(firm_id, result.winner)
+                    winner_dict = json.loads(result.winner.model_dump_json()) if result.winner else {}
+                    consensus_dict = json.loads(result.consensus.model_dump_json()) if result.consensus else {}
+                    # Persist generated project & all candidate schemes into SQLite so Saved Projects & Share links survive restarts!
+                    try:
+                        from aip.db.session import session_scope
+
+                        async with session_scope() as db_sess:
+                            proj_row = await db_sess.get(Project, project_id)
+                            if proj_row is not None and winner_dict:
+                                proj_row.selected_plan = winner_dict
+                                proj_row.vastu_report = result.vastu or {}
+                                proj_row.cost_estimate = result.cost or {}
+                                proj_row.status = "completed"
+                                db_sess.add(
+                                    DesignSession(
+                                        project_id=proj_row.id,
+                                        trace_id=result.trace_id,
+                                        status="completed",
+                                        brief=json.loads(brief.model_dump_json()),
+                                        result={
+                                            "winner_plan_id": result.winner.id if result.winner else "",
+                                            "selected_candidate_id": result.consensus.winner_id if result.consensus else "",
+                                            "plan_ids": [p.id for p in result.plans],
+                                            "all_plans": [json.loads(p.model_dump_json()) for p in result.plans],
+                                            "explanation": result.explanation,
+                                            "recommendations": result.recommendations,
+                                            "voices": result.voices,
+                                        },
+                                        consensus=consensus_dict,
+                                        duration_ms=round(result.duration_ms, 1),
+                                        degraded=result.degraded,
+                                    )
+                                )
+                    except Exception as persist_exc:  # noqa: BLE001
+                        log_event(logger, "design.stream_persist_failed", level=30, error=str(persist_exc))
                     yield sse(
                         "result",
                         {
@@ -341,9 +376,8 @@ async def stream_design(
                             "trace_id": result.trace_id,
                             "winner_plan_id": result.winner.id if result.winner else "",
                             "plan_ids": [p.id for p in result.plans],
-                            "plan": json.loads(result.winner.model_dump_json()) if result.winner else {},
-                            "consensus": json.loads(result.consensus.model_dump_json())
-                            if result.consensus else {},
+                            "plan": winner_dict,
+                            "consensus": consensus_dict,
                             "vastu": result.vastu,
                             "cost": result.cost,
                             "advisories": result.advisories,

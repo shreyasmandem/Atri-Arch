@@ -1063,6 +1063,63 @@ def build_faucet_gooseneck() -> None:
     export_asset("faucet_gooseneck", normalize=True, normalize_xy=False)
 
 
+def build_courtyard_tree() -> None:
+    """Sculpted multi-stem indoor courtyard tree in an architectural stone & pebble planter."""
+    clear_scene()
+    # Low stone architectural planter border + river-pebble soil bed
+    add_rounded_box("stone", (0.0, 0.0, 0.09), (0.92, 0.92, 0.18), bevel=0.02, segments=2)
+    add_rounded_box("soil", (0.0, 0.0, 0.16), (0.80, 0.80, 0.04), bevel=0.01, segments=1)
+    # 3 graceful curved multi-stems rising toward double-height atrium light
+    stems = [
+        [(0.0, 0.0, 0.16), (-0.04, 0.03, 0.42), (-0.09, 0.07, 0.70), (-0.12, 0.10, 0.86)],
+        [(0.04, -0.02, 0.16), (0.09, -0.05, 0.45), (0.14, -0.04, 0.72), (0.16, -0.02, 0.88)],
+        [(-0.03, -0.05, 0.16), (-0.01, -0.09, 0.44), (0.02, -0.11, 0.68), (0.04, -0.12, 0.82)],
+    ]
+    for st in stems:
+        add_tube("trunk", st, [0.034, 0.024, 0.016, 0.010], segs=8)
+    # Airy layered indoor ficus/olive foliage clouds + lower planter fern cluster
+    for mat, c, r, sd in [
+        ("leaf",  (-0.12, 0.10, 0.87), (0.24, 0.22, 0.17), 1.4),
+        ("leaf2", (0.16, -0.02, 0.89), (0.25, 0.23, 0.18), 2.7),
+        ("leaf",  (0.03, -0.10, 0.82), (0.22, 0.22, 0.16), 4.1),
+        ("leaf2", (0.02, 0.04, 0.94),  (0.20, 0.19, 0.14), 5.6),
+        ("leaf",  (-0.18, -0.14, 0.27),(0.16, 0.16, 0.11), 7.2),
+        ("leaf2", (0.20, 0.14, 0.26),  (0.15, 0.15, 0.10), 8.4),
+    ]:
+        add_organic_foliage(mat, c, r, seed=sd, subdiv=2, bump=0.22)
+    export_asset("courtyard_tree", normalize=True, normalize_xy=False)
+
+
+def build_pendant_woven() -> None:
+    """Warm architectural woven-rattan dome pendant lamp with brass stem & glowing bulb."""
+    clear_scene()
+    add_cylinder("brass", (0.0, 0.0, 0.95), 0.06, 0.06, 0.04, segs=14)
+    add_cylinder("brass", (0.0, 0.0, 0.34), 0.009, 0.009, 0.62, segs=8)
+    add_lathe("timber", [(0.05, 0.36), (0.16, 0.32), (0.26, 0.22), (0.29, 0.08), (0.26, 0.02)], segs=22)
+    add_organic_foliage("facade_light", (0.0, 0.0, 0.14), (0.07, 0.07, 0.08), seed=1.0, subdiv=2, bump=0.0)
+    export_asset("pendant_woven", normalize=True, normalize_xy=False)
+
+
+def build_wall_art_frame() -> None:
+    """Oak-framed architectural botanical artwork."""
+    clear_scene()
+    add_rounded_box("timber", (0.0, 0.0, 0.50), (0.96, 0.05, 0.96), bevel=0.01, segments=2)
+    add_rounded_box("linen", (0.0, -0.022, 0.50), (0.86, 0.018, 0.86), bevel=0.004, segments=1)
+    add_rounded_box("accent", (0.0, -0.032, 0.50), (0.64, 0.008, 0.64), bevel=0.003, segments=1)
+    export_asset("wall_art_frame", normalize=True, normalize_xy=True)
+
+
+def build_timber_louver_screen() -> None:
+    """Vertical teak louver privacy screen (for balconies & stair voids)."""
+    clear_scene()
+    add_rounded_box("timber", (0.0, 0.0, 0.02), (1.0, 0.07, 0.04), bevel=0.008, segments=1)
+    add_rounded_box("timber", (0.0, 0.0, 0.98), (1.0, 0.07, 0.04), bevel=0.008, segments=1)
+    for i in range(9):
+        sx = -0.44 + i * 0.11
+        add_rounded_box("timber", (sx, 0.0, 0.50), (0.038, 0.065, 0.92), bevel=0.006, segments=1)
+    export_asset("timber_louver_screen", normalize=True, normalize_xy=True)
+
+
 def build_all() -> None:
     builders = [
         build_tree_tropical,
@@ -1095,6 +1152,10 @@ def build_all() -> None:
         build_bar_stool,
         build_task_chair,
         build_faucet_gooseneck,
+        build_courtyard_tree,
+        build_pendant_woven,
+        build_wall_art_frame,
+        build_timber_louver_screen,
     ]
     print(f"Building {len(builders)} Blender 3D ArchViz assets -> {OUT_DIR}")
     for fn in builders:

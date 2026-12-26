@@ -12,6 +12,7 @@ international code - can supply its own table without touching the engine.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 from aip.agents.base import Evidence, EvidenceKind, Finding, Severity
@@ -96,6 +97,18 @@ RULES: dict[str, CodeRule] = {
         "NBC.3.4.8", "Part 3, Cl. 12.4.2",
         "Minimum bathroom area of 1.8 m2 (width 1.2 m), WC 1.1 m2 (width 0.9 m).", Severity.MAJOR,
     ),
+    "WET_VENT": CodeRule(
+        "NBC.3.12.4.3", "Part 3, Cl. 12.4.3(a)/(f)",
+        "Every bathroom/WC must open to external air, open space, or ventilation shaft (>= 0.3 m2).", Severity.MAJOR,
+    ),
+    "STAIR_FLIGHT": CodeRule(
+        "NBC.3.12.18.1.3", "Part 3, Cl. 12.18.1.3",
+        "Maximum 12 risers per continuous stair flight before a landing.", Severity.MAJOR,
+    ),
+    "COURTYARD_COVERED": CodeRule(
+        "NBC.3.20.1", "Part 3, Cl. 20.1.1",
+        "An open-to-sky courtyard must not be roofed over by upper-floor enclosed rooms.", Severity.MINOR,
+    ),
 }
 
 #: Relative tolerance on statutory *ratios* (FAR, ground coverage).
@@ -110,6 +123,7 @@ MIN_STAIR_WIDTH = 1.0
 MAX_STAIR_RISER = 0.19
 MIN_STAIR_TREAD = 0.25
 MIN_STAIR_HEADROOM = 2.2
+MAX_RISERS_PER_FLIGHT = 12
 
 
 def _finding(rule_key: str, message: str, **kw) -> Finding:
@@ -325,6 +339,123 @@ def compliance_analysis(plan: FloorPlan, brief: ClientBrief | None = None) -> Me
             else:
                 checks_passed += 1
 
+            # NBC 2016 Part 3 Cl. 12.18.1.3: max 12 risers per continuous flight.
+            checks_run += 1
+            total_steps = math.ceil(stair.rise_total / max(stair.riser, 0.05))
+            flights = 2 if stair.kind in ("dog_leg", "u_turn", "l_turn") else 1
+            risers_per_flight = math.ceil(total_steps / flights)
+            if risers_per_flight > MAX_RISERS_PER_FLIGHT:
+                findings.append(
+                    _finding(
+                        "STAIR_FLIGHT",
+                        f"Stair has {risers_per_flight} risers per flight (NBC max {MAX_RISERS_PER_FLIGHT}).",
+                        target_id=stair.id,
+                        metric="risers_per_flight",
+                        actual=risers_per_flight,
+                        expected=MAX_RISERS_PER_FLIGHT,
+                        remedy="Add an intermediate landing so each flight stays at or below 12 risers.",
+                    )
+                )
+            else:
+                checks_passed += 1
+
+    # ------------------------------------ light, ventilation & wet rooms --
+    from aip.engines.architecture.metrics import OPENABLE_FRACTION
+
+    for level in plan.levels:
+        by_id = {r.id: r for r in level.rooms}
+        for room in level.rooms:
+            if room.type.is_outdoor or room.type is RoomType.SHAFT or room.area <= 0.1:
+                continue
+            room_walls = [w for w in level.walls if room.id in w.rooms]
+            ext_walls = [
+                w for w in room_walls
+                if w.kind.value == "exterior" or any(
+                    (by_id.get(other_id) is not None and (by_id[other_id].type.is_outdoor or by_id[other_id].type is RoomType.SHAFT))
+                    for other_id in w.rooms if other_id != room.id
+                )
+            ]
+            glazed = sum(
+                o.area for w in ext_walls for o in w.openings
+                if o.kind.value in ("window", "sliding_door", "ventilator")
+            )
+            openable = sum(
+                o.area * OPENABLE_FRACTION.get(o.kind, 0.7)
+                for w in ext_walls for o in w.openings
+                if o.kind.value in ("window", "sliding_door", "ventilator")
+            )
+            if room.type.is_habitable:
+                checks_run += 1
+                ratio = glazed / room.area
+                if ratio + 1e-4 < 0.10:
+                    findings.append(
+                        _finding(
+                            "LIGHT_MIN",
+                            f"{room.display_name()} has {ratio:.1%} daylight opening ratio (NBC min 10%).",
+                            severity=Severity.MINOR if ratio >= 0.06 else Severity.MAJOR,
+                            target_id=room.id,
+                            target_label=room.display_name(),
+                            metric="light_ratio",
+                            actual=round(ratio, 3),
+                            expected=0.10,
+                            remedy="Enlarge exterior window width or add a secondary window on an exterior face.",
+                        )
+                    )
+                else:
+                    checks_passed += 1
+            elif room.type in (RoomType.BATHROOM, RoomType.TOILET, RoomType.POWDER):
+                checks_run += 1
+                has_vent = bool(ext_walls) and (openable >= 0.25 or glazed >= 0.30)
+                if not has_vent:
+                    findings.append(
+                        _finding(
+                            "WET_VENT",
+                            f"{room.display_name()} lacks an external wall or ventilation shaft opening (NBC Cl. 12.4.3).",
+                            severity=Severity.MINOR if ext_walls else Severity.MAJOR,
+                            target_id=room.id,
+                            target_label=room.display_name(),
+                            metric="wet_vent_area_m2",
+                            actual=round(glazed, 2),
+                            expected=0.30,
+                            remedy="Add a >= 0.30 m2 ventilator to the exterior wall or a ventilation shaft.",
+                        )
+                    )
+                else:
+                    checks_passed += 1
+
+    # Open-to-sky courtyard coverage check (upper floor roofing over ground Courtyard)
+    gross_covered_fp = plan.footprint_area
+    if len(plan.levels) > 1:
+        from shapely.geometry import Polygon as _ShPoly
+        from shapely.ops import unary_union as _sh_union
+
+        upper_enclosed = [
+            _ShPoly([(p.x, p.y) for p in r.polygon])
+            for r in plan.levels[1].rooms
+            if not r.type.is_outdoor and len(r.polygon) >= 3
+        ]
+        if upper_enclosed:
+            u_union = _sh_union(upper_enclosed)
+            for r in plan.levels[0].rooms:
+                if r.type in (RoomType.COURTYARD, RoomType.VERANDAH) and len(r.polygon) >= 3:
+                    gp = _ShPoly([(p.x, p.y) for p in r.polygon])
+                    ov = gp.intersection(u_union).area
+                    if ov > 0.25:
+                        gross_covered_fp += ov
+                    if r.type is RoomType.COURTYARD and gp.area > 0 and ov / gp.area > 0.30:
+                        findings.append(
+                            _finding(
+                                "COURTYARD_COVERED",
+                                f"Ground {r.display_name()} is {ov / gp.area:.0%} covered by upper-floor rooms (not open to sky).",
+                                target_id=r.id,
+                                target_label=r.display_name(),
+                                metric="courtyard_covered_ratio",
+                                actual=round(ov / gp.area, 2),
+                                expected=0.0,
+                                remedy="Keep a double-height open void above the courtyard or relabel as an indoor lounge.",
+                            )
+                        )
+
     # A multi-level building must actually have a stair.
     if len(plan.levels) > 1:
         checks_run += 1
@@ -375,6 +506,7 @@ def compliance_analysis(plan: FloorPlan, brief: ClientBrief | None = None) -> Me
             "achieved_far": plan.achieved_far,
             "permitted_far": site.max_far,
             "ground_coverage": round(coverage, 4),
+            "gross_covered_footprint_m2": round(gross_covered_fp, 2),
             "building_height_m": plan.building_height,
         }
     )

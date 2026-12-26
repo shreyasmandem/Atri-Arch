@@ -727,7 +727,11 @@ class ArchetypePlanner:
             elif extra_w >= 1.25 and rem_min_avail >= 1.25:
                 dn_item = core_items[-1]
                 room_left = min(dn_cap_ar, MAX_W[T.DINING] + 0.6) - dn_item[3]
-                if (room_left >= extra_w - 0.05 or self.lawn_share <= 0.08) and dn_item[0] is dining_p:
+                if self.lawn_share <= 0.08 and extra_w >= 2.25 and dn_item[0] is dining_p:
+                    # Keep Dining crisp (<= ~28 m²) on wide 0%-lawn villas by pairing a Family lounge beside it!
+                    fl = P(T.FAMILY, extra_w * dc, name="Family lounge", filler=True, scale=self.min_scale)
+                    core_items.append((fl, extra_w, 2.15, max(extra_w + 0.5, dc * 2.40)))
+                elif (room_left >= extra_w - 0.05 or self.lawn_share <= 0.08) and dn_item[0] is dining_p:
                     new_mx = max(dn_item[3] + extra_w + 0.05, min(dn_cap_ar, dn_item[3] + extra_w + 0.05))
                     core_items[-1] = (dining_p, min(new_mx, dn_item[1] + extra_w), dn_item[2], new_mx)
                 else:

@@ -91,9 +91,116 @@ export function mountEditor(after, ctx) {
       }
     };
 
-    // The plan: rooms light up under the pointer, and a click picks one (or,
-    // while swapping, the room to swap with).
+    // The plan: rooms light up under the pointer, a click picks one (or, while
+    // swapping, the room to swap with), and dragging any of the 4 golden edge
+    // handles on the selected room slides that exact shared wall live!
     const plate = ctx.plate?.();
+    const NS = "http://www.w3.org/2000/svg";
+    const renderWallHandles = (svg) => {
+      svg.querySelectorAll(".ed-handles").forEach((g) => g.remove());
+      if (!sel || swapping) return;
+      const r = rooms.find((x) => x.id === sel);
+      if (!r || r.fixed) return;
+      const poly = svg.querySelector(`polygon[data-room="${CSS.escape(sel)}"]`);
+      if (!poly) return;
+      const rawPts = (poly.getAttribute("points") || "").trim().split(/\s+/).map((p) => p.split(",").map(Number)).filter((p) => p.length === 2 && !Number.isNaN(p[0]));
+      if (rawPts.length < 3) return;
+      const xs = rawPts.map((p) => p[0]), ys = rawPts.map((p) => p[1]);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      const svgW = x1 - x0, svgH = y1 - y0;
+      if (svgW < 1 || svgH < 1 || !r.width || !r.depth) return;
+      const svgPerM = ((svgW / r.width) + (svgH / r.depth)) / 2;
+
+      const g = document.createElementNS(NS, "g");
+      g.setAttribute("class", "ed-handles");
+      const ghost = document.createElementNS(NS, "line");
+      ghost.setAttribute("class", "ed-ghost");
+      ghost.style.display = "none";
+      const badge = document.createElementNS(NS, "text");
+      badge.setAttribute("class", "ed-badge");
+      badge.style.display = "none";
+      g.append(ghost, badge);
+
+      const edges = [
+        // SVG +Y points downward (South), -Y points upward (North)
+        { edge: "e", x1: x1, y1: y0, x2: x1, y2: y1, cx: x1, cy: (y0 + y1) / 2, horiz: false, sign: 1, cursor: "ew-resize" },
+        { edge: "w", x1: x0, y1: y0, x2: x0, y2: y1, cx: x0, cy: (y0 + y1) / 2, horiz: false, sign: -1, cursor: "ew-resize" },
+        { edge: "n", x1: x0, y1: y0, x2: x1, y2: y0, cx: (x0 + x1) / 2, cy: y0, horiz: true, sign: -1, cursor: "ns-resize" },
+        { edge: "s", x1: x0, y1: y1, x2: x1, y2: y1, cx: (x0 + x1) / 2, cy: y1, horiz: true, sign: 1, cursor: "ns-resize" },
+      ];
+      const barThick = Math.max(4, svgPerM * 0.22);
+      const pillLen = Math.max(12, svgPerM * 0.72);
+
+      for (const ed of edges) {
+        const hit = document.createElementNS(NS, "line");
+        hit.setAttribute("x1", ed.x1); hit.setAttribute("y1", ed.y1);
+        hit.setAttribute("x2", ed.x2); hit.setAttribute("y2", ed.y2);
+        hit.setAttribute("class", "ed-edge-hit");
+        hit.setAttribute("stroke-width", String(barThick * 2.4));
+        hit.style.cursor = ed.cursor;
+
+        const pill = document.createElementNS(NS, "rect");
+        const pw = ed.horiz ? Math.min(pillLen, svgW * 0.55) : barThick;
+        const ph = ed.horiz ? barThick : Math.min(pillLen, svgH * 0.55);
+        pill.setAttribute("x", String(ed.cx - pw / 2));
+        pill.setAttribute("y", String(ed.cy - ph / 2));
+        pill.setAttribute("width", String(pw));
+        pill.setAttribute("height", String(ph));
+        pill.setAttribute("rx", String(barThick / 2));
+        pill.setAttribute("class", "ed-edge-pill");
+        pill.style.cursor = ed.cursor;
+
+        const startDrag = (ev) => {
+          ev.stopPropagation();
+          ev.preventDefault();
+          const rectPx = poly.getBoundingClientRect();
+          const pxPerM = ed.horiz ? (rectPx.height / r.depth) : (rectPx.width / r.width);
+          const startPx = ed.horiz ? ev.clientY : ev.clientX;
+          let deltaM = 0;
+          ghost.style.display = "";
+          badge.style.display = "";
+          const onMove = (mv) => {
+            mv.stopPropagation();
+            const curPx = ed.horiz ? mv.clientY : mv.clientX;
+            const rawM = ((curPx - startPx) / Math.max(pxPerM, 1)) * ed.sign;
+            deltaM = Math.max(-2.5, Math.min(2.5, Math.round(rawM * 10) / 10));
+            const offSvg = deltaM * svgPerM * ed.sign;
+            if (ed.horiz) {
+              const ny = ed.y1 + offSvg;
+              ghost.setAttribute("x1", String(x0)); ghost.setAttribute("y1", String(ny));
+              ghost.setAttribute("x2", String(x1)); ghost.setAttribute("y2", String(ny));
+              badge.setAttribute("x", String((x0 + x1) / 2));
+              badge.setAttribute("y", String(ny - barThick * 1.4));
+            } else {
+              const nx = ed.x1 + offSvg;
+              ghost.setAttribute("x1", String(nx)); ghost.setAttribute("y1", String(y0));
+              ghost.setAttribute("x2", String(nx)); ghost.setAttribute("y2", String(y1));
+              badge.setAttribute("x", String(nx));
+              badge.setAttribute("y", String((y0 + y1) / 2 - barThick * 1.4));
+            }
+            const signStr = deltaM >= 0 ? "+" : "";
+            badge.textContent = `${signStr}${deltaM.toFixed(1)} m (${signStr}${(deltaM * 3.28084).toFixed(1)} ft)`;
+          };
+          const onUp = (up) => {
+            up.stopPropagation();
+            window.removeEventListener("pointermove", onMove, true);
+            window.removeEventListener("pointerup", onUp, true);
+            ghost.style.display = "none";
+            badge.style.display = "none";
+            if (Math.abs(deltaM) >= 0.1) {
+              send([{ op: "resize", room: sel, edge: ed.edge, delta: deltaM }], `Sliding ${r.name.toLowerCase()} wall by ${deltaM > 0 ? "+" : ""}${deltaM.toFixed(1)} m…`);
+            }
+          };
+          window.addEventListener("pointermove", onMove, true);
+          window.addEventListener("pointerup", onUp, true);
+        };
+        hit.addEventListener("pointerdown", startDrag);
+        pill.addEventListener("pointerdown", startDrag);
+        g.append(hit, pill);
+      }
+      svg.append(g);
+    };
+
     const mark = () => {
       const svg = plate?.querySelector("svg");
       if (!svg) return;
@@ -105,6 +212,7 @@ export function mountEditor(after, ctx) {
         p.classList.toggle("is-target", swapping && !!r && !r.fixed && r.id !== sel && r.level === rooms.find((x) => x.id === sel)?.level);
       });
       svg.classList.toggle("is-swapping", swapping);
+      renderWallHandles(svg);
     };
     ctx.setSync?.(mark);
     if (plate) {
@@ -143,7 +251,7 @@ export function mountEditor(after, ctx) {
       body.replaceChildren();
       const r = rooms.find((x) => x.id === sel);
       if (!r) {
-        body.append(el("p", "ed__lead", "Click a room on the plan to change it."));
+        body.append(el("p", "ed__lead", "Click any room on the 2D plan to drag its walls, resize, or swap rooms."));
       } else {
         // The room: its name (edit it in place), where it is, how big.
         const head = el("div", "ed__room");

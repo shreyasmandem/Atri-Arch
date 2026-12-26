@@ -2592,6 +2592,15 @@ def _interiors(b: Builder, plan: FloorPlan, bases: list[float], studio_state: di
             for room in lv.rooms:
                 if room.type is RoomType.SHAFT or len(room.polygon) < 3:
                     continue
+                if room.type is RoomType.COURTYARD and lv.index == 0:
+                    from aip.engines.experience.blender_assets import stamp_asset as _stamp_ct
+
+                    bb = room.bbox
+                    cx_c, cy_c = (bb.min_x + bb.max_x) / 2, (bb.min_y + bb.max_y) / 2
+                    span_c = max(1.15, min(2.2, min(bb.width, bb.height) * 0.56))
+                    h_c = max(2.4, min(4.2, lv.floor_to_floor * (1.25 if len(plan.levels) > 1 else 0.92)))
+                    _stamp_ct(b, node, "courtyard_tree", (cx_c, bases[lv.index] + 0.01, -cy_c), (span_c, h_c, span_c), 0.35)
+                    continue
                 tag = b.p.room_tags.get(room.id)
                 spec = b.p.interior_specs.get(room.id)
                 items = resolve_room_items(plan, room, studio_state)

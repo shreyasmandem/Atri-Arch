@@ -3159,6 +3159,46 @@ body[data-entry="describe"] .way > .compose__sheet { display: none; }
 .sc-cutbar__depth .sc-cad-range {
   width: 96px;
 }
+.sc-wrec.is-rec {
+  background: #c84032 !important;
+  color: #fff !important;
+  border-color: rgba(255, 160, 148, 0.55) !important;
+  animation: scRecPulse 1.3s ease-in-out infinite;
+}
+/* Direct 2D SVG wall-drag handles inside Edit Design mode */
+.ed-edge-hit { stroke: transparent; fill: none; pointer-events: stroke; }
+.ed-edge-pill { fill: #e9c47b; stroke: #1a1714; stroke-width: 1.5; transition: fill 0.14s ease; }
+.ed-edge-pill:hover, .ed-edge-hit:hover + .ed-edge-pill { fill: #fff3d1; }
+.ed-ghost { stroke: #e9c47b; stroke-width: 3; stroke-dasharray: 6 4; pointer-events: none; }
+.ed-badge { fill: #fff7e6; font-size: 13px; font-weight: 700; text-anchor: middle; paint-order: stroke; stroke: #151310; stroke-width: 4px; pointer-events: none; }
+
+/* Saved Projects Library & Side-by-Side Scheme Comparison Modal */
+.bar__cmp { margin-left: 8px; padding: 5px 10px; font-size: 11px; }
+.sheetover__panel--wide { max-width: 820px; width: min(94vw, 820px); }
+.proj-list { display: flex; flex-direction: column; gap: 8px; }
+.proj-card {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  width: 100%; text-align: left; padding: 12px 16px; border-radius: 10px;
+  background: rgba(255, 248, 236, 0.04); border: 1px solid rgba(255, 244, 224, 0.12);
+  color: #f3ece0; cursor: pointer; transition: all 0.16s ease;
+}
+.proj-card:hover { background: rgba(233, 196, 123, 0.12); border-color: rgba(233, 196, 123, 0.45); }
+.proj-card__main { display: flex; flex-direction: column; gap: 3px; }
+.proj-card__main b { font-size: 14px; font-weight: 600; color: #fffaf0; }
+.proj-card__main span { font-size: 12px; color: rgba(243, 236, 224, 0.68); }
+.proj-card__meta { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; color: #e9c47b; white-space: nowrap; }
+.proj-card__meta small { font-size: 11px; color: rgba(243, 236, 224, 0.5); }
+
+.cmp-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.cmp-table th, .cmp-table td { padding: 10px 12px; border-bottom: 1px solid rgba(255, 244, 224, 0.10); text-align: left; color: #ece5d8; }
+.cmp-table th { font-size: 13px; font-weight: 600; color: #fffaf0; }
+.cmp-table td.cmp-k { color: rgba(243, 236, 224, 0.66); font-weight: 500; width: 26%; }
+.cmp-table .is-cur { background: rgba(233, 196, 123, 0.08); }
+.cmp-tag { display: inline-block; margin-left: 6px; padding: 2px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; background: #e9c47b; color: #161411; vertical-align: middle; }
+@keyframes scRecPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(200, 64, 50, 0.55); }
+  50% { box-shadow: 0 0 0 6px rgba(200, 64, 50, 0); }
+}
 
 .sc-cad-dock {
   position: absolute;
