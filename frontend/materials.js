@@ -457,11 +457,15 @@ export function dress(mat) {
   const tex = texture(kind);
   const scale = 1 / PATTERNS[kind].size;
   const bump = (BUMP_STRENGTH[kind] ?? 0.08) * k;
+  const isFabric = /^(fabric|rug_weave|drape)$/.test(kind);
+  const isWallOrStruct = /^(plaster|limewash|concrete|brick|stone|slate|wainscot|fluted|subway)$/.test(kind);
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.triMap = { value: tex };
     sh.uniforms.triScale = { value: scale };
     sh.uniforms.triK = { value: k };
     sh.uniforms.triBump = { value: bump };
+    sh.uniforms.triSheen = { value: isFabric ? 0.14 : 0.0 };
+    sh.uniforms.triAO = { value: isWallOrStruct ? 1.0 : 0.35 };
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vTriP;\nvarying vec3 vTriN;")
       .replace("#include <fog_vertex>", "#include <fog_vertex>\n  vTriP = (modelMatrix * vec4(transformed, 1.0)).xyz;\n  vTriN = normalize(mat3(modelMatrix) * objectNormal);");
@@ -471,6 +475,8 @@ uniform sampler2D triMap;
 uniform float triScale;
 uniform float triK;
 uniform float triBump;
+uniform float triSheen;
+uniform float triAO;
 varying vec3 vTriP;
 varying vec3 vTriN;
 float sampleTriH(vec3 pos, vec3 wn) {
@@ -480,12 +486,35 @@ float sampleTriH(vec3 pos, vec3 wn) {
   return texture2D(triMap, vec2(p.z, -p.y)).r * w.x
        + texture2D(triMap, p.xz).r * w.y
        + texture2D(triMap, vec2(p.x, -p.y)).r * w.z;
+}
+// gary-hometown-3d mats.py: macro multi-octave world blotch (no surface is ever flat pure colour)
+float macroSpot(vec3 p) {
+  float a = sin(p.x * 0.91 + p.z * 0.63 + p.y * 0.47) * cos(p.z * 1.13 - p.x * 0.51);
+  float b = sin(p.x * 2.17 - p.y * 1.71 + p.z * 1.43) * 0.5;
+  return 0.5 + 0.32 * a + 0.18 * b;
 }`)
       .replace("#include <map_fragment>", `#include <map_fragment>
-  float triH = sampleTriH(vTriP, normalize(vTriN));
-  diffuseColor.rgb *= mix(1.0, 0.34 + 1.32 * triH, triK);`)
+  vec3 wnTri = normalize(vTriN);
+  float triH = sampleTriH(vTriP, wnTri);
+  diffuseColor.rgb *= mix(1.0, 0.34 + 1.32 * triH, triK);
+  // Subtle organic tonal variation (spots) + physical albedo ceiling (0.04..0.84, no CG neon/chalk blowout)
+  float mSpot = macroSpot(vTriP);
+  diffuseColor.rgb *= (0.955 + 0.09 * mSpot);
+  float maxC = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b));
+  if (maxC > 0.80) {
+    diffuseColor.rgb *= (0.80 + (maxC - 0.80) * 0.32) / maxC;
+  }
+  // Wall-floor & wall-ceiling architectural crevice AO (gary-hometown-3d grime/ao per 3.15 m storey)
+  float isVert = 1.0 - smoothstep(0.35, 0.75, abs(wnTri.y));
+  if (triAO > 0.05 && isVert > 0.05) {
+    float storeyY = mod(max(0.0, vTriP.y), 3.15);
+    float floorAO = 1.0 - (1.0 - smoothstep(0.0, 0.30, storeyY)) * 0.13 * triAO;
+    float ceilAO  = 1.0 - smoothstep(2.68, 3.04, storeyY) * 0.09 * triAO;
+    diffuseColor.rgb *= mix(1.0, floorAO * ceilAO, isVert);
+  }`)
       .replace("#include <roughnessmap_fragment>", `#include <roughnessmap_fragment>
-  roughnessFactor = clamp(roughnessFactor + (0.5 - triH) * 0.24 * triK, 0.04, 1.0);`)
+  // Never constant roughness (mats.py): combine micro-pattern + macro blotch variation
+  roughnessFactor = clamp(roughnessFactor + (0.5 - triH) * 0.26 * triK + (mSpot - 0.5) * 0.09, 0.05, 0.98);`)
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
   if (triBump > 0.001) {
     vec3 vPos = -vViewPosition;
@@ -500,9 +529,15 @@ float sampleTriH(vec3 pos, vec3 wn) {
       vec3 surfGrad = sign(det) * (dhx * r1 + dhy * r2);
       normal = normalize(abs(det) * normal - triBump * surfGrad);
     }
-  }`);
+  }`)
+      .replace("#include <dithering_fragment>", `
+  if (triSheen > 0.01) {
+    float ndv = clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+    gl_FragColor.rgb += diffuseColor.rgb * pow(1.0 - ndv, 3.0) * triSheen;
+  }
+  #include <dithering_fragment>`);
   };
-  mat.customProgramCacheKey = () => `tri-pbr2-${kind}`;
+  mat.customProgramCacheKey = () => `tri-pbr3-${kind}-${isFabric ? 1 : 0}`;
   mat.needsUpdate = true;
 }
 

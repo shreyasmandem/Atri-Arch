@@ -8,7 +8,8 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m10";
+import { dress, skyTexture, dynamicSkyTexture, drawSkyForHour, glowHaloTexture } from "./materials.js?v=m11";
+import { AtriPhysics } from "./physics3d.js?v=ph1";
 import { iconHTML } from "./icons.js?v=i2";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
@@ -115,6 +116,7 @@ export class Viewer3D {
     this.lampHalos = [];
     this.waterMats = [];
     this.fireMats = [];
+    this.physics = new AtriPhysics(this);
     // Soft golden-hour distant glow sprite (billboards softly toward the horizon)
     const sunHaloMat = new THREE.SpriteMaterial({
       map: glowHaloTexture(),
@@ -271,6 +273,8 @@ export class Viewer3D {
     sc.updateProjectionMatrix();
     this.sun.position.set(span * 0.35, span * 1.7, span * 1.25);
     this._buildExteriorNightLights();
+    // Attach real-time 3D physics: contact shadows, spring doors, wind sway, wall colliders & window portals
+    this.physics?.attachModel(m);
 
     if (keepView) {
       if (this.mode) this.setMode(this.mode, this.modeLevel || 0);
@@ -516,6 +520,7 @@ export class Viewer3D {
     if (day) this.hemi.intensity = 0.95;
     this.mode = mode;
     this.modeLevel = level;
+    this.physics?.setVisibleFloor(mode === "interior" ? level : null);
     if (mode === "interior") {
       this.setLightMood(this.lightMood || "daylight", this.lightKelvin || 3000, this._lastRoomWorld || null);
     }
@@ -546,60 +551,69 @@ export class Viewer3D {
     if (mood === "golden") {
       if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 17.25); this.sky.needsUpdate = true; }
       if (this.sky) this.scene.background = this.sky;
-      this.hemi.color.setHex(0xffe1bd);
-      this.hemi.groundColor.setHex(0x4a392c);
-      this.hemi.intensity = 0.66;
-      this.sun.color.setHex(0xffb86c);
-      this.sun.intensity = 2.05;
-      this.fill.intensity = 0.30;
-      this.roomLight.intensity = 3.0;
-      this.scene.environmentIntensity = 0.78;
-      this.renderer.toneMappingExposure = 0.98;
+      // gary-hometown-3d calibrated warm sun + subtle cool-violet shadow fill
+      this.hemi.color.setHex(0xdce6f5);
+      this.hemi.groundColor.setHex(0x524234);
+      this.hemi.intensity = 0.78;
+      this.sun.color.setHex(0xffc078);
+      this.sun.intensity = 2.15;
+      this.fill.color.setHex(0xb8d2f4);
+      this.fill.intensity = 0.42;
+      this.roomLight.intensity = 2.4;
+      this.scene.environmentIntensity = 0.82;
+      this.renderer.toneMappingExposure = 1.00;
       this.renderer.setClearColor(0x13100d, 1);
-      for (const m of this.lamps) m.emissiveIntensity = 1.2;
+      for (const m of this.lamps) m.emissiveIntensity = 1.45;
+      this.physics?.updateWindowPortals(17.25, true);
     } else if (mood === "evening") {
       if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 18.6); this.sky.needsUpdate = true; }
       if (this.sky) this.scene.background = this.sky;
-      this.hemi.color.setHex(0x7a8cb0);
-      this.hemi.groundColor.setHex(0x2c241d);
-      this.hemi.intensity = 0.34;
+      this.hemi.color.setHex(0x88a2cc);
+      this.hemi.groundColor.setHex(0x322920);
+      this.hemi.intensity = 0.46;
       this.sun.color.setHex(0xffa66b);
-      this.sun.intensity = 0.42;
-      this.fill.intensity = 0.22;
-      this.roomLight.intensity = 7.2;
-      this.scene.environmentIntensity = 0.32;
-      this.renderer.toneMappingExposure = 0.98;
+      this.sun.intensity = 0.45;
+      this.fill.color.setHex(0x9cb8e2);
+      this.fill.intensity = 0.28;
+      this.roomLight.intensity = 4.2;
+      this.scene.environmentIntensity = 0.42;
+      this.renderer.toneMappingExposure = 1.00;
       this.renderer.setClearColor(0x101117, 1);
       for (const m of this.lamps) m.emissiveIntensity = 2.4;
+      this.physics?.updateWindowPortals(18.6, true);
     } else if (mood === "night") {
       if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 20.6); this.sky.needsUpdate = true; }
       if (this.sky) this.scene.background = this.sky;
-      this.hemi.color.setHex(0x3a4660);
-      this.hemi.groundColor.setHex(0x1a1510);
-      this.hemi.intensity = 0.18;
-      this.sun.intensity = 0.10;
-      this.fill.intensity = 0.14;
-      this.roomLight.intensity = 9.5;
-      this.scene.environmentIntensity = 0.16;
-      this.renderer.toneMappingExposure = 0.96;
+      this.hemi.color.setHex(0x4b5c80);
+      this.hemi.groundColor.setHex(0x1e1812);
+      this.hemi.intensity = 0.28;
+      this.sun.intensity = 0.12;
+      this.fill.intensity = 0.18;
+      this.roomLight.intensity = 5.4;
+      this.scene.environmentIntensity = 0.24;
+      this.renderer.toneMappingExposure = 0.98;
       this.renderer.setClearColor(0x08090e, 1);
       for (const m of this.lamps) m.emissiveIntensity = 3.0;
+      this.physics?.updateWindowPortals(20.6, true);
     } else {
-      // Daylight — bright sunlit sky outside every window, crisp balanced indoor contrast
-      if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 11.5); this.sky.needsUpdate = true; }
+      // Daylight calibrated to real photography (gary-hometown-3d/light.py):
+      // warm sunlit key + cool sky-blue shadow bounce (shadows only 1-2 stops below lit surfaces!)
+      if (this.sky?._canvas) { drawSkyForHour(this.sky._canvas, 15.8); this.sky.needsUpdate = true; }
       if (this.sky) this.scene.background = this.sky;
       const day = this.daylight && this.mode === "exterior";
-      this.hemi.color.setHex(day ? 0xdde6ee : 0xf4ecdf);
-      this.hemi.groundColor.setHex(day ? 0x6b5f4f : 0x3b3228);
-      this.hemi.intensity = day ? 0.95 : 0.62;
-      this.sun.color.setHex(0xfff1dc);
-      this.sun.intensity = day ? 2.1 : 1.75;
-      this.fill.intensity = day ? 0.45 : 0.32;
-      this.roomLight.intensity = day ? 0.9 : 1.85;
-      this.scene.environmentIntensity = day ? 1.0 : 0.78;
-      this.renderer.toneMappingExposure = day ? 1.0 : 0.94;
+      this.hemi.color.setHex(0xc8def8);
+      this.hemi.groundColor.setHex(0x6e5f4f);
+      this.hemi.intensity = day ? 1.05 : 0.84;
+      this.sun.color.setHex(0xffe8c7);
+      this.sun.intensity = day ? 2.25 : 1.95;
+      this.fill.color.setHex(0xb8d4f6);
+      this.fill.intensity = day ? 0.52 : 0.42;
+      this.roomLight.intensity = day ? 0.85 : 1.45;
+      this.scene.environmentIntensity = day ? 1.0 : 0.86;
+      this.renderer.toneMappingExposure = day ? 1.02 : 0.98;
       this.renderer.setClearColor(0x0b0a09, 1);
-      for (const m of this.lamps) m.emissiveIntensity = 0.35;
+      for (const m of this.lamps) m.emissiveIntensity = 0.85;
+      this.physics?.updateWindowPortals(15.8, !day);
     }
     this.setCeilingVisible(this.ceilingVisible);
   }
@@ -1672,23 +1686,49 @@ export class Viewer3D {
       wState.targetT = Math.max(0, Math.min(1, wState.targetT + dy * 0.0014));
     };
     const onTouchEnd = () => { touchY = null; };
+    const onKeyDown = (e) => {
+      if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName || "")) return;
+      const k = e.key.toLowerCase();
+      if (["w", "a", "s", "d", "arrowup", "arrowdown", "arrowleft", "arrowright"].includes(k)) {
+        this.physics?.keys.add(k);
+        if (!this.physics?.freeWalkActive) {
+          wState.auto = false;
+          this.physics.freeWalkActive = true;
+          this.physics.freeWalkPos = this.camera.position.clone();
+          const fwd = new THREE.Vector3();
+          this.camera.getWorldDirection(fwd);
+          this.physics.freeWalkYaw = Math.atan2(fwd.x, fwd.z);
+          this.physics.freeWalkPitch = Math.asin(Math.max(-0.6, Math.min(0.6, fwd.y)));
+        }
+      }
+    };
+    const onKeyUp = (e) => { this.physics?.keys.delete(e.key.toLowerCase()); };
     dom.addEventListener("wheel", onWheel, { passive: false });
     dom.addEventListener("pointermove", onMove);
     dom.addEventListener("touchstart", onTouchStart, { passive: true });
     dom.addEventListener("touchmove", onTouchMove, { passive: false });
     dom.addEventListener("touchend", onTouchEnd);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
     this._unbindWalk = () => {
       dom.removeEventListener("wheel", onWheel);
       dom.removeEventListener("pointermove", onMove);
       dom.removeEventListener("touchstart", onTouchStart);
       dom.removeEventListener("touchmove", onTouchMove);
       dom.removeEventListener("touchend", onTouchEnd);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      if (this.physics) { this.physics.keys.clear(); this.physics.freeWalkActive = false; }
     };
 
-    // Snap initial pose immediately + ignite warm architectural interior lights & golden sun!
+    // Snap initial pose immediately + ignite warm architectural interior lights & cool-sky portals!
     this._preWalkHour = this._timeHour;
-    this.setTimeOfDay(16.45); // Angled golden-afternoon sunlight streaming through windows
-    // Ignite all interior fixtures (cove LEDs, chandeliers, sconces, under-cabinet strips)
+    this.setTimeOfDay(16.45);
+    // gary-hometown-3d real-photo sky bounce (cool sky-blue shadow fill so shadows stay clean 1-2 stops)
+    this.hemi.color.setHex(0xc4dcf8);
+    this.hemi.groundColor.setHex(0x6b5c4d);
+    this.hemi.intensity = Math.max(this.hemi.intensity || 0.8, 0.96);
+    this.physics?.updateWindowPortals(16.45, true);
     for (const m of this.lamps || []) {
       m.emissive.setHex(0xffdfa8);
       m.emissiveIntensity = 1.65;
@@ -1698,18 +1738,20 @@ export class Viewer3D {
     }
     for (const rl of this.roomLights || []) {
       rl.color.setHex(0xffe0b2);
-      rl.intensity = 3.4;
+      rl.intensity = 3.2;
       rl.distance = 13.5;
     }
     this.camera.fov = 46;
     this.camera.updateProjectionMatrix();
     this.camera.position.copy(eyeCurve.getPoint(0));
     this.camera.lookAt(lookCurve.getPoint(0));
+    if (this.physics) this.physics.aeCurrent = 1.06;
     wState.onProgress?.(0, false);
   }
 
   setWalkthroughProgress(t, instant = false) {
     if (!this._walk) return;
+    if (this.physics) this.physics.freeWalkActive = false;
     const clamped = Math.max(0, Math.min(1, Number(t) || 0));
     this._walk.targetT = clamped;
     if (instant) this._walk.curT = clamped;
@@ -1717,6 +1759,7 @@ export class Viewer3D {
 
   setWalkthroughAuto(on) {
     if (!this._walk) return;
+    if (on && this.physics) this.physics.freeWalkActive = false;
     this._walk.auto = !!on;
     this._walk.lastNow = performance.now();
     if (on && this._walk.targetT >= 0.98) {
@@ -1748,23 +1791,17 @@ export class Viewer3D {
   }
 
   _updateDoors(camPos, dt = 0.016) {
-    this._doorSwinging = false;
-    if (!this.doorPivots?.length) return;
     const openActive = !!(this._walk || this._room360 || this.mode === "exterior" || this.mode === "interior");
-    const tmp = this._doorTmp || (this._doorTmp = new THREE.Vector3());
-    for (const dp of this.doorPivots) {
-      dp.node.getWorldPosition(tmp);
-      const dist = tmp.distanceTo(camPos);
-      const reach = dp.isGate ? 9.5 : 5.6;
-      const allow360Open = !!(this._room360 && !this._room360.keepDoorsClosed);
-      const shouldOpen = openActive && dist < reach && (this._walk || allow360Open || dp.isGate);
-      const target = shouldOpen ? dp.swingSign * 1.62 : 0.0;
-      if (shouldOpen && Math.abs(target - dp.angle) > 0.14 && dist < 4.8) {
-        this._doorSwinging = true;
-      }
-      dp.angle += (target - dp.angle) * Math.min(1, dt * (shouldOpen ? 3.5 : 2.2));
-      dp.node.rotation.y = dp.angle;
+    const allow360Open = !!(this._room360 && !this._room360.keepDoorsClosed);
+    if (this.physics) {
+      this._doorSwinging = this.physics.step(dt, camPos, {
+        openActive,
+        allow360Open,
+        isWalk: !!this._walk,
+      });
+      return;
     }
+    this._doorSwinging = false;
   }
 
   _tick(now) {
@@ -1786,53 +1823,86 @@ export class Viewer3D {
       w.lastNow = ts;
       const curIdx = Math.min(w.waypoints.length - 1, Math.floor(w.curT * (w.waypoints.length - 1) + 0.35));
       const curWp = w.waypoints[curIdx];
-      if (w.auto) {
-        // Deliberate cinematic pacing: linger during full-room sweeps & wait smoothly as doors open
-        const doorSlow = this._doorSwinging ? 0.50 : 1.0;
-        const paceMul = (curWp?.sweep ? 0.52 : curWp?.slow ? 0.48 : curWp?.indoor ? 0.70 : 1.0) * (w.speed || 1.0) * doorSlow;
-        // Scale base rate by waypoint count so multi-floor narrated tours stay calm (~2.4-3.2s per stop)
-        const baseRate = Math.min(0.013, Math.max(0.0055, 0.25 / Math.max(12, w.waypoints.length)));
-        w.targetT = Math.min(1, w.targetT + dt * baseRate * paceMul);
-        if (w.targetT >= 1) w.auto = false;
+      let pos, targetLook;
+      if (this.physics?.freeWalkActive && this.physics.freeWalkPos) {
+        // Live WASD / Arrow-key capsule physics with solid wall collision & natural walking bob!
+        const ks = this.physics.keys;
+        const turnSpeed = 1.65;
+        if (ks.has("arrowleft")) this.physics.freeWalkYaw += turnSpeed * dt;
+        if (ks.has("arrowright")) this.physics.freeWalkYaw -= turnSpeed * dt;
+        const yaw = this.physics.freeWalkYaw;
+        const fwd = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+        const rightV = new THREE.Vector3(-Math.cos(yaw), 0, Math.sin(yaw));
+        const move = new THREE.Vector3();
+        if (ks.has("w") || ks.has("arrowup")) move.add(fwd);
+        if (ks.has("s") || ks.has("arrowdown")) move.sub(fwd);
+        if (ks.has("d")) move.add(rightV);
+        if (ks.has("a")) move.sub(rightV);
+        const speed = 2.6;
+        if (move.lengthSq() > 0.001) {
+          move.normalize().multiplyScalar(speed);
+          this.physics.freeWalkVel.lerp(move, Math.min(1, dt * 10));
+        } else {
+          this.physics.freeWalkVel.multiplyScalar(Math.max(0, 1 - dt * 10));
+        }
+        const nextP = this.physics.freeWalkPos.clone().addScaledVector(this.physics.freeWalkVel, dt);
+        this.physics.freeWalkPos.copy(this.physics.resolveCapsule(nextP, 0.30));
+        pos = this.physics.freeWalkPos.clone();
+        const stepBob = Math.min(1, this.physics.freeWalkVel.length() / 2.2) * Math.sin(ts * 0.011) * 0.018;
+        pos.y += stepBob;
+        targetLook = pos.clone().add(new THREE.Vector3(
+          Math.sin(yaw) * Math.cos(this.physics.freeWalkPitch),
+          Math.sin(this.physics.freeWalkPitch) + w.parallaxY * 0.5,
+          Math.cos(yaw) * Math.cos(this.physics.freeWalkPitch),
+        ));
+        this.camera.position.copy(pos);
+        this.camera.lookAt(targetLook);
+      } else {
+        if (w.auto) {
+          // Deliberate cinematic pacing: linger during full-room sweeps & wait smoothly as doors open
+          const doorSlow = this._doorSwinging ? 0.50 : 1.0;
+          const paceMul = (curWp?.sweep ? 0.52 : curWp?.slow ? 0.48 : curWp?.indoor ? 0.70 : 1.0) * (w.speed || 1.0) * doorSlow;
+          // Scale base rate by waypoint count so multi-floor narrated tours stay calm (~2.4-3.2s per stop)
+          const baseRate = Math.min(0.013, Math.max(0.0055, 0.25 / Math.max(12, w.waypoints.length)));
+          w.targetT = Math.min(1, w.targetT + dt * baseRate * paceMul);
+          if (w.targetT >= 1) w.auto = false;
+        }
+        w.curT += (w.targetT - w.curT) * Math.min(1, dt * 4.0);
+        const t = Math.max(0, Math.min(1, w.curT));
+        pos = w.eyeCurve.getPoint(t);
+        const look = w.lookCurve.getPoint(t);
+        // Gentle natural human gait cadence (backyard-pov CAMERA)
+        pos.y += Math.sin(t * 96.0) * 0.008;
+        const dir = look.clone().sub(pos);
+        const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+        targetLook = look.clone()
+          .addScaledVector(right, w.parallaxX * dir.length())
+          .add(new THREE.Vector3(0, w.parallaxY * dir.length(), 0));
+        this.camera.position.copy(pos);
+        this.camera.lookAt(targetLook);
+        if (Math.abs(t - w.lastReportedT) > 0.002 || (!w.auto && w.lastReportedT < 1 && t > 0.99)) {
+          w.lastReportedT = t;
+          w.onProgress?.(t, w.auto);
+        }
       }
-      w.curT += (w.targetT - w.curT) * Math.min(1, dt * 4.0);
-      const t = Math.max(0, Math.min(1, w.curT));
-      const pos = w.eyeCurve.getPoint(t);
-      const look = w.lookCurve.getPoint(t);
-      // Gentle natural walk cadence
-      pos.y += Math.sin(t * 96.0) * 0.007;
-      // Subtle living parallax when moving cursor
-      const dir = look.clone().sub(pos);
-      const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
-      const targetLook = look.clone()
-        .addScaledVector(right, w.parallaxX * dir.length())
-        .add(new THREE.Vector3(0, w.parallaxY * dir.length(), 0));
-      this.camera.position.copy(pos);
-      this.camera.lookAt(targetLook);
 
       // Smoothly adjust cinema lens FOV (58° architectural interior lens — zero fish-eye warping!)
-      const wantFov = curWp?.indoor ? 58 : 44;
+      const wantFov = (curWp?.indoor || this.physics?.freeWalkActive) ? 58 : 44;
       if (Math.abs(this.camera.fov - wantFov) > 0.12) {
         this.camera.fov += (wantFov - this.camera.fov) * 0.07;
         this.camera.updateProjectionMatrix();
       }
-      // Rich balanced architectural exposure (no blown-out white walls!)
-      const wantExp = curWp?.indoor ? 1.03 : 1.08;
-      if (this.renderer && Math.abs((this.renderer.toneMappingExposure || 1.08) - wantExp) > 0.004) {
-        this.renderer.toneMappingExposure += (wantExp - (this.renderer.toneMappingExposure || 1.08)) * 0.06;
-      }
-      // Subtle warm eye-level bounce fill (real ceiling lights + cove strips + golden sun carry the shadows!)
-      if (curWp?.indoor) {
+      // Optical temporal Auto-Exposure adaptation (gary-hometown-3d/post/phone.py AE lag!)
+      const wantExp = (curWp?.indoor || this.physics?.freeWalkActive) ? 1.02 : 1.09;
+      this.physics?.stepAutoExposure(dt, wantExp);
+      // Subtle warm eye-level bounce fill (real ceiling lights + cove strips + cool-sky window portals!)
+      if (curWp?.indoor || this.physics?.freeWalkActive) {
         this.roomLight.color.setHex(0xffe1b5);
         this.roomLight.position.set(pos.x, pos.y + 0.55, pos.z);
-        this.roomLight.intensity = 1.35;
+        this.roomLight.intensity = 1.25;
         this.roomLight.distance = 10.5;
       } else {
         this.roomLight.intensity = 0;
-      }
-      if (Math.abs(t - w.lastReportedT) > 0.002 || (!w.auto && w.lastReportedT < 1 && t > 0.99)) {
-        w.lastReportedT = t;
-        w.onProgress?.(t, w.auto);
       }
     } else if (this._room360) {
       const s = this._room360;
@@ -2296,6 +2366,7 @@ export class Viewer3D {
   }
 
   dispose() {
+    this.physics?.dispose();
     this._clearCutawayStencilCaps();
     this._clearExteriorNightLights();
     this._unbindWalk?.();

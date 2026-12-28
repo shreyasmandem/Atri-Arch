@@ -6,9 +6,10 @@
    ═══════════════════════════════════════════════════════════════════════ */
 
 import { icon } from "./icons.js?v=i2";
-import { swatch as texSwatch } from "./materials.js?v=m8";
+import { swatch as texSwatch } from "./materials.js?v=m11";
 import { roomThumb } from "./thumbs.js?v=p6";
-import { Viewer3D } from "./viewer3d.js?v=p19";
+import { Viewer3D } from "./viewer3d.js?v=p29";
+import { solveFurniturePhysics } from "./physics3d.js?v=ph1";
 
 const el = (t, c, x) => {
   const n = document.createElement(t);
@@ -1335,12 +1336,16 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
         const dy = -(cur.y - startPt.y);
         if (Math.hypot(dx, dy) > 0.04) moved = true;
         if (!moved) return;
-        const nx = Math.max(b.min_x + rw / 2 + 0.03, Math.min(b.max_x - rw / 2 - 0.03, it.x + dx));
-        const ny = Math.max(b.min_y + rd / 2 + 0.03, Math.min(b.max_y - rd / 2 - 0.03, it.y + dy));
-        g.classList.toggle("is-clash", hasCollision(nx, ny));
-        g.setAttribute("transform", `translate(${(nx - it.x).toFixed(3)}, ${-(ny - it.y).toFixed(3)})`);
-        g.dataset.nx = nx.toFixed(3);
-        g.dataset.ny = ny.toFixed(3);
+        // Real-time SAT rigid-body physics: slide smoothly along walls & deflect off neighbours!
+        const physItems = rm.items.map((x) => ({
+          uid: x.uid, item_id: x.item_id, x: x.x, y: x.y,
+          width: x.w, depth: x.d, rotation_deg: x.rotation,
+        }));
+        const solved = solveFurniturePhysics(b, physItems, it.uid, it.x + dx, it.y + dy);
+        g.classList.toggle("is-clash", false);
+        g.setAttribute("transform", `translate(${(solved.x - it.x).toFixed(3)}, ${-(solved.y - it.y).toFixed(3)})`);
+        g.dataset.nx = solved.x.toFixed(3);
+        g.dataset.ny = solved.y.toFixed(3);
       });
       g.addEventListener("pointerup", (ev) => {
         if (!dragging) return;
@@ -1349,13 +1354,6 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
         g.releasePointerCapture?.(ev.pointerId);
         if (moved && g.dataset.nx != null) {
           const nx = parseFloat(g.dataset.nx), ny = parseFloat(g.dataset.ny);
-          if (hasCollision(nx, ny)) {
-            g.classList.remove("is-clash");
-            g.removeAttribute("transform");
-            delete g.dataset.nx; delete g.dataset.ny;
-            toast("Can't drop there — overlaps another piece.");
-            return;
-          }
           ui.selUid = it.uid;
           const nextItems = rm.items.map((x) => (x.uid === it.uid ? { ...x, x: nx, y: ny } : x));
           applyPatch({ items: nextItems });

@@ -2110,6 +2110,12 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
                 cyl("brass", w / 5 + bx, bz, 0.924, 0.065, 0.014, 12)
         part("appliance", w / 5, 0.02, 1.62, 0.68, 0.44, 0.08)
         part("appliance", w / 5, 0.02, 1.70, 0.24, 0.24, 0.56)
+        # Lived-in countertop props (backyard-pov KITCHEN/PROPS): oak chopping board, espresso unit & spice jars
+        part("joinery", 0.02, 0.16, 0.905, 0.34, 0.24, 0.024)
+        part("metal", w / 2 - 0.34, 0.72, 0.905, 0.24, 0.28, 0.30)
+        part("brass", w / 2 - 0.34, 0.92, 1.08, 0.10, 0.08, 0.06)
+        for sj in (-0.11, 0.0, 0.11):
+            cyl("ceramic", -w / 2 + 0.28 + sj, 0.12, 0.905, 0.036, 0.13, 10)
     elif iid.startswith("counter_run"):
         # Linear modular kitchen with marble dado backsplash, LED under-glow, sink+Blender faucet & hob+chimney
         part("metal", 0, 0.04, 0.0, w - 0.04, d - 0.06, 0.09)
@@ -2462,6 +2468,52 @@ def _room_architectural_details(
                 b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.015, -ly), 0.16, 0.028, 14)
                 b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.72, -ly), 0.016, 1.42, 10)
                 b.cylinder(node_light, f"int_light_{tag}", (lx, base + 1.54, -ly), 0.21, 0.34, 16)
+
+        # backyard-pov SHELL lived-in realism: high wall-mounted Split AC unit + wall switchplates
+        if room.type in (RoomType.LIVING, RoomType.FAMILY, RoomType.MASTER_BEDROOM, RoomType.BEDROOM, RoomType.GUEST_BEDROOM, RoomType.STUDY) and room.area >= 9.0:
+            ac_placed = False
+            sw_placed = False
+            for wall in level.walls:
+                if room.id not in wall.rooms or wall.length < 1.4:
+                    continue
+                dvec = wall.end - wall.start
+                unit = dvec.normalised()
+                yaw = _yaw(unit)
+                n = Vec2(-unit.y, unit.x)
+                mid_w = wall.start + unit * (wall.length / 2)
+                if (room.centre - mid_w).dot(n) < 0:
+                    n = n * -1
+                if not ac_placed and not wall.openings and wall.length >= 2.2:
+                    ac_p = mid_w + unit * (wall.length * 0.22) + n * (wall.thickness / 2 + 0.105)
+                    b.box(node_int, f"int_ceiling_{tag}", (ac_p.x, base + h_room - 0.34, -ac_p.y), (0.94, 0.27, 0.21), yaw)
+                    b.box(node_int, f"int_metal_{tag}", (ac_p.x + n.x * 0.105, base + h_room - 0.42, -(ac_p.y + n.y * 0.105)), (0.82, 0.045, 0.015), yaw)
+                    ac_placed = True
+                elif not sw_placed and wall.openings:
+                    # Slim brushed wall switchplate at 1.18 m height beside doorway
+                    sw_p = wall.start + unit * min(wall.length - 0.25, 0.32) + n * (wall.thickness / 2 + 0.008)
+                    b.box(node_int, f"int_ceiling_{tag}", (sw_p.x, base + 1.18, -sw_p.y), (0.12, 0.085, 0.012), yaw)
+                    b.box(node_int, f"int_metal_{tag}", (sw_p.x + n.x * 0.006, base + 1.18, -(sw_p.y + n.y * 0.006)), (0.08, 0.04, 0.008), yaw)
+                    sw_placed = True
+                if ac_placed and sw_placed:
+                    break
+
+    # Bathroom backlit LED vanity mirror + folded linen towels (backyard-pov PROPS)
+    if room.type.is_wet and room.area >= 2.2:
+        for wall in level.walls:
+            if room.id not in wall.rooms or wall.openings or wall.length < 1.1:
+                continue
+            dvec = wall.end - wall.start
+            unit = dvec.normalised()
+            yaw = _yaw(unit)
+            n = Vec2(-unit.y, unit.x)
+            mid_w = wall.start + unit * (wall.length / 2)
+            if (room.centre - mid_w).dot(n) < 0:
+                n = n * -1
+            mp = mid_w + n * (wall.thickness / 2 + 0.025)
+            mw = min(0.95, wall.length * 0.55)
+            b.box(node_light, f"int_light_{tag}", (mp.x - n.x * 0.01, base + 1.48, -(mp.y - n.y * 0.01)), (mw + 0.06, 0.86, 0.015), yaw)
+            b.box(node_int, "glass", (mp.x + n.x * 0.008, base + 1.48, -(mp.y + n.y * 0.008)), (mw, 0.80, 0.012), yaw)
+            break
 
     # 3. False Ceiling (on toggleable `level_<n>/ceilings`) & Statement Lighting (on `level_<n>/lights`)
     if room.type not in _OPEN_TO_SKY and room.type not in _RAILED and room.area > 2.0:

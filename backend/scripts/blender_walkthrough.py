@@ -118,6 +118,7 @@ def _setup_cycles(scene: bpy.types.Scene, width: int, height: int, samples: int)
 
 
 def _setup_world_and_sun(scene: bpy.types.Scene, center: Vector) -> None:
+    """gary-hometown-3d/scene/lib/light.py calibrated Sun + 2.3x cool-sky diffuse fill."""
     world = bpy.data.worlds.new("AtriArchSky")
     scene.world = world
     world.use_nodes = True
@@ -125,15 +126,27 @@ def _setup_world_and_sun(scene: bpy.types.Scene, center: Vector) -> None:
     nt.nodes.clear()
     out = nt.nodes.new("ShaderNodeOutputWorld")
     bg = nt.nodes.new("ShaderNodeBackground")
-    bg.inputs["Color"].default_value = (0.76, 0.84, 0.94, 1.0)
-    bg.inputs["Strength"].default_value = 0.85
+    lp = nt.nodes.new("ShaderNodeLightPath")
+    mix_col = nt.nodes.new("ShaderNodeMix")
+    mix_col.data_type = "RGBA"
+    # Direct camera sees clean soft blue sky; diffuse bounce receives cool sky-blue 2.3x shadow fill
+    mix_col.inputs[6].default_value = (0.58, 0.74, 0.96, 1.0)
+    mix_col.inputs[7].default_value = (0.76, 0.84, 0.94, 1.0)
+    nt.links.new(lp.outputs["Is Camera Ray"], mix_col.inputs[0])
+    nt.links.new(mix_col.outputs[2], bg.inputs["Color"])
+
+    mr = nt.nodes.new("ShaderNodeMapRange")
+    mr.inputs["To Min"].default_value = 1.65  # 2.3x cool sky diffuse fill (shadows 1-2 stops below sun)
+    mr.inputs["To Max"].default_value = 0.75  # direct visible sky
+    nt.links.new(lp.outputs["Is Camera Ray"], mr.inputs["Value"])
+    nt.links.new(mr.outputs[0], bg.inputs["Strength"])
     nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
 
-    # Warm golden-hour architectural sun
+    # Warm architectural sun calibrated to gary-hometown-3d/light.py (energy 3.7, 0.7 deg disk)
     sun_data = bpy.data.lights.new("AtriSun", type="SUN")
-    sun_data.energy = 3.2
-    sun_data.color = (1.0, 0.92, 0.80)
-    sun_data.angle = math.radians(1.8)
+    sun_data.energy = 3.7
+    sun_data.color = (1.0, 0.905, 0.78)
+    sun_data.angle = math.radians(0.7)
     sun_obj = bpy.data.objects.new("AtriSun", sun_data)
     scene.collection.objects.link(sun_obj)
     sun_obj.location = center + Vector((14.0, -14.0, 18.0))
@@ -152,7 +165,7 @@ def _add_room_lights(scene: bpy.types.Scene, rooms: list[dict]) -> None:
         ld.shape = "RECTANGLE"
         ld.size = max(0.7, min(1.8, math.sqrt(max(4.0, area_m2)) * 0.32))
         ld.size_y = ld.size
-        ld.energy = max(45.0, min(160.0, area_m2 * 7.5))
+        ld.energy = max(45.0, min(155.0, area_m2 * 7.2))
         ld.color = (1.0, 0.89, 0.74)  # warm 2900K architectural interior light
         lo = bpy.data.objects.new(f"RoomLight_{i:02d}", ld)
         scene.collection.objects.link(lo)
@@ -161,22 +174,69 @@ def _add_room_lights(scene: bpy.types.Scene, rooms: list[dict]) -> None:
 
 
 def _enhance_materials() -> None:
+    """gary-hometown-3d/scene/lib/mats.py: procedural roughness variation + crevice AO + physical albedo."""
     for mat in bpy.data.materials:
         if not mat.use_nodes or not mat.node_tree:
             continue
-        bsdf = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+        nt = mat.node_tree
+        bsdf = next((n for n in nt.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if bsdf is None:
             continue
         name = mat.name.lower()
         if "glass" in name or "glaz" in name or "window" in name:
             if "Roughness" in bsdf.inputs:
-                bsdf.inputs["Roughness"].default_value = 0.05
+                bsdf.inputs["Roughness"].default_value = 0.04
             if "Alpha" in bsdf.inputs:
-                bsdf.inputs["Alpha"].default_value = 0.24
-        elif "wood" in name or "teak" in name or "floor" in name or "marble" in name:
-            if "Roughness" in bsdf.inputs:
-                cur = float(bsdf.inputs["Roughness"].default_value)
-                bsdf.inputs["Roughness"].default_value = max(0.18, min(0.45, cur))
+                bsdf.inputs["Alpha"].default_value = 0.22
+            continue
+        if "light" in name or "glow" in name:
+            continue
+
+        # Clamp synthetic chalky albedo <= 0.82 (mats.py albedo 0.04..0.80 rule)
+        bc_in = bsdf.inputs.get("Base Color")
+        if bc_in and not bc_in.is_linked:
+            r, g, b, a = bc_in.default_value
+            mx = max(r, g, b)
+            if mx > 0.82:
+                sc = 0.82 / mx
+                bc_in.default_value = (r * sc, g * sc, b * sc, a)
+            # Inject subtle ShaderNodeAmbientOcclusion crevice shading (mats.py _ao)
+            try:
+                ao = nt.nodes.new("ShaderNodeAmbientOcclusion")
+                ao.samples = 4
+                ao.inputs["Distance"].default_value = 0.16
+                ao.inputs["Color"].default_value = tuple(bc_in.default_value)
+                mix_ao = nt.nodes.new("ShaderNodeMix")
+                mix_ao.data_type = "RGBA"
+                mix_ao.blend_type = "MULTIPLY"
+                mix_ao.inputs[0].default_value = 0.32
+                mix_ao.inputs[6].default_value = tuple(bc_in.default_value)
+                nt.links.new(ao.outputs["AO"], mix_ao.inputs[7])
+                nt.links.new(mix_ao.outputs[2], bc_in)
+            except Exception:
+                pass
+
+        # World-space noise roughness modulation (no surface has constant roughness)
+        ro_in = bsdf.inputs.get("Roughness")
+        if ro_in and not ro_in.is_linked:
+            base_r = float(ro_in.default_value)
+            if "wood" in name or "teak" in name or "floor" in name or "marble" in name:
+                base_r = max(0.18, min(0.46, base_r))
+            try:
+                tc = nt.nodes.new("ShaderNodeTexCoord")
+                ns = nt.nodes.new("ShaderNodeTexNoise")
+                ns.inputs["Scale"].default_value = 4.2
+                ns.inputs["Detail"].default_value = 5.0
+                mr = nt.nodes.new("ShaderNodeMapRange")
+                mr.inputs["From Min"].default_value = 0.25
+                mr.inputs["From Max"].default_value = 0.75
+                mr.inputs["To Min"].default_value = max(0.06, base_r - 0.08)
+                mr.inputs["To Max"].default_value = min(0.96, base_r + 0.08)
+                nt.links.new(tc.outputs["Object"], ns.inputs["Vector"])
+                nt.links.new(ns.outputs["Fac"], mr.inputs["Value"])
+                nt.links.new(mr.outputs[0], ro_in)
+            except Exception:
+                ro_in.default_value = base_r
 
 
 def _build_camera_rig(scene: bpy.types.Scene, waypoints: list[dict], total_frames: int) -> None:
