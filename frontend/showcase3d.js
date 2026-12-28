@@ -330,7 +330,7 @@ export async function mountShowcase3D(container, {
 
   const walkChap = el("div", "sc-wchap");
   const walkEye = el("span", "sc-wchap__eye", "STREET APPROACH");
-  const walkTitle = el("h3", "sc-wchap__title", "Boulevard & Facade");
+  const walkTitle = el("h3", "sc-wchap__title", "Entrance & Facade");
   const walkSub = el("span", "sc-wchap__sub", "Approaching your residence from the street");
   const walkNarLine = el("p", "sc-wnar", "");
   walkChap.append(walkEye, walkTitle, walkSub, walkNarLine);
