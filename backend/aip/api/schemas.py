@@ -247,6 +247,7 @@ class SimpleBriefRequest(BaseModel):
             setback_left=sb[2],
             setback_right=sb[3],
             max_far=self.max_far if self.max_far is not None else byelaw_limits(self.plot_width * self.plot_depth)[1],
+            max_height=15.0 if self.levels >= 4 else 11.5,
             max_ground_coverage=self._coverage(),
             garden_share=self._garden_share(),
             pool="" if self.pool == "none" else self.pool,

@@ -196,8 +196,8 @@ def test_no_route_passes_through_a_bedroom(plans):
     for seed, plan in zip(SEEDS, plans, strict=True):
         for route in walkability(plan):
             through = route.path[1:-1]
-            # The attached bath's host is exempt: that is the right door.
-            if route.room == "Bathroom" and through and through[-1] in bedrooms:
+            # An attached bath or walk-in dressing/wardrobe's host is exempt: that is the right door.
+            if route.room in {"Bathroom", "Dressing", "Wardrobe"} and through and through[-1] in bedrooms:
                 through = through[:-1]
             assert not (set(through) & bedrooms), (
                 f"seed {seed}: {route.room} reached via {' > '.join(route.path)}"

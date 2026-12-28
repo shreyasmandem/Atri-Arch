@@ -1964,7 +1964,7 @@ class LayoutGenerator:
             for req in self.requirements:
                 if "Requested" in (req.notes or "") and req.type not in have:
                     plan.metadata["guardrail"].append(f"the {req.type.label.lower()} the client asked for is missing")
-                elif req.label and req.label not in names:
+                elif req.label and "Architectural signature" not in (req.notes or "") and req.label not in names:
                     plan.metadata["guardrail"].append(f"the {req.label.lower()} the client asked for is missing")
             # A toilet over the kitchen, the puja or the dining table is a
             # plumbing leak waiting to happen and a Vastu fault: mark it so the
@@ -2413,7 +2413,7 @@ class LayoutGenerator:
                         a, b = by_id.get(o.connects[0]), by_id.get(o.connects[1])
                         if a and b and ({a.type, b.type} & _WET_TYPES) and ({a.type, b.type} & {RoomType.KITCHEN, RoomType.DINING}):
                             problems.append(f"{tag}: {a.display_name()} opens into {b.display_name()}")
-            lit = {rid for w in level.walls for o in w.openings if not o.kind.is_door for rid in w.rooms}
+            lit = {rid for w in level.walls for o in w.openings if o.kind.is_glazed for rid in w.rooms}
             for room in rooms:
                 if room.type.is_habitable and room.id not in lit:
                     problems.append(f"{tag}: {room.display_name()} has no window")
@@ -2858,7 +2858,7 @@ class LayoutGenerator:
                 notes=f"Architectural signature of {brief.style.primary.label} plan.",
             )
             trial = self._assess(levels, base + [cand])
-            if max(trial.comfort) <= avail * 1.03:
+            if max(trial.comfort) <= avail * 0.90:
                 base.append(cand)
 
         cur = self._assess(levels, base)
@@ -3210,9 +3210,11 @@ class LayoutGenerator:
         if any(o.role == "elder" and o.count for o in self.brief.occupants):
             pending.sort(key=lambda e: e[0] is not RoomType.GUEST_BEDROOM)
         # Where each addition belongs: the living and sleeping extras downstairs,
-        # where a household uses them every day; the study and the theatre above.
+        # where a household uses them every day; the study and the theatre above
+        # (unless the brief already has 5+ bedrooms packing the upper floor!).
         home_level = (
-            {RoomType.HOME_THEATRE: 1} if bedrooms_in(base) >= 4
+            {} if bedrooms_in(base) >= 5
+            else {RoomType.HOME_THEATRE: 1} if bedrooms_in(base) >= 4
             else {RoomType.STUDY: 1, RoomType.HOME_THEATRE: 1, RoomType.LIBRARY: 1}
         )
         # Never over-stuff extras past what the lawn & pool leave open, and never dump
@@ -3220,9 +3222,12 @@ class LayoutGenerator:
         # primary rooms stay generous instead of turning into 16 skinny slots!).
         plate_budget = want if (lawn > 0.0 or self.brief.site.pool) else footprint
         fill_to = 0.92 * plate_budget if too_much_lawn else FILL_TARGET * footprint
-        max_auto_extras = 4 if plot_area < 450.0 else 6
+        max_auto_extras = 3 if bedrooms_in(base) >= 5 else (4 if plot_area < 450.0 else 6)
         while not filled and max(grown.target) * 1.08 < fill_to and pending and len(added) < max_auto_extras:
             kind, area, label, why = pending.pop(0)
+            # Never auto-add an unrequested extra bedroom when the client already asked for 4+ bedrooms!
+            if kind is RoomType.GUEST_BEDROOM and bedrooms_in(base) >= 4:
+                continue
             # Contemporary Minimal keeps a pure enclosed indoor footprint; also on 0% lawn plots
             # skip punching an unrequested outdoor courtyard/verandah unless the chosen style demands it.
             style_wants_court = self.brief.style.primary.value in {"kerala_vernacular", "chettinad"}
@@ -4839,9 +4844,13 @@ class LayoutGenerator:
                 room.metadata["shading_factor"] = max(float(room.metadata.get("shading_factor", 0.0)), 0.5)
                 for wall, face, weight in zip(chosen, faces, weights):
                     share = required * weight / sum(weights)
-                    usable_length = max(0.6, wall.length - 0.6)
+                    usable_length = max(0.6, wall.length - 0.4)
                     height = 0.75 if wet_vent else 1.2 if kitchen else 1.5
                     width = min(usable_length, max(0.6, share / height))
+                    if not wet_vent and width * height + 1e-4 < share:
+                        # Narrow exterior wall: grow window height (up to 1.50 m over kitchen counter,
+                        # 1.85 m in habitable rooms) so statutory daylight & 1/6 ventilation are met.
+                        height = round(min(1.50 if kitchen else 1.85, share / max(width, 0.6)), 3)
                     # Low western sun gets under a chajja; a west window in a room
                     # people live in also gets vertical fins (drawn in 3D), which
                     # shade it about three-quarters.

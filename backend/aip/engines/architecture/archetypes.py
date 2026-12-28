@@ -222,7 +222,7 @@ class ArchetypePlanner:
         if self.compact_stair:
             run = 3.82 if (max(self.W, self.D) >= 10.5 and (not cover or cover >= 68.0)) else 3.55
             self.st_w, self.st_run = 2.00, run
-            self.st_rot_w, self.st_rot_d = run, 2.00
+            self.st_rot_w, self.st_rot_d = (3.10 if self.W < 7.6 else 3.25 if self.W < 8.6 else run), 2.00
         else:
             self.st_w, self.st_run = 2.32, 3.82
             self.st_rot_w, self.st_rot_d = 3.82, 2.32
@@ -329,6 +329,35 @@ class ArchetypePlanner:
                             b = up_baths[-1]
                             up.remove(b)
                             lv[0].append(b)
+        # Rebalance crowded 5BHK/6BHK G+1 upper floors: move 1-2 non-master bedrooms
+        # (and non-pinned extras ONLY if L0 isn't already packed) so neither floor overflows!
+        if len(lv) == 2:
+            up1 = lv[1]
+            max_g_beds = 1 if len(lv[0]) >= 10 else 2
+            while sum(1 for p in up1 if p.type in BEDS) >= 5 and sum(1 for p in lv[0] if p.type in BEDS) < max_g_beds:
+                bed = min(
+                    (p for p in up1 if p.type in BEDS and p.type is not T.MASTER_BEDROOM),
+                    key=lambda p: p.area,
+                    default=None,
+                )
+                if bed is None:
+                    break
+                up1.remove(bed)
+                lv[0].append(bed)
+                up_baths = [p for p in up1 if p.type is T.BATHROOM]
+                if len(up_baths) > sum(1 for p in up1 if p.type in BEDS):
+                    b = up_baths[-1]
+                    up1.remove(b)
+                    lv[0].append(b)
+            if sum(1 for p in up1 if p.type in BEDS) >= 4 and self.W >= 11.0 and len(lv[0]) <= 11:
+                move_down = [
+                    p for p in up1
+                    if p.type in {T.HOME_THEATRE, T.STUDY, T.LIBRARY, T.GYM}
+                    and (p.req is None or "Requested" not in (getattr(p.req, "notes", "") or ""))
+                ]
+                for extra_p in move_down[:max(0, 12 - len(lv[0]))]:
+                    up1.remove(extra_p)
+                    lv[0].append(extra_p)
         for ps in lv:
             beds = sum(1 for p in ps if p.type in BEDS)
             if beds and not any(p.type in WET for p in ps):
@@ -404,14 +433,16 @@ class ArchetypePlanner:
             st_w = self.st_rot_w if cfg.stair_rot else self.st_w
             st_d = self.st_rot_d if cfg.stair_rot else self.st_run
             if cfg.stair_rot:
-                dc = max(st_d, min(3.15, Dh * 0.25), 2.65 if self.cover >= 95.0 else st_d)
+                # Dining sits inside Core: dc MUST stay >= 2.58 m (>= HARD_MIN_W[DINING] & NBC 2.4 m!)
+                dc = max(st_d, 2.58, min(2.72 if Dh < 10.6 else 3.15, Dh * 0.27))
             else:
                 dc_hi = 4.95 if (full_plot_house and self.D >= 16.0) else (4.65 if self.cover >= 380.0 else 4.05)
                 dc = max(st_d, min(dc_hi, Dh * 0.26))
             dc = min(dc, MAX_STAIR_AREA / max(st_w, 1.8), 4.95 if (full_plot_house and self.D >= 16.0) else (4.65 if self.cover >= 380.0 else 4.10))
         else:
             st_w = 0.0
-            dc = max(2.95, min(4.80 if (full_plot_house and self.D >= 16.0) else (4.20 if self.cover >= 380.0 else 3.95), Dh * 0.28))
+            dc_floor = 3.15 if Dh >= 10.0 else 2.95
+            dc = max(dc_floor, min(4.80 if (full_plot_house and self.D >= 16.0) else (4.20 if self.cover >= 380.0 else 3.95), Dh * 0.30))
 
         rem_d = Dh - dc
         min_rem = 5.3 if self.compact_stair else (6.15 if (self.W >= 9.0 and Dh < 9.4) else 5.8)
@@ -468,6 +499,8 @@ class ArchetypePlanner:
 
         floors_out: list[list] = []
         below_no_wet: list[tuple[float, float, float, float]] = []
+        below_courtyards: list[tuple[float, float, float, float]] = []
+        below_courtyards: list[tuple[float, float, float, float]] = []
         no_wet_types = set(UNDER) | {T.UTILITY}
 
         for li, raw_ps in enumerate(lv):
@@ -487,11 +520,17 @@ class ArchetypePlanner:
                     for (p, a0, b0, a1, b1) in placed
                     if p.type in no_wet_types
                 ]
+                below_courtyards = [
+                    (a0, b0, a1, b1)
+                    for (p, a0, b0, a1, b1) in placed
+                    if p.type is T.COURTYARD
+                ]
             else:
                 ok = self._build_upper_bands(
                     li, ps, suites, Wh, df, dc, db, v1, v2, v3,
                     st_w if multi else 0.0, vest_w, narrow_upper,
                     below_no_wet, cfg, placed,
+                    below_courtyards=below_courtyards,
                 )
                 if not ok:
                     return None
@@ -607,120 +646,158 @@ class ArchetypePlanner:
                 core_items.append((common_bath, bw, HARD_MIN_W[T.BATHROOM], 2.10))
 
         # Core Dining FIRST right beside Stair hall, THEN outer Common Bath on exterior wall!
+        # Helper for a double-height open-to-sky Courtyard + 1.35 m Atrium Verandah Gallery
+        # bridge whenever a room (Family lounge) sits to the right of the Courtyard!
+        # T.VERANDAH is a through-room (`is_through=True`, `fam_enter=True`, `is_outdoor=True`)
+        # and NOT counted as a second passage (zero '2 passages' guardrail!).
+        def _make_atrium_entry(ct_w: float, ct_min: float, ct_max: float, *, need_bridge: bool) -> tuple:
+            ct = courts.pop(0) if courts else P(T.COURTYARD, ct_w * dc, name="Courtyard", filler=True, scale=self.min_scale)
+            if need_bridge and dc >= 3.05:
+                gd = 1.25 if dc < 3.45 else 1.35
+                gal = P(T.VERANDAH, ct_w * gd, name="Atrium gallery", filler=True, scale=self.min_scale)
+                gal.fixed_d = gd
+                ct.fixed_d = dc - gd
+                return ([gal, ct], ct_w, ct_min, ct_max)
+            return (ct, ct_w, ct_min, ct_max)
+
+        # Estimate realistic Front Living area BEFORE capping Dining so Dining NEVER exceeds Living!
+        front_fixed_est = (
+            (st_w if (foyers and st_w > 0 and st_w <= 2.55) else (1.85 if foyers else 0.0))
+            + sum(2.2 for _ in verandahs)
+            + sum(3.2 for _ in garages)
+            + (3.2 if (len(beds) >= 2 and not garages and Wh >= 9.0) else 0.0)
+        )
+        liv_cap_est = min(MAX_W[T.LIVING] + (1.2 if self.cover >= 250.0 else 0.0), df * 2.05, 44.0 / max(df, 3.0))
+        liv_est_w = max(HARD_MIN_W[T.LIVING], min(liv_cap_est, max(HARD_MIN_W[T.LIVING], Wh - front_fixed_est)))
+        liv_ref = min(sum(p.area for p in livings) or 22.0, liv_est_w * df) if livings else 22.0
+
         g_core_bed = False
         if dining_p is not None:
             dn_cap_ar = dc * 1.85
-            if self.cover < 165.0:
-                liv_ref = sum(p.area for p in livings) or 22.0
-                dn_max_area = min(16.8, 0.80 * liv_ref, dining_p.area * 1.45)
-                dn_max_w = max(din_min_w + 0.1, min(MAX_W[T.DINING] + 0.2, dn_cap_ar, dn_max_area / max(dc, 2.7)))
+            if self.cover < 175.0:
+                dn_max_area = min(17.5, 0.80 * liv_ref, dining_p.area * 1.45)
+                dn_max_w = max(din_min_w + 0.1, min(MAX_W[T.DINING] + 0.1, dn_cap_ar, dn_max_area / max(dc, 2.55)))
             else:
-                dn_max_w = max(din_min_w + 0.1, min(MAX_W[T.DINING] + (1.4 if self.cover >= 240.0 else 0.3), dn_cap_ar, 22.0 / max(dc, 2.7) if self.cover < 240.0 else MAX_W[T.DINING] + 1.4))
+                dn_max_area = min(21.0, 0.82 * max(liv_ref, 22.0))
+                dn_max_w = max(din_min_w + 0.1, min(MAX_W[T.DINING] + 0.4, dn_cap_ar, dn_max_area / max(dc, 2.55)))
             dn_nat = max(din_min_w, min(dn_max_w, dining_p.area / dc))
             core_items.append((dining_p, dn_nat, din_min_w, dn_max_w))
             core_max_sum = sum(x[3] for x in core_items)
             rem_min_avail = Wh - sum(x[2] for x in core_items)
             extra_w = Wh - core_max_sum
-            # Single-storey 3BHK+ on medium plots (e.g. 40x60 G): place [Bed 3 | Corridor (mid) | Dining (ext)]
-            # so Bed 2 (Front Left), Bed 3 (Core Left), Master (Rear Left), and Common Bath ALL meet Corridor,
-            # while Living <-> Dining <-> Kitchen align on the exterior right!
+            # Single-storey 3BHK+ on medium/wide plots (e.g. 40x60 G, 50x80 G): place [Bed 3 (left exterior!) | Corridor | Dining]
+            # NEVER place a bathroom to the left of Bed 3 (that seals Bed 3 away from exterior daylight!).
             if not self.stair_on and len(beds) >= 3 and vest_p is not None and rem_min_avail >= 2.85:
-                bc_core = beds.pop(-1)
+                cand_bc = next((b for b in reversed(beds) if id(b) not in suites), beds[-1])
+                beds.remove(cand_bc)
+                bc_core = cand_bc
                 sb_core = suites.get(id(bc_core))
                 mn_bc = max(_min_w_for(bc_core, dc), 2.85)
                 if Wh - mn_bc - 1.95 - din_min_w >= 0.0:
                     g_core_bed = True
-                    mx_bc = max(mn_bc + 0.1, min(MAX_W[bc_core.type], dc * 1.65, 3.35))
-                    core_items = [
-                        (bc_core, min(mx_bc, max(mn_bc, bc_core.area / dc)), mn_bc, mx_bc),
-                        (vest_p, 1.80, 1.65, 1.88),
-                        (dining_p, max(din_min_w, min(dn_max_w, Wh - mn_bc - 1.85)), din_min_w, max(dn_max_w, Wh - mn_bc - 1.80 + 0.2)),
-                    ]
-                    rem_after_bc = Wh - sum(x[3] for x in core_items)
-                    if rem_after_bc > 0.02:
-                        if sb_core is not None and rem_after_bc >= HARD_MIN_W[T.BATHROOM]:
-                            core_items.insert(0, (sb_core, max(HARD_MIN_W[T.BATHROOM], sb_core.area / dc), HARD_MIN_W[T.BATHROOM], 2.25))
-                            rem_after_sb = Wh - sum(x[3] for x in core_items)
-                            if rem_after_sb > 0.02:
-                                dp_, dn_, dmn_, dmx_ = core_items[-1]
-                                core_items[-1] = (dp_, dn_, dmn_, dmx_ + rem_after_sb + 0.1)
-                        else:
-                            dp_, dn_, dmn_, dmx_ = core_items[-1]
-                            core_items[-1] = (dp_, dn_, dmn_, dmx_ + rem_after_bc + 0.1)
+                    mx_bc = max(mn_bc + 0.1, min(MAX_W[bc_core.type], dc * 1.65, 3.65))
+                    dn_g_cap = min(dn_max_w, dn_cap_ar)
+                    if sb_core is not None and dc >= 4.25:
+                        sb_core.fixed_d = max(1.55, min(1.75, dc - 2.60))
+                        core_items = [
+                            ([bc_core, sb_core], min(mx_bc, max(mn_bc, bc_core.area / (dc - sb_core.fixed_d))), mn_bc, mx_bc),
+                            (vest_p, 1.80, 1.65, 1.88),
+                            (dining_p, max(din_min_w, min(dn_g_cap, dining_p.area / dc)), din_min_w, dn_g_cap),
+                        ]
+                    else:
+                        if sb_core is not None:
+                            # Release suite bath back to common/rear wets so Bed 3 stays flush on left exterior wall!
+                            suites.pop(id(bc_core), None)
+                            sb_core.host = None
+                            wets.append(sb_core)
+                        core_items = [
+                            (bc_core, min(mx_bc, max(mn_bc, bc_core.area / dc)), mn_bc, mx_bc),
+                            (vest_p, 1.80, 1.65, 1.88),
+                            (dining_p, max(din_min_w, min(dn_g_cap, dining_p.area / dc)), din_min_w, dn_g_cap),
+                        ]
                 else:
                     beds.append(bc_core)
             core_max_sum = sum(x[3] for x in core_items)
             rem_min_avail = Wh - sum(x[2] for x in core_items)
             extra_w = Wh - core_max_sum
-            # If Rear would overflow with Family/Study/Guest/Kitchen on deep 5BHK villas (e.g. 50x80 5BHK S),
-            # reserve space in Core to host Family lounge alongside Dining!
+            # Whenever Family lounge joins Dining in Core, ALWAYS reserve a >= 1.85 m open-to-sky
+            # Atrium + Courtyard light-well between them whenever Wh can fit [.. | Dining | Courtyard | Family]
+            # so Dining NEVER loses NBC 10% daylight!
             rear_min_est = (
                 sum(_min_w_for(b, db) + (1.55 if id(b) in suites and db < 4.05 else 0.0) for b in beds[:-1 if (len(beds) >= 2 and not garages and Wh >= 9.0) else len(beds)])
                 + (1.55 if bath_in_rear else 0.0)
                 + sum(_min_w_for(x, db) for x in fams + others + terraces)
                 + (2.75 if utils else 2.25)
             )
-            if rear_min_est > Wh - 0.15 and extra_w < 2.55 and fams:
-                # Pull Dining width back smoothly so Core has room for Dining + Family!
-                dn_i = next((idx for idx, x in enumerate(core_items) if x[0] is dining_p), None)
-                if dn_i is not None:
-                    dp_, dn_, dmn_, dmx_ = core_items[dn_i]
-                    new_dn_mx = max(dmn_ + 0.15, min(dmx_, Wh - st_w - 1.75 - _min_w_for(fams[0], dc)))
-                    core_items[dn_i] = (dp_, min(dn_, new_dn_mx), dmn_, new_dn_mx)
-                    core_max_sum = sum(x[3] for x in core_items)
-                    extra_w = Wh - core_max_sum
+            if fams:
+                mn_fm0 = _min_w_for(fams[0], dc)
+                need_ct_fm = mn_fm0 + (1.85 if dc >= 3.05 else 0.0)
+                if extra_w < need_ct_fm and (rear_min_est > Wh - 0.15 or extra_w >= 2.55):
+                    dn_i = next((idx for idx, x in enumerate(core_items) if x[0] is dining_p), None)
+                    if dn_i is not None:
+                        other_max_w = sum(x[3] for idx, x in enumerate(core_items) if idx != dn_i)
+                        dp_, dn_, dmn_, dmx_ = core_items[dn_i]
+                        avail_dn = Wh - other_max_w - need_ct_fm
+                        if avail_dn >= dmn_ + 0.05:
+                            new_dn_mx = min(dmx_, avail_dn)
+                            core_items[dn_i] = (dp_, min(dn_, new_dn_mx), dmn_, new_dn_mx)
+                            core_max_sum = sum(x[3] for x in core_items)
+                            extra_w = Wh - core_max_sum
+                        elif rear_min_est > Wh - 0.15 and Wh - other_max_w - mn_fm0 >= dmn_ + 0.05:
+                            new_dn_mx = min(dmx_, Wh - other_max_w - mn_fm0)
+                            core_items[dn_i] = (dp_, min(dn_, new_dn_mx), dmn_, new_dn_mx)
+                            core_max_sum = sum(x[3] for x in core_items)
+                            extra_w = Wh - core_max_sum
             if extra_w >= 2.55 and rem_min_avail >= 2.50:
-                if fams and rear_min_est > Wh - 0.15 and extra_w < _min_w_for(fams[0], dc) + 1.35:
-                    fm = fams.pop(0)
-                    mn_fm = _min_w_for(fm, dc)
-                    core_items.append((fm, min(extra_w, MAX_W[T.FAMILY]), mn_fm, max(MAX_W[T.FAMILY], extra_w + 0.2)))
-                elif fams and rem_min_avail >= _min_w_for(fams[0], dc) + 1.30:
+                if fams and extra_w >= _min_w_for(fams[0], dc) + 1.80:
                     fm = fams.pop(0)
                     mn_fm = _min_w_for(fm, dc)
                     mx_fm = max(mn_fm + 0.2, min(dc * 2.08, MAX_W[T.FAMILY] + 0.6))
-                    # Always put Courtyard between Dining & Family so Dining gets real courtyard daylight!
-                    cw_av = max(1.62, extra_w - mx_fm)
-                    if extra_w - mn_fm >= 1.65:
-                        fm_w = min(mx_fm, max(mn_fm, fm.area / dc))
-                        if self.lawn_share <= 0.08:
-                            core_items.append((fm, max(fm_w, extra_w), mn_fm, max(mx_fm, extra_w + 0.4)))
-                        else:
-                            ct = courts.pop(0) if courts else P(T.COURTYARD, max(1.65, cw_av) * dc, name="Courtyard", filler=True, scale=self.min_scale)
-                            core_items.append((ct, max(1.65, min(2.35, extra_w - fm_w)), 1.60, max(2.45, extra_w - mn_fm + 0.2)))
-                            core_items.append((fm, fm_w, mn_fm, max(mx_fm, extra_w - 1.60 + 0.2)))
+                    fm_w = min(mx_fm, max(mn_fm, fm.area / dc))
+                    ct_w = max(1.85, min(2.65, extra_w - fm_w))
+                    if dc >= 3.05:
+                        core_items.append(_make_atrium_entry(ct_w, 1.80, max(2.85, extra_w - mn_fm + 0.2), need_bridge=True))
+                        core_items.append((fm, fm_w, mn_fm, max(mx_fm, extra_w - 1.80 + 0.2)))
                     else:
-                        core_items.append((fm, extra_w, mn_fm, max(mx_fm, extra_w + 0.4)))
+                        core_items.append((fm, fm_w, mn_fm, max(mx_fm, extra_w - 1.80 + 0.2)))
+                        core_items.append(_make_atrium_entry(ct_w, 1.80, max(2.85, extra_w - mn_fm + 0.2), need_bridge=False))
+                elif fams and rear_min_est > Wh - 0.15 and extra_w < _min_w_for(fams[0], dc) + 1.80:
+                    fm = fams.pop(0)
+                    mn_fm = _min_w_for(fm, dc)
+                    core_items.append((fm, min(extra_w, MAX_W[T.FAMILY]), mn_fm, max(MAX_W[T.FAMILY], extra_w + 0.2)))
                 else:
-                    # Keep Courtyard compact (<= 3.2 m) when a garden exists; on 0%-lawn full-house
-                    # plots use enclosed Family lounge so Core stays a continuous interior hub!
-                    cw = max(1.85, min(2.35, extra_w))
+                    cw = max(2.05, min(2.65, extra_w))
                     rem_ex = extra_w - cw
                     rem_ex_min = rem_min_avail - cw
                     c_max = min(3.2, dc * 2.05)
-                    if self.lawn_share <= 0.08:
-                        op = P(T.FAMILY, extra_w * dc, name="Family lounge", filler=True, scale=self.min_scale)
-                        core_items.append((op, extra_w, 2.2, max(extra_w + 0.5, dc * 2.40)))
-                    elif rem_ex >= 2.45 and rem_ex_min >= 2.45:
+                    if rem_ex >= 2.45 and rem_ex_min >= 2.45:
                         op = P(T.FAMILY, rem_ex * dc, name="Family lounge", filler=True, scale=self.min_scale)
                         mn_o = min(rem_ex_min - 0.05, 2.2)
-                        op_max = min(dc * 2.40, max(rem_ex + 0.6, MAX_W[T.FAMILY]))
-                        core_items.append((courts.pop(0) if courts else P(T.COURTYARD, cw * dc, name="Courtyard", filler=True, scale=self.min_scale), cw, 1.85, c_max))
-                        core_items.append((op, min(rem_ex, op_max), max(2.1, mn_o), max(2.2, op_max)))
+                        op_max = min(dc * 2.05, max(rem_ex + 0.6, MAX_W[T.FAMILY]))
+                        if dc >= 3.05:
+                            core_items.append(_make_atrium_entry(cw, 1.95, c_max, need_bridge=True))
+                            core_items.append((op, min(rem_ex, op_max), max(2.1, mn_o), max(2.2, op_max)))
+                        else:
+                            core_items.append((op, min(rem_ex, op_max), max(2.1, mn_o), max(2.2, op_max)))
+                            core_items.append(_make_atrium_entry(cw, 1.95, c_max, need_bridge=False))
                         rem_after_op = Wh - sum(x[3] for x in core_items)
                         if rem_after_op > 0.02:
                             if rem_after_op >= 2.6:
                                 gl = P(T.FAMILY, rem_after_op * dc, name="Garden lounge", filler=True, scale=self.min_scale)
-                                core_items.append((gl, rem_after_op, 2.2, rem_after_op + 0.5))
+                                if dc >= 3.05:
+                                    core_items.append((gl, rem_after_op, 2.2, rem_after_op + 0.5))
+                                else:
+                                    core_items.insert(len(core_items) - 1, (gl, rem_after_op, 2.2, rem_after_op + 0.5))
                             else:
-                                idx_f = len(core_items) - 1
+                                idx_f = next((ii for ii in range(len(core_items) - 1, -1, -1) if not isinstance(core_items[ii][0], list) and core_items[ii][0].type is T.FAMILY), len(core_items) - 1)
                                 fp_, fn_, fmn_, fmx_ = core_items[idx_f]
                                 core_items[idx_f] = (fp_, fn_, fmn_, fmx_ + rem_after_op + 0.1)
                     else:
-                        core_items.append((courts.pop(0) if courts else P(T.COURTYARD, cw * dc, name="Courtyard", filler=True, scale=self.min_scale), cw, 1.85, c_max))
+                        core_items.append(_make_atrium_entry(cw, 1.85, c_max, need_bridge=False))
                         rem_after_c = Wh - sum(x[3] for x in core_items)
                         if rem_after_c > 0.02:
                             dn_i = next((idx for idx, x in enumerate(core_items) if x[0] is dining_p), None)
-                            if dn_i is not None and core_items[dn_i][3] + rem_after_c <= dn_cap_ar:
+                            if dn_i is not None and core_items[dn_i][3] + rem_after_c <= dn_max_w + 0.3:
                                 dp_, dn_, dmn_, dmx_ = core_items[dn_i]
                                 core_items[dn_i] = (dp_, dn_, dmn_, dmx_ + rem_after_c + 0.05)
                             else:
@@ -728,17 +805,15 @@ class ArchetypePlanner:
                                 core_items[-1] = (cp_, cn_, cmn_, cmx_ + rem_after_c + 0.1)
             elif extra_w >= 1.25 and rem_min_avail >= 1.25:
                 dn_item = core_items[-1]
-                room_left = min(dn_cap_ar, MAX_W[T.DINING] + 0.6) - dn_item[3]
-                if self.lawn_share <= 0.08 and extra_w >= 2.25 and dn_item[0] is dining_p:
-                    # Keep Dining crisp (<= ~28 m²) on wide 0%-lawn villas by pairing a Family lounge beside it!
-                    fl = P(T.FAMILY, extra_w * dc, name="Family lounge", filler=True, scale=self.min_scale)
-                    core_items.append((fl, extra_w, 2.15, max(extra_w + 0.5, dc * 2.40)))
-                elif (room_left >= extra_w - 0.05 or self.lawn_share <= 0.08) and dn_item[0] is dining_p:
+                room_left = min(dn_cap_ar, dn_max_w) - dn_item[3]
+                if extra_w >= 1.85 and dn_item[0] is dining_p:
+                    # Open-to-sky Courtyard / Light-well at outer right of Dining (keeps Dining <= Living & daylit!)
+                    core_items.append(_make_atrium_entry(extra_w, 1.65, max(3.0, extra_w + 0.3), need_bridge=False))
+                elif room_left >= extra_w - 0.05 and dn_item[0] is dining_p:
                     new_mx = max(dn_item[3] + extra_w + 0.05, min(dn_cap_ar, dn_item[3] + extra_w + 0.05))
                     core_items[-1] = (dining_p, min(new_mx, dn_item[1] + extra_w), dn_item[2], new_mx)
                 else:
-                    ct = courts.pop(0) if courts else P(T.COURTYARD, extra_w * dc, name="Courtyard", filler=True, scale=self.min_scale)
-                    core_items.append((ct, extra_w, 1.22, max(2.8, extra_w + 0.3)))
+                    core_items.append(_make_atrium_entry(extra_w, 1.22, max(2.8, extra_w + 0.3), need_bridge=False))
             elif extra_w > 0.02:
                 dn_item = core_items[-1]
                 if dn_item[0] is dining_p:
@@ -752,10 +827,13 @@ class ArchetypePlanner:
                     core_items[v_idx] = (vp_, vn_, vmn_, min(2.05, vmx_ + rem_after_d))
                 rem_after_v = Wh - sum(x[3] for x in core_items)
                 if rem_after_v > 0.02:
-                    has_court = any(isinstance(x[0], P) and x[0].type is T.COURTYARD for x in core_items)
-                    if rem_min_avail >= 1.62 and self.lawn_share > 0.08 and not has_court:
-                        ct = courts.pop(0) if courts else P(T.COURTYARD, 1.65 * dc, name="Courtyard", filler=True, scale=self.min_scale)
-                        core_items.append((ct, max(1.65, min(rem_min_avail, 3.2)), 1.60, max(2.8, rem_after_v + 1.65)))
+                    has_court = any(
+                        (isinstance(x[0], P) and x[0].type is T.COURTYARD)
+                        or (isinstance(x[0], list) and any(p_.type is T.COURTYARD for p_ in x[0]))
+                        for x in core_items
+                    )
+                    if rem_min_avail >= 1.62 and not has_court:
+                        core_items.append(_make_atrium_entry(max(1.65, min(rem_min_avail, 3.2)), 1.60, max(2.8, rem_after_v + 1.65), need_bridge=False))
                     elif has_court and rem_after_v >= 2.1:
                         fl = P(T.FAMILY, rem_after_v * dc, name="Family lounge", filler=True, scale=self.min_scale)
                         core_items.append((fl, rem_after_v, 2.05, max(rem_after_v + 0.5, dc * 2.40)))
@@ -790,8 +868,8 @@ class ArchetypePlanner:
 
         vest_u = next(((a0, a1) for (p, a0, _, a1, _) in placed[core_start:] if p is vest_p), (st_w, st_w + vest_w))
         dining_u = next(((a0, a1) for (p, a0, _, a1, _) in placed[core_start:] if p is dining_p), None)
-        # Staircase is NOT a habitable/corridor through-space: never route Rear rooms through Staircase!
-        core_through = [(a0, a1) for (p, a0, _, a1, _) in placed[core_start:] if is_through(p.type) and p.type is not T.STAIRCASE]
+        # Staircase and Atrium Verandah Gallery are NOT valid entry hosts for Rear bedrooms/kitchens!
+        core_through = [(a0, a1) for (p, a0, _, a1, _) in placed[core_start:] if is_through(p.type) and p.type not in (T.STAIRCASE, T.VERANDAH)]
         if not core_through:
             core_through = [vest_u]
 
@@ -855,15 +933,19 @@ class ArchetypePlanner:
             fb_left: list[tuple] = []
             if fb_bath is not None and df >= 4.2:
                 fb_bath.fixed_d = max(1.50, min(1.75, df - 2.65))
-                mn_fb = max(_min_w_for(fb, df - fb_bath.fixed_d), vest_u[0] + 1.02)
+                mn_fb = max(_min_w_for(fb, df - fb_bath.fixed_d), vest_u[0] + 1.05)
                 # Order [fb_bath (top/outer), fb (bottom touching Core Corridor!)] so Bedroom touches Corridor!
-                fb_left.append(([fb_bath, fb], min(4.3, max(mn_fb, fb.area / (df - fb_bath.fixed_d))), mn_fb, 4.4))
+                fb_left.append(([fb_bath, fb], min(4.4, max(mn_fb, fb.area / (df - fb_bath.fixed_d))), mn_fb, max(4.4, mn_fb + 0.1)))
             else:
+                bath_w_pre = 0.0
                 if fb_bath is not None:
-                    fb_left.append((fb_bath, max(HARD_MIN_W[T.BATHROOM], fb_bath.area / df), HARD_MIN_W[T.BATHROOM], 2.0))
-                mn_fb = _min_w_for(fb, df)
-                fb_left.append((fb, max(mn_fb, fb.area / df), mn_fb, 4.2))
-            front_items = fb_left + front_left + [(liv_stack, min(liv_w, liv_max_w), mn_liv, max(liv_max_w, 4.6))]
+                    bath_w_pre = max(HARD_MIN_W[T.BATHROOM], min(2.0, fb_bath.area / df))
+                    fb_left.append((fb_bath, bath_w_pre, HARD_MIN_W[T.BATHROOM], 2.0))
+                mn_fb = max(_min_w_for(fb, df), max(0.0, vest_u[0] + 1.05 - bath_w_pre))
+                fb_left.append((fb, max(mn_fb, fb.area / df), mn_fb, max(4.4, mn_fb + 0.1)))
+            # Put Living DIRECTLY after Front Bedroom (never put [Foyer, Puja] between them, which
+            # traps Front Bedroom behind Puja!), and place [Foyer, Puja] to the right of Living.
+            front_items = fb_left + [(liv_stack, min(liv_w, liv_max_w), mn_liv, max(liv_max_w, 4.6))] + front_left
         else:
             front_items = list(front_left) + [(liv_stack, min(liv_w, liv_max_w), mn_liv, liv_max_w)]
             if extra_front_bed is not None:
@@ -883,9 +965,9 @@ class ArchetypePlanner:
                     else:
                         front_right.append((fb_bath, max(HARD_MIN_W[T.BATHROOM], fb_bath.area / df), HARD_MIN_W[T.BATHROOM], 2.3))
 
-        for ex in livings + verandahs + courts + garages:
+        for ex in livings + verandahs + ([] if self.stair_on else courts) + garages:
             mn_e = _min_w_for(ex, df)
-            mx_e = 3.8 if ex.type in (T.VERANDAH, T.COURTYARD) else MAX_W.get(ex.type, 5.4)
+            mx_e = 2.35 if ex.type is T.VERANDAH else (3.6 if ex.type is T.COURTYARD else MAX_W.get(ex.type, 5.4))
             front_right.append((ex, max(mn_e, min(mx_e, ex.area / df)), mn_e, max(mn_e + 0.2, mx_e)))
         if pujas:
             pj = pujas.pop(0)
@@ -991,15 +1073,15 @@ class ArchetypePlanner:
                     rear_left.append(([b, sb], min(3.85 if not self.stair_on else 5.2, w_unit), mn_b2, min(4.1 if not self.stair_on else MAX_W[b.type], MAX_W[b.type])))
                 else:
                     mn_sb = min(2.05, mn_bath_rear) if Wh >= sum(HARD_MIN_W[x.type] for x in beds) + mn_bath_rear + 3.0 else HARD_MIN_W[T.BATHROOM]
-                    if db >= 4.4:
-                        sb_d = max(2.15, min(2.95, sb.area / 1.95))
+                    if db >= 3.75:
+                        sb_d = max(2.10, min(2.65, sb.area / 1.95))
                         dr_d = db - sb_d
-                        if dr_d >= 1.35:
+                        if dr_d >= 1.25:
                             sb.fixed_d = sb_d
-                            dr = P(T.WARDROBE, 2.05 * dr_d, name="Dressing", filler=True, scale=self.min_scale)
+                            dr = P(T.WARDROBE, 2.00 * dr_d, name="Dressing", filler=True, scale=self.min_scale)
                             dr.host = b
                             dr.fixed_d = dr_d
-                            rear_left.append(([dr, sb], 2.05, max(HARD_MIN_W[T.BATHROOM], 1.75), 2.30))
+                            rear_left.append(([dr, sb], 2.00, max(HARD_MIN_W[T.BATHROOM], 1.65), 2.25))
                         else:
                             rear_left.append((sb, max(mn_sb, min(2.2, sb.area / db)), mn_sb, 2.3))
                     else:
@@ -1009,10 +1091,13 @@ class ArchetypePlanner:
                 rear_left.append((b, max(mn_b, b.area / db), mn_b, MAX_W[b.type]))
 
         # Common bath in Rear (only when Core was too narrow): place under Vestibule!
+        # Keep Common Bath trim (<= 1.85 m wide on deep bands) so it opens directly off Corridor,
+        # vents directly to the rear exterior wall, and never creates a trapped verandah!
         if bath_in_rear and common_bath is not None:
-            mn_cb = min(2.05, mn_bath_rear) if Wh >= sum(x[2] for x in rear_left) + mn_bath_rear + 3.0 else HARD_MIN_W[T.BATHROOM]
-            bw = max(mn_cb, min(2.15, common_bath.area / db))
-            rear_left.append((common_bath, bw, mn_cb, 2.25))
+            mn_cb = min(1.85, mn_bath_rear) if Wh >= sum(x[2] for x in rear_left) + mn_bath_rear + 3.0 else HARD_MIN_W[T.BATHROOM]
+            mx_cb = 1.85 if db >= 4.0 else 1.98
+            bw = max(mn_cb, min(mx_cb, common_bath.area / db))
+            rear_left.append((common_bath, bw, mn_cb, max(mn_cb + 0.08, mx_cb)))
 
         for op in fams + others + terraces:
             mn_o = _min_w_for(op, db)
@@ -1063,25 +1148,27 @@ class ArchetypePlanner:
             return False
 
         # Never append fillers AFTER Kitchen (`rear_items.append` sealed Kitchen away from
-        # the exterior wall!). Insert excess bays at the left (`pos=0`).
+        # the exterior wall!), and NEVER invent non-through rooms (`Library`, `Home gym`) as
+        # anonymous fillers (they cause `Home gym passes through Library`!). Use through-rooms
+        # (`Family lounge`) + outdoor `Garden verandah` so Rear always stays 100% walkable.
         rear_max = sum(x[3] for x in rear_items)
         excess = Wh - rear_max
         if excess >= 2.6:
             if excess > 6.0:
-                fam_w = min(5.6, excess * 0.45)
+                fam_w = min(5.6, excess * 0.50)
                 rem_w = excess - fam_w
                 fam = P(T.FAMILY, fam_w * db, name="Family lounge", filler=True, scale=self.min_scale)
                 rear_items.insert(0, (fam, fam_w, 2.6, 5.8))
                 if rem_w >= 5.2:
-                    lib_w = min(4.6, rem_w * 0.5)
-                    gym_w = rem_w - lib_w
-                    lib = P(T.LIBRARY, lib_w * db, name="Library", filler=True, scale=self.min_scale)
-                    gym = P(T.GYM, gym_w * db, name="Home gym", filler=True, scale=self.min_scale)
-                    rear_items.insert(0, (lib, lib_w, 2.4, 5.0))
-                    rear_items.insert(0, (gym, gym_w, 2.4, max(5.2, gym_w + 0.5)))
+                    g1_w = min(4.8, rem_w * 0.5)
+                    g2_w = rem_w - g1_w
+                    g1 = P(T.FAMILY, g1_w * db, name="Garden lounge", filler=True, scale=self.min_scale)
+                    g2 = P(T.VERANDAH, g2_w * db, name="Garden verandah", filler=True, scale=self.min_scale)
+                    rear_items.insert(0, (g1, g1_w, 2.4, 5.2))
+                    rear_items.insert(0, (g2, g2_w, 1.8, max(5.4, g2_w + 0.5)))
                 else:
-                    lib = P(T.LIBRARY, rem_w * db, name="Library", filler=True, scale=self.min_scale)
-                    rear_items.insert(0, (lib, rem_w, 2.4, max(5.4, rem_w + 0.6)))
+                    g1 = P(T.VERANDAH, rem_w * db, name="Garden verandah", filler=True, scale=self.min_scale)
+                    rear_items.insert(0, (g1, rem_w, 1.8, max(5.4, rem_w + 0.6)))
             else:
                 fam = P(T.FAMILY, excess * db, name="Family lounge", filler=True, scale=self.min_scale)
                 rear_items.insert(0, (fam, min(excess, 5.4), 2.6, max(5.6, excess + 0.5)))
@@ -1135,10 +1222,14 @@ class ArchetypePlanner:
             kit_ok = True
             kit_din = True
             kit_ext_ok = True
+            kit_no_stair = True
             for (p, a0, _, a1, _) in tp:
                 if p.type is T.KITCHEN:
-                    # Kitchen MUST open onto Dining / Family / Stair hall (core_through), NEVER trapped under Staircase!
+                    # Kitchen MUST open onto Dining / Family / Stair hall (core_through), NEVER sit under Staircase!
                     kit_ok = _ov_spans(a0, a1, core_through) >= 1.02
+                    if st_w > 0:
+                        st_ov = max(0.0, min(a1, st_w) - max(a0, 0.0))
+                        kit_no_stair = st_ov < 0.98
                     if dining_u is not None:
                         kit_din = (min(a1, dining_u[1]) - max(a0, dining_u[0])) >= 1.02
                     if db >= 3.80 and any(p2.type is T.UTILITY for (p2, *_) in tp):
@@ -1156,7 +1247,7 @@ class ArchetypePlanner:
             if bath_in_rear and common_bath is not None:
                 cb_box = next(((a0, a1) for (p, a0, _, a1, _) in tp if p is common_bath), None)
                 cb_ov = (min(cb_box[1], vest_u[1]) - max(cb_box[0], vest_u[0])) if cb_box else 0.0
-                # Common bath MUST touch Corridor (vest_u) directly, NEVER Staircase / Family / Kitchen!
+                # Common bath (or its stacked Wash lobby alcove) MUST touch Corridor (vest_u) directly!
                 cb_ok = cb_ov >= 1.02
             # Non-through study/library/gym/puja should reach core_through (or an already-legal Family in Rear!)
             legal_rear_fam = [(a0, a1) for (p, a0, _, a1, _) in tp if p.type is T.FAMILY and _ov_spans(a0, a1, core_through) >= 1.02]
@@ -1165,7 +1256,7 @@ class ArchetypePlanner:
                 for (p, a0, _, a1, _) in tp
                 if not p.filler and p.type not in (BEDS | WET | {T.KITCHEN, T.UTILITY})
             )
-            return (kit_ext_ok, kit_ok, fam_ok, bed_ok, cb_ok, other_ok, kit_din, round(cb_ov, 2))
+            return (kit_ext_ok, kit_ok and kit_no_stair, fam_ok, bed_ok, cb_ok, other_ok, kit_din, round(cb_ov, 2))
 
         tp0: list = []
         if self._tile_h(rear_items, 0.0, 0.0, Wh, v1, tp0):
@@ -1298,6 +1389,7 @@ class ArchetypePlanner:
         below_no_wet: list[tuple[float, float, float, float]],
         cfg: ArchConfig,
         placed: list,
+        below_courtyards: list[tuple[float, float, float, float]] | None = None,
     ) -> bool:
         """Assemble Upper Floor with ZERO 14 m² corridors and 100% through-room hub!
 
@@ -1367,28 +1459,64 @@ class ArchetypePlanner:
         core_items.append((lob_p, lob_w, 1.30, lob_max))
 
         rem_core = Wh - st_w - lob_w
-        # NEVER put two habitable rooms (Upper lounge + Family sitting) side-by-side horizontally
-        # in Core, which traps the inner room with zero daylight! Instead pair a single well-lit
-        # Upper Lounge (<= dc * 2.08) with an open Terrace so every room gets real light & air.
-        # Keep Upper Lounge <= dc * 1.92 (never drifts past 2.2:1 even after minor band adjustments!)
-        if rem_core >= 2.12:
-            # On large villas (cover >= 220 m²), keep Upper Lounge <= dc * 3.15 (never > 3.5:1 slot!)
-            # and if remaining core is wide, add a second through-room (Family sitting) beside it so
-            # side wings (Home Theatre, Library, Study) stay directly connected to the hub!
-            max_ul = min(dc * 3.15, Wh * 0.62) if (self.cover >= 350.0 and Wh >= 20.0) else (min(12.2, dc * 2.85) if (self.cover >= 220.0 and Wh >= 13.5) else min(7.6, dc * 1.92))
+        # Mirror any ground-floor Core Courtyard vertically as an open-to-sky double-height
+        # Atrium Void (T.COURTYARD), paired with a 1.35 m Upper Gallery bridge (T.LOBBY)
+        # whenever a room sits to its right — ZERO roofed courtyards, ZERO blocked rooms,
+        # and >15% NBC daylight on Upper Lounge!
+        core_below_ct = [
+            (cu0, cb0, cu1, cb1) for (cu0, cb0, cu1, cb1) in (below_courtyards or [])
+            if cb0 >= v1 - 0.15 and cb1 <= v2 + 0.15 and (cu1 - cu0) >= 1.2
+        ]
+        if core_below_ct:
+            cu0, cb0, cu1, cb1 = sorted(core_below_ct, key=lambda s: s[0])[0]
+            ct_w = cu1 - cu0
+            ct_d_below = cb1 - cb0
+            left_span = max(0.0, cu0 - (st_w + lob_w))
+            right_span = max(0.0, Wh - cu1)
+            if left_span >= 2.05:
+                ul_l = fams.pop(0) if fams else P(T.FAMILY, left_span * dc, name="Upper lounge", filler=True, scale=self.min_scale)
+                core_items.append((ul_l, left_span, left_span, left_span))
+            elif left_span > 0.05:
+                core_items[-1] = (lob_p, lob_w + left_span, lob_w + left_span, lob_w + left_span)
+            gal_d = dc - ct_d_below
+            if gal_d >= 1.22 and abs(cb0 - v1) < 0.15:
+                gal_u = P(T.VERANDAH, ct_w * gal_d, name="Upper gallery", filler=True, scale=self.min_scale)
+                gal_u.fixed_d = gal_d
+                ct_up = P(T.COURTYARD, ct_w * ct_d_below, name="Courtyard void", filler=True, scale=self.min_scale)
+                ct_up.fixed_d = ct_d_below
+                core_items.append(([gal_u, ct_up], ct_w, ct_w, ct_w))
+            else:
+                ct_up = P(T.COURTYARD, ct_w * dc, name="Courtyard void", filler=True, scale=self.min_scale)
+                core_items.append((ct_up, ct_w, ct_w, ct_w))
+            if right_span >= 2.1:
+                ul_r = fams.pop(0) if fams else P(T.FAMILY, right_span * dc, name="Family lounge", filler=True, scale=self.min_scale)
+                core_items.append((ul_r, right_span, right_span, right_span))
+            elif right_span >= 1.2:
+                tr_r = P(T.TERRACE, right_span * dc, name="Terrace", filler=True, scale=self.min_scale)
+                core_items.append((tr_r, right_span, right_span, right_span))
+            elif right_span > 0.02:
+                if isinstance(core_items[-1][0], list):
+                    core_items[-1] = (core_items[-1][0], ct_w + right_span, ct_w + right_span, ct_w + right_span)
+                else:
+                    core_items[-1] = (ct_up, ct_w + right_span, ct_w + right_span, ct_w + right_span)
+        elif rem_core >= 2.12:
+            # Keep Upper Lounge <= dc * 1.95 (never drifts into a 2.9:1 windowless bowling alley!)
+            max_ul = min(7.6, dc * 1.95)
             if fams:
                 fm = fams.pop(0)
                 if rem_core > max_ul + 1.25:
                     fm_w = min(max_ul, max(3.0, fm.area / max(dc, 2.8)))
                     ex_rc = rem_core - fm_w
                     core_items.append((fm, fm_w, 2.4, max_ul))
-                    if ex_rc >= 3.2 and (self.cover >= 220.0 or len(others) > 0):
-                        ul2_w = min(ex_rc, dc * 2.60)
+                    if ex_rc >= 4.2 and dc >= 3.45:
+                        gal_u = P(T.VERANDAH, 2.0 * 1.35, name="Upper gallery", filler=True, scale=self.min_scale)
+                        gal_u.fixed_d = 1.35
+                        ct_u = P(T.COURTYARD, 2.0 * (dc - 1.35), name="Atrium void", filler=True, scale=self.min_scale)
+                        ct_u.fixed_d = dc - 1.35
+                        core_items.append(([gal_u, ct_u], 2.0, 1.85, 2.4))
+                        ul2_w = ex_rc - 2.0
                         ul2 = P(T.FAMILY, ul2_w * dc, name="Family lounge", filler=True, scale=self.min_scale)
-                        core_items.append((ul2, ul2_w, 2.2, max(2.4, ul2_w)))
-                        if ex_rc - ul2_w >= 1.25:
-                            tr_u = P(T.TERRACE, (ex_rc - ul2_w) * dc, name="Terrace", filler=True, scale=self.min_scale)
-                            core_items.append((tr_u, ex_rc - ul2_w, 1.25, max(4.8, ex_rc - ul2_w + 0.5)))
+                        core_items.append((ul2, ul2_w, 2.2, max(2.4, ul2_w + 0.3)))
                     else:
                         tr_u = P(T.TERRACE, ex_rc * dc, name="Terrace", filler=True, scale=self.min_scale)
                         core_items.append((tr_u, ex_rc, 1.25, max(4.8, ex_rc + 0.5)))
@@ -1399,13 +1527,15 @@ class ArchetypePlanner:
                 ex_rc = rem_core - ul_w
                 ul = P(T.FAMILY, ul_w * dc, name="Upper lounge", filler=True, scale=self.min_scale)
                 core_items.append((ul, ul_w, 2.4, max_ul))
-                if ex_rc >= 3.2 and (self.cover >= 220.0 or len(others) > 0):
-                    ul2_w = min(ex_rc, dc * 2.60)
+                if ex_rc >= 4.2 and dc >= 3.45:
+                    gal_u = P(T.VERANDAH, 2.0 * 1.35, name="Upper gallery", filler=True, scale=self.min_scale)
+                    gal_u.fixed_d = 1.35
+                    ct_u = P(T.COURTYARD, 2.0 * (dc - 1.35), name="Atrium void", filler=True, scale=self.min_scale)
+                    ct_u.fixed_d = dc - 1.35
+                    core_items.append(([gal_u, ct_u], 2.0, 1.85, 2.4))
+                    ul2_w = ex_rc - 2.0
                     ul2 = P(T.FAMILY, ul2_w * dc, name="Family lounge", filler=True, scale=self.min_scale)
-                    core_items.append((ul2, ul2_w, 2.2, max(2.4, ul2_w)))
-                    if ex_rc - ul2_w >= 1.25:
-                        tr_u = P(T.TERRACE, (ex_rc - ul2_w) * dc, name="Terrace", filler=True, scale=self.min_scale)
-                        core_items.append((tr_u, ex_rc - ul2_w, 1.25, max(4.8, ex_rc - ul2_w + 0.5)))
+                    core_items.append((ul2, ul2_w, 2.2, max(2.4, ul2_w + 0.3)))
                 else:
                     tr_u = P(T.TERRACE, ex_rc * dc, name="Terrace", filler=True, scale=self.min_scale)
                     core_items.append((tr_u, ex_rc, 1.25, max(4.8, ex_rc + 0.5)))
@@ -1426,7 +1556,7 @@ class ArchetypePlanner:
         if not self._tile_h(core_items, 0.0, v1, Wh, v2, placed):
             return False
         lob_u = next(((a0, a1) for (p, a0, _, a1, _) in placed[core_start:] if p is lob_p), (st_w, st_w + lob_w))
-        core_through = [(a0, a1) for (p, a0, _, a1, _) in placed[core_start:] if is_through(p.type) and p.type is not T.STAIRCASE]
+        core_through = [(a0, a1) for (p, a0, _, a1, _) in placed[core_start:] if is_through(p.type) and p.type not in (T.STAIRCASE, T.VERANDAH)]
         if not core_through:
             core_through = [lob_u]
 
@@ -1445,7 +1575,7 @@ class ArchetypePlanner:
                 + sum(_min_w_for(ex, bd) for ex in band_extras)
                 + sum(HARD_MIN_W[cb.type] for cb in band_wets)
             )
-            stack_suite = (bd >= 4.05 and bd - 1.55 >= 2.50) and horiz_band_min > Wh - 0.1
+            stack_suite = (bd >= 3.92 and bd - 1.50 >= 2.42) and horiz_band_min > Wh - 0.1
 
             def _make_entries(order_beds: list[P], flip_first_suite: bool, flip_other_suite: bool, attach_bal_idx: int | None = 0) -> tuple[list[tuple], P | None]:
                 bal_rem = bal_p
@@ -1486,7 +1616,7 @@ class ArchetypePlanner:
                         need_over = st_w + 1.02
                         if len(order_beds) < 2 or Wh >= need_over + 2.75:
                             mn_b = max(mn_b, need_over)
-                    area_boost = 1.36 if is_mas else 1.0
+                    area_boost = 1.46 if is_mas else 1.0
                     bed_w = max(mn_b, (b.area * area_boost) / max(bd_eff, 2.4))
                     max_bw = max(mn_b + 0.25, min(cap_b, bd_eff * 1.64, cap_a_b / max(bd_eff, 2.7)))
                     bed_spec: P | list[P] = [b_bal, b] if b_bal is not None else b
@@ -1494,17 +1624,17 @@ class ArchetypePlanner:
 
                     if sb is not None:
                         mn_sb = mn_bath_d if Wh >= sum(HARD_MIN_W[x.type] for x in order_beds) + mn_bath_d + 1.0 else HARD_MIN_W[T.BATHROOM]
-                        if bd >= 4.4:
-                            # Deep band (>= 4.4 m): pair attached Bathroom with Dressing/Walk-in Wardrobe
-                            # so Bathroom stays a luxury 2.0 x 2.8 m (~1.4:1) and NEVER stretches to a 4.8:1 slot!
-                            sb_d = max(2.15, min(2.95, sb.area / 1.95))
+                        if bd >= 3.75:
+                            # Deep band (>= 3.75 m): pair attached Bathroom with Dressing/Walk-in Wardrobe
+                            # so Bathroom stays a crisp 1.95 x 2.55 m (~5.0 m²) and NEVER bloats to 8-12 m²!
+                            sb_d = max(2.10, min(2.65, sb.area / 1.95))
                             dr_d = bd - sb_d
-                            if dr_d >= 1.35:
+                            if dr_d >= 1.25:
                                 sb.fixed_d = sb_d
-                                dr = P(T.WARDROBE, 2.05 * dr_d, name="Dressing", filler=True, scale=self.min_scale)
+                                dr = P(T.WARDROBE, 2.00 * dr_d, name="Dressing", filler=True, scale=self.min_scale)
                                 dr.host = b
                                 dr.fixed_d = dr_d
-                                bath_entry = ([sb, dr] if is_front else [dr, sb], 2.05, max(HARD_MIN_W[T.BATHROOM], 1.75), 2.35)
+                                bath_entry = ([sb, dr] if is_front else [dr, sb], 2.00, max(HARD_MIN_W[T.BATHROOM], 1.65), 2.25)
                             else:
                                 bw = max(mn_sb, min(2.15, sb.area / bd))
                                 bath_entry = (sb, bw, mn_sb, 2.25)
@@ -1530,20 +1660,21 @@ class ArchetypePlanner:
                     bal_left.fixed_d = None
                     bal_left.host = None
                 for cb in band_wets:
-                    if bd >= 4.4 and band_beds:
-                        # Deep upper band (>= 4.4 m): pair standalone Bathroom (Core edge, 2.6–2.95 m)
-                        # with an exterior Balcony opening off the adjacent Bedroom! That keeps the
-                        # Bathroom a crisp ~2.0 x 2.8 m (~1.4:1, NEVER a 4.8:1 slot!) and gives the
-                        # Bathroom real open-air ventilation onto the Balcony!
-                        cb_d = max(2.20, min(2.95, cb.area / 1.95))
+                    if bd >= 3.75 and band_beds:
+                        # Deep upper band (>= 3.75 m): pair standalone Bathroom (Core edge, 2.15-2.65 m)
+                        # with an exterior Balcony opening off an adjacent Bedroom! Keeps Bath ~5 m²
+                        # AND gives the Bathroom real open-air ventilation onto the Balcony!
+                        cb_d = max(2.15, min(2.65, cb.area / 1.95))
                         bal_d = bd - cb_d
-                        if bal_d >= 1.35:
+                        if bal_d >= 1.25:
                             cb.fixed_d = cb_d
                             bal_cb = P(T.BALCONY, 1.95 * bal_d, name="Balcony", filler=True, scale=self.min_scale)
                             bal_cb.fixed_d = bal_d
-                            bal_cb.host = band_beds[0]
+                            # Leave host=None so bal_cb connects cleanly to whichever adjacent Bedroom
+                            # shares a >= 1.02 m wall (never routing through a second room or Dressing!).
+                            bal_cb.host = None
                             mn_cb = max(HARD_MIN_W[cb.type], 1.60)
-                            mx_cb = 2.30
+                            mx_cb = 2.25
                             items.append(([bal_cb, cb] if is_front else [cb, bal_cb], max(mn_cb, min(mx_cb, cb.area / cb_d)), mn_cb, mx_cb))
                             continue
                     mn_cb = max(mn_bath_d, round(bd / 2.85 + 0.02, 2)) if (bd > 4.4 and Wh >= sum(x[2] for x in items) + bd / 2.85) else (mn_bath_d if Wh >= sum(x[2] for x in items) + mn_bath_d else HARD_MIN_W[cb.type])
@@ -1585,8 +1716,17 @@ class ArchetypePlanner:
                 cb_on_core = all(_ov_spans(a0, a1, core_through) >= 1.02 for (p, a0, _, a1, _) in tp if p.type in WET and p.host is None)
                 all_bal_ok = all(
                     (
-                        (_ov_spans(a0, a1, core_through) >= 1.02)
-                        or any(q.type in BEDS and (min(a1, qa1) - max(a0, qa0) >= 1.02 or abs(qa1 - a0) < 0.02 or abs(a1 - qa0) < 0.02) for (q, qa0, _, qa1, _) in tp)
+                        (
+                            ((is_front and abs(b0 - b_v0) < 0.05) or (not is_front and abs(b1 - b_v1) < 0.05))
+                            and _ov_spans(a0, a1, core_through) >= 1.02
+                        )
+                        or any(
+                            q.type in BEDS and (
+                                ((abs(qb1 - b0) < 0.05 or abs(b1 - qb0) < 0.05) and (min(a1, qa1) - max(a0, qa0) >= 1.02))
+                                or ((abs(qa1 - a0) < 0.05 or abs(a1 - qa0) < 0.05) and (min(b1, qb1) - max(b0, qb0) >= 1.02))
+                            )
+                            for (q, qa0, qb0, qa1, qb1) in tp
+                        )
                     )
                     and not (
                         st_w > 0
@@ -1725,7 +1865,7 @@ class ArchetypePlanner:
         f_extras: list[P] = []
         r_extras: list[P] = []
         for ex in fams + others:
-            if len(front_beds) + len(f_extras) <= len(rear_beds) + len(r_extras):
+            if len(front_beds) + len(f_extras) + len(balconies) <= len(rear_beds) + len(r_extras):
                 f_extras.append(ex)
             else:
                 r_extras.append(ex)
@@ -1775,6 +1915,27 @@ class ArchetypePlanner:
         if self.cover >= 190.0:
             f_tp = _drop_touching_filler_terrace(f_tp)
             r_tp = _drop_touching_filler_terrace(r_tp)
+        def _bind_balcony_hosts(tp_band: list) -> None:
+            for (p, a0, b0, a1, b1) in tp_band:
+                if p.type is T.BALCONY and p.filler and p.host is None:
+                    best_q = None
+                    best_ov = 0.0
+                    for (q, qa0, qb0, qa1, qb1) in tp_band:
+                        if q.type not in BEDS:
+                            continue
+                        ov = 0.0
+                        if abs(qa1 - a0) < 0.05 or abs(a1 - qa0) < 0.05:
+                            ov = max(0.0, min(b1, qb1) - max(b0, qb0))
+                        elif abs(qb1 - b0) < 0.05 or abs(b1 - qb0) < 0.05:
+                            ov = max(0.0, min(a1, qa1) - max(a0, qa0))
+                        if ov >= 1.02 and ov > best_ov:
+                            best_ov = ov
+                            best_q = q
+                    if best_q is not None:
+                        p.host = best_q
+
+        _bind_balcony_hosts(f_tp)
+        _bind_balcony_hosts(r_tp)
         placed.extend(f_tp)
         placed.extend(r_tp)
         return True
@@ -1820,6 +1981,7 @@ class ArchetypePlanner:
 
         floors_out: list[list] = []
         below_no_wet: list[tuple[float, float, float, float]] = []
+        below_courtyards: list[tuple[float, float, float, float]] = []
 
         for li, raw_ps in enumerate(lv):
             ps = list(raw_ps)
@@ -1901,17 +2063,24 @@ class ArchetypePlanner:
                     chunk_w = ex_mw / n_mid
                     mid_cycle = [
                         (T.FAMILY, "Family lounge"),
-                        (T.COURTYARD, "Courtyard"),
+                        (T.COURTYARD if (not multi or dc >= 3.45) else T.FAMILY, "Courtyard" if (not multi or dc >= 3.45) else "Garden lounge"),
                         (T.STUDY, "Study"),
                         (T.FAMILY, "Garden lounge"),
                     ]
                     for ci in range(n_mid):
                         if n_mid == 1 and ex_mw < 2.1:
-                            mt, mn = T.COURTYARD, "Courtyard"
+                            mt, mn = (T.COURTYARD, "Courtyard") if (not multi or dc >= 3.45) else (T.FAMILY, "Lounge")
                         else:
                             mt, mn = mid_cycle[ci % len(mid_cycle)]
-                        fm_m = P(mt, chunk_w * dc, name=mn, filler=True, scale=self.min_scale)
-                        mid_items.append((fm_m, chunk_w, min(1.30, chunk_w), max(chunk_w + 0.4, 4.6)))
+                        if mt is T.COURTYARD and multi and dc >= 3.45:
+                            gal_m = P(T.VERANDAH, chunk_w * 1.35, name="Atrium gallery", filler=True, scale=self.min_scale)
+                            gal_m.fixed_d = 1.35
+                            ct_m = P(T.COURTYARD, chunk_w * (dc - 1.35), name="Courtyard", filler=True, scale=self.min_scale)
+                            ct_m.fixed_d = dc - 1.35
+                            mid_items.append(([gal_m, ct_m], chunk_w, min(1.30, chunk_w), max(chunk_w + 0.4, 4.6)))
+                        else:
+                            fm_m = P(mt, chunk_w * dc, name=mn, filler=True, scale=self.min_scale)
+                            mid_items.append((fm_m, chunk_w, min(1.30, chunk_w), max(chunk_w + 0.4, 4.6)))
                 else:
                     mid_items.append((P(T.CORRIDOR, rem_mid * dc, name="Stair hall", scale=self.min_scale), rem_mid, 1.25, max(1.88, rem_mid)))
                 if not self._tile_h(mid_items, 0.0, v1, priv_w, v2, placed):
@@ -1976,11 +2145,13 @@ class ArchetypePlanner:
                     return None
 
                 below_no_wet = [(a0, b0, a1, b1) for (p, a0, b0, a1, b1) in placed if p.type in (set(UNDER) | {T.UTILITY})]
+                below_courtyards = [(a0, b0, a1, b1) for (p, a0, b0, a1, b1) in placed if p.type is T.COURTYARD]
             else:
                 vest_w = min(2.0, max(1.4, priv_w - st_w))
                 ok = self._build_upper_bands(
                     li, ps, suites, Wh, df, dc, db, v1, v2, v3,
                     st_w, vest_w, narrow_upper, below_no_wet, cfg, placed,
+                    below_courtyards=below_courtyards,
                 )
                 if not ok:
                     return None
@@ -2007,22 +2178,28 @@ class ArchetypePlanner:
         (with rotated stair option when `Dh < 6.75`), ZERO hotel corridors, and 100% stacked stair!
         """
         multi = len(lv) > 1 and self.stair_on
-        if Wh < 4.4 or Dh < 4.95 or len(lv) > 4:
+        if Wh < 4.4 or Dh < 4.20 or len(lv) > 4:
             return None
         tight = self.compact_stair or Wh < 7.6 or Dh < 7.6
         if multi and cfg.stair_rot:
             if Wh < 5.4:
                 return None
-            st_w = self.st_rot_w if (not self.compact_stair and Wh >= 9.0) else (3.25 if (tight and Wh < 8.0) else self.st_rot_w)
-            st_d = self.st_rot_d if (not self.compact_stair and Wh >= 9.0) else (1.95 if Dh < 5.6 else 2.00 if tight else self.st_rot_d)
+            st_w = (
+                3.10 if Dh < 5.6
+                else 3.25 if (tight and Wh < 8.0)
+                else self.st_rot_w
+            )
+            st_d = self.st_rot_d if (not self.compact_stair and Wh >= 9.0 and Dh >= 5.6) else (1.85 if Dh < 5.0 else 1.95 if Dh < 5.6 else 2.00 if tight else self.st_rot_d)
             if Dh >= 7.25 and not tight:
                 db = max(st_d, min(Dh - 3.62, Dh * 0.49))
+            elif Dh < 5.0:
+                db = max(st_d, min(Dh - 2.15, Dh * 0.49))
             elif Dh < 5.6:
                 db = max(st_d, min(Dh - 2.42, Dh * 0.49))
             else:
                 db = max(st_d, min(Dh - 2.80, Dh * 0.49))
             df = Dh - db
-            min_band = 2.40 if Dh < 5.6 else 2.75
+            min_band = 2.05 if Dh < 5.0 else (2.40 if Dh < 5.6 else 2.75)
             if df < min_band or db < min_band:
                 return None
         else:
@@ -2040,6 +2217,7 @@ class ArchetypePlanner:
 
         floors_out: list[list] = []
         below_no_wet: list[tuple[float, float, float, float]] = []
+        below_courtyards: list[tuple[float, float, float, float]] = []
         no_wet_types = set(UNDER) | {T.UTILITY}
 
         for li, raw_ps in enumerate(lv):
@@ -2122,7 +2300,13 @@ class ArchetypePlanner:
                 mn_k = _min_w_for(kit, db, compact=tight)
                 beds_min = sum(_min_w_for(b, db, compact=tight) for b in beds)
                 if cb is not None:
-                    if not beds and (db >= 3.25 or Wh - st_w - mn_k < 1.25 + HARD_MIN_W[T.BATHROOM]):
+                    # Vertically stacking [Corridor (1.22m), Bath (1.55m)] needs db >= 2.80 m!
+                    # On shallow East/West plots (e.g. 25x35 E, 25x40 E where db ~ 2.55 m and Wh >= 10 m),
+                    # lay [Stair | Corridor | Common Bath | Kitchen] cleanly side-by-side!
+                    if db < 2.82 and Wh - st_w - mn_k - beds_min >= 1.25 + HARD_MIN_W[T.BATHROOM]:
+                        r_items.append((P(T.CORRIDOR, 1.35 * db, name="Stair hall", scale=self.min_scale), 1.35, 1.22, 1.85))
+                        r_items.append((cb, max(HARD_MIN_W[T.BATHROOM], cb.area / db), HARD_MIN_W[T.BATHROOM], 2.20))
+                    elif not beds and db >= 2.82 and (db >= 3.25 or Wh - st_w - mn_k < 1.25 + HARD_MIN_W[T.BATHROOM]):
                         # Stack Corridor (top, meeting Living & Dining & Kitchen & Stair) over Common Bath
                         # so Bath NEVER sits between Corridor and Kitchen, while keeping Corridor ~1.9 m²!
                         vw = 1.56
@@ -2133,11 +2317,14 @@ class ArchetypePlanner:
                         # Put Corridor right after Stair, then Bath, Bed, Kitchen (if Bath touches Corridor & Bed reaches Bath/Kitchen)!
                         r_items.append((P(T.CORRIDOR, 1.35 * db, name="Stair hall", scale=self.min_scale), 1.35, 1.22, 1.75))
                         r_items.append((cb, max(HARD_MIN_W[T.BATHROOM], cb.area / db), HARD_MIN_W[T.BATHROOM], 2.15))
-                    else:
+                    elif db >= 2.82:
                         vw = max(HARD_MIN_W[T.BATHROOM], 1.55)
                         vp = P(T.CORRIDOR, vw * 1.25, name="Stair hall", scale=self.min_scale)
                         vp.fixed_d = max(1.22, db - max(1.65, min(2.1, cb.area / vw)))
                         r_items.append(([vp, cb], vw, HARD_MIN_W[T.BATHROOM], 1.85))
+                    else:
+                        r_items.append((P(T.CORRIDOR, 1.30 * db, name="Stair hall", scale=self.min_scale), 1.30, 1.20, 1.75))
+                        r_items.append((cb, max(HARD_MIN_W[T.BATHROOM], cb.area / db), HARD_MIN_W[T.BATHROOM], 2.15))
                 elif multi or beds or utils:
                     if not beds and db >= 2.85:
                         vw = 1.50
@@ -2164,6 +2351,11 @@ class ArchetypePlanner:
                         if sb is not None:
                             r_items.append((sb, max(HARD_MIN_W[T.BATHROOM], sb.area / db), HARD_MIN_W[T.BATHROOM], 2.1))
                 for ex in others + wets:
+                    # Never trap an open-to-sky Courtyard underneath Level 1 enclosed bedrooms in compact_2band!
+                    if multi and ex.type is T.COURTYARD:
+                        ex.type = T.VERANDAH
+                        if "Courtyard" in (ex.name or ""):
+                            ex.name = "Garden Verandah"
                     mn_e = _min_w_for(ex, db, compact=tight)
                     r_items.append((ex, max(mn_e, ex.area / db), mn_e, MAX_W.get(ex.type, 4.2)))
 
@@ -2193,6 +2385,9 @@ class ArchetypePlanner:
                 elif rem_r0 >= 1.35:
                     st_r0 = P(T.STORE, rem_r0 * db, name="Store", filler=True, scale=self.min_scale)
                     r_items.insert(min(2, len(r_items) - 1), (st_r0, rem_r0, 1.30, max(2.4, rem_r0 + 0.3)))
+                elif rem_r0 > 0.02 and r_items:
+                    rp0_, rn0_, rmn0_, rmx0_ = r_items[-1]
+                    r_items[-1] = (rp0_, rn0_, rmn0_, rmx0_ + rem_r0 + 0.05)
                 if not self._tile_h(r_items, 0.0, 0.0, Wh, db, placed):
                     return None
                 below_no_wet = [
@@ -2217,7 +2412,7 @@ class ArchetypePlanner:
                     return ov / area
 
                 front_b = [beds.pop(0)]
-                if len(beds) >= 2 and Wh >= 8.2:
+                if len(beds) >= 2 and Wh >= 5.8:
                     front_b.append(beds.pop(0))
                 rear_b = list(beds)
                 if len(front_b) == 1 and len(rear_b) == 1 and not cfg.master_front:
@@ -2248,9 +2443,25 @@ class ArchetypePlanner:
                         mx_f = max(mn_f + 0.20, min(MAX_W[fb.type] + (0.8 if is_mas else 0.0), df * 1.62, cap_a_f / max(df, 2.7)))
                         if len(front_b) == 1 and fb_bath is None and (Wh / df > 1.64 or (not is_mas and Wh - mx_f >= 1.25)):
                             mx_f = min(mx_f, max(mn_f + 0.1, Wh - 1.32))
+                        if len(front_b) == 1 and fb_bath is None and st_w > 0 and Wh >= 8.0 and df < 3.0:
+                            mx_f = min(mx_f, max(mn_f + 0.05, st_w + (1.12 if Wh < 11.2 else 1.35)))
+                        if len(front_b) >= 2 and idx_f == 0 and fb_bath is None and st_w > 0:
+                            mx_f = min(mx_f, max(mn_f + 0.12, st_w + 1.45))
                         f_entry = (fb, min(mx_f, max(mn_f, fb.area * boost / df)), mn_f, mx_f)
                         if fb_bath is not None:
-                            b_entry = (fb_bath, max(HARD_MIN_W[T.BATHROOM], fb_bath.area / df), HARD_MIN_W[T.BATHROOM], 2.15)
+                            if df >= 3.65:
+                                sb_d = max(2.10, min(2.60, fb_bath.area / 1.85))
+                                dr_d = df - sb_d
+                                if dr_d >= 1.25:
+                                    fb_bath.fixed_d = sb_d
+                                    dr_c = P(T.WARDROBE, 1.85 * dr_d, name="Dressing", filler=True, scale=self.min_scale)
+                                    dr_c.host = fb
+                                    dr_c.fixed_d = dr_d
+                                    b_entry = ([fb_bath, dr_c], 1.85, HARD_MIN_W[T.BATHROOM], 2.15)
+                                else:
+                                    b_entry = (fb_bath, max(HARD_MIN_W[T.BATHROOM], fb_bath.area / df), HARD_MIN_W[T.BATHROOM], 2.05)
+                            else:
+                                b_entry = (fb_bath, max(HARD_MIN_W[T.BATHROOM], fb_bath.area / df), HARD_MIN_W[T.BATHROOM], 2.15)
                             # Keep attached baths on the outer edges (idx 0 -> left, idx 1 -> right) so
                             # both front bedrooms meet the central Stair/Lobby hub cleanly!
                             bath_left_f = (idx_f == 0) if len(front_b) >= 2 else ((idx_f == 0) ^ flip_f_sb)
@@ -2301,7 +2512,7 @@ class ArchetypePlanner:
                     cap_a2 = 22.0 if is_m2 else 13.8
                     mx_b2 = max(mn_b2 + 0.15, min(MAX_W[b2.type] + (0.8 if is_m2 else 0.0), db * 1.62, cap_a2 / max(db, 2.7)))
                     need_others = sum(_min_w_for(x, db, compact=tight) for x in rear_b[1:])
-                    if use_bath is not None and (
+                    if use_bath is not None and db >= 2.82 and (
                         (cb is use_bath and db >= 3.22 and Wh - st_w - need_others >= mn_b2 + HARD_MIN_W[T.BATHROOM])
                         or (Wh - st_w - mn_b2 - need_others < 1.22 + HARD_MIN_W[T.BATHROOM])
                     ):
@@ -2316,24 +2527,51 @@ class ArchetypePlanner:
                             lp.fixed_d = max(1.22, db - max(1.65, min(2.25, use_bath.area / vw)))
                             r_items.append(([lp, use_bath], vw, HARD_MIN_W[T.BATHROOM], max(2.65, vw)))
                             r_items.append((b2, min(mx_b2, max(mn_b2, b2.area / db)), mn_b2, mx_b2))
+                            for bx in rear_b[1:]:
+                                bx_bath = suites.get(id(bx))
+                                mn_bx = _min_w_for(bx, db, compact=tight)
+                                mx_bx = max(mn_bx + 0.15, min(MAX_W[bx.type], db * 1.62, 13.8 / max(db, 2.7)))
+                                r_items.append((bx, min(mx_bx, max(mn_bx, bx.area / db)), mn_bx, mx_bx))
+                                if bx_bath is not None:
+                                    r_items.append((bx_bath, max(HARD_MIN_W[T.BATHROOM], bx_bath.area / db), HARD_MIN_W[T.BATHROOM], 2.1))
                         else:
                             return None
                     else:
-                        lob_w = 1.38 if (Wh < 11.2 or db < 2.8) else max(2.25, min(2.75, lob_u1_est - st_w + 0.45))
-                        r_items.append((P(lob_t, lob_w * db, name=lob_n, scale=self.min_scale), lob_w, 1.20, 2.75))
+                        # If Front has [Bed0, Upper lounge/Terrace] on a wide shallow plot (25x35 E / 25x40 E),
+                        # ensure Lobby extends >= 1.05 m past Bed0's seam so BOTH Bed0 AND Upper lounge open off Lobby!
+                        fb0_end = next((a1 for (fp, a0, b0, a1, b1) in best_ftp if fp is front_b[0]), st_w + 1.1) if front_b else st_w + 1.1
+                        has_front_right = len(best_ftp) >= 2 and best_ftp[-1][0].type in (T.FAMILY, T.TERRACE)
+                        if (has_front_right or len(front_b) >= 2) and fb0_end > st_w + 0.2:
+                            need_lob = fb0_end + 1.06 - st_w
+                            max_lob_ok = min(2.75, Wh - st_w - mn_b2 - need_others - (HARD_MIN_W[T.BATHROOM] if (cb is not None or use_bath is not None) else 0.0))
+                            lob_w = max(1.38, min(need_lob, max_lob_ok)) if max_lob_ok >= 1.30 else 1.38
+                            lob_min = lob_w
+                        else:
+                            lob_w = 1.38 if (Wh < 11.2 or db < 2.8) else max(2.25, min(2.75, lob_u1_est - st_w + 0.45))
+                            lob_min = 1.20
+                        r_items.append((P(lob_t, lob_w * db, name=lob_n, scale=self.min_scale), lob_w, lob_min, max(2.45, lob_w + 0.1)))
                         if cb is not None and cb is not use_bath:
                             r_items.append((cb, max(HARD_MIN_W[T.BATHROOM], cb.area / db), HARD_MIN_W[T.BATHROOM], 2.1))
                         rem_r = Wh - st_w - lob_w - mn_b2 - need_others - (HARD_MIN_W[T.BATHROOM] if use_bath else 0.0)
                         if rem_r >= 2.8 and len(front_b) >= 2:
                             ul_w = min(4.2, rem_r)
                             r_items.append((P(T.FAMILY, ul_w * db, name="Upper lounge", filler=True, scale=self.min_scale), ul_w, 2.4, 4.6))
-                        r_items.append((b2, min(mx_b2, max(mn_b2, b2.area / db)), mn_b2, mx_b2))
-                        if use_bath is not None:
+                        if cb is use_bath and use_bath is not None and has_front_right:
+                            # Place Common Bath directly beside Lobby (and Bed 2 under Upper lounge) so BOTH
+                            # Master (via Lobby) AND Bed 2 (via Upper lounge) reach Common Bath cleanly!
                             r_items.append((use_bath, max(HARD_MIN_W[T.BATHROOM], use_bath.area / db), HARD_MIN_W[T.BATHROOM], 2.1))
+                            r_items.append((b2, min(mx_b2, max(mn_b2, b2.area / db)), mn_b2, mx_b2))
+                        else:
+                            r_items.append((b2, min(mx_b2, max(mn_b2, b2.area / db)), mn_b2, mx_b2))
+                            if use_bath is not None:
+                                r_items.append((use_bath, max(HARD_MIN_W[T.BATHROOM], use_bath.area / db), HARD_MIN_W[T.BATHROOM], 2.1))
                         for bx in rear_b[1:]:
+                            bx_bath = suites.get(id(bx))
                             mn_bx = _min_w_for(bx, db, compact=tight)
                             mx_bx = max(mn_bx + 0.15, min(MAX_W[bx.type], db * 1.62, 13.8 / max(db, 2.7)))
                             r_items.append((bx, min(mx_bx, max(mn_bx, bx.area / db)), mn_bx, mx_bx))
+                            if bx_bath is not None:
+                                r_items.append((bx_bath, max(HARD_MIN_W[T.BATHROOM], bx_bath.area / db), HARD_MIN_W[T.BATHROOM], 2.1))
                     rem_r_end = Wh - sum(x[3] for x in r_items)
                     if rem_r_end >= 2.4:
                         ul_r = P(T.FAMILY, rem_r_end * db, name="Upper lounge", filler=True, scale=self.min_scale)
@@ -2365,6 +2603,9 @@ class ArchetypePlanner:
                     rem_r1 = Wh - sum(x[3] for x in r_items)
                     if rem_r1 >= 1.25:
                         r_items.append((P(T.TERRACE, rem_r1 * db, name="Terrace", filler=True, scale=self.min_scale), rem_r1, 1.25, max(4.8, rem_r1 + 0.5)))
+                    elif rem_r1 > 0.02 and r_items:
+                        rp1_, rn1_, rmn1_, rmx1_ = r_items[-1]
+                        r_items[-1] = (rp1_, rn1_, rmn1_, rmx1_ + rem_r1 + 0.05)
                 if not self._tile_h(r_items, 0.0, 0.0, Wh, db, placed):
                     return None
 
@@ -2638,7 +2879,7 @@ class ArchetypePlanner:
                                     kind=kind, flip_u=flip_u, master_front=mf,
                                     bed_down=bd, width_frac=wf, bath_in_core=bic,
                                 ))
-                        if kind == "hall_hub" and (self.compact_stair or self.D < 11.6):
+                        if kind == "hall_hub" and (self.compact_stair or self.D < 11.8):
                             for wf_rot in (0.65, 0.80, 0.92, 1.0):
                                 configs.append(ArchConfig(
                                     kind=kind, flip_u=flip_u, master_front=mf,
@@ -2660,7 +2901,7 @@ class ArchetypePlanner:
             natural_plate = area_need * scale + circ_allowance
             env_cap = min(self.cover * (0.99 if full_house else 0.97), self.W * self.D * (0.995 if full_house else 0.96))
             fill_floor = (
-                env_cap * (0.91 if self.cover <= 150.0 else 0.96) if full_house
+                env_cap * (0.965 if self.cover <= 110.0 else 0.91 if self.cover <= 150.0 else 0.96) if full_house
                 else min(env_cap, self.cover * (0.91 if self.cover <= 160.0 else 0.96)) if self.cover >= 90.0
                 else natural_plate
             )

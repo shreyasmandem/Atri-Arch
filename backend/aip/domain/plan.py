@@ -177,7 +177,7 @@ class OpeningKind(str, Enum):
     def is_glazed(self) -> bool:
         return self in {
             OpeningKind.WINDOW, OpeningKind.FRENCH_WINDOW,
-            OpeningKind.VENTILATOR, OpeningKind.SKYLIGHT,
+            OpeningKind.SLIDING_DOOR, OpeningKind.VENTILATOR, OpeningKind.SKYLIGHT,
         }
 
 
