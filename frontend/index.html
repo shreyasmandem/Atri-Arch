@@ -10,7 +10,7 @@
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 <link rel="stylesheet" href="rabbit.css?v=r84">
-<link rel="stylesheet" href="atelier.css?v=a3">
+<link rel="stylesheet" href="atelier.css?v=a4">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -272,6 +272,16 @@
         </div>
         <div class="row row--stack">
           <div class="vastu-bar" id="vastu-bar" data-level="2">
+            <div class="vastu-split" id="vastu-split" aria-hidden="true">
+              <div class="vastu-split__meta">
+                <span class="vastu-split__lbl" id="vastu-split-mod-lbl">Modern Science · 50%</span>
+                <span class="vastu-split__lbl is-brass" id="vastu-split-trad-lbl">Vastu Shastra · 50%</span>
+              </div>
+              <div class="vastu-split__bar">
+                <span class="vastu-split__mod" id="vastu-split-mod" style="width:50%"></span>
+                <span class="vastu-split__trad" id="vastu-split-trad" style="width:50%"></span>
+              </div>
+            </div>
             <div class="seg vastu-bar__seg" id="stance-scale" role="radiogroup" aria-labelledby="g-vastu">
               <label><input type="radio" name="vastu_slider" value="0"><span>Modern</span></label>
               <label><input type="radio" name="vastu_slider" value="1"><span>Advisory</span></label>
@@ -612,6 +622,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r115" type="module"></script>
+<script src="studio.js?v=r116" type="module"></script>
 </body>
 </html>

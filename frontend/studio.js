@@ -223,7 +223,7 @@ function renderBrief() {
   if (cread) cread.innerHTML = `<b>${road}</b><small>${ROAD_DEG[road] ?? 0}°</small>`;
   setText("compass-note", ROAD_HINT[road] || "");
 
-  // Sync Vastu character bar emblem & sliding brass diamond
+  // Sync Vastu character bar emblem, Modern-vs-Vastu hatched split bar & sliding brass diamond
   const VASTU_WORDS = ["Free-form", "Light touch", "Harmony", "Committed", "Agama"];
   const vbar = $("vastu-bar"), vemb = $("vastu-emblem"), vgem = $("vastu-gem"), vfill = $("vastu-fill");
   if (vbar) vbar.dataset.level = String(stanceIdx);
@@ -232,6 +232,13 @@ function renderBrief() {
   const pct = (stanceIdx + 0.5) * 20;
   if (vgem) vgem.style.left = `${pct}%`;
   if (vfill) vfill.style.width = `${stanceIdx * 20}%`;
+  const vTradPct = stanceIdx * 25;
+  const vModPct = 100 - vTradPct;
+  const vsMod = $("vastu-split-mod"), vsTrad = $("vastu-split-trad");
+  if (vsMod) vsMod.style.width = `${vModPct}%`;
+  if (vsTrad) vsTrad.style.width = `${vTradPct}%`;
+  setText("vastu-split-mod-lbl", vModPct === 0 ? "Modern Science · Advisory" : `Modern Science · ${vModPct}%`);
+  setText("vastu-split-trad-lbl", vTradPct === 0 ? "Vastu · Report Only" : `Vastu Shastra · ${vTradPct}%`);
 
   setText("hl-plot", `${fmtM(rw)} × ${fmtM(rd)} ${unit}`);
   setText("hl-road", ROAD_WORD[road]);

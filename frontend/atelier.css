@@ -550,6 +550,59 @@ body[data-phase="review"] .bar {
 }
 .lawn-bar[data-level="0"] .lawn-split__green { border-left: 0; }
 
+/* Live Architectural Modern-vs-Vastu Split Bar (matching Lawn proportion bar) */
+.vastu-bar { gap: 10px !important; }
+.vastu-split {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+}
+.vastu-split__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font: 500 10.5px/1 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+.vastu-split__lbl { color: var(--cream-3); }
+.vastu-split__lbl.is-brass { color: var(--brass); font-weight: 600; }
+.vastu-bar[data-level="0"] .vastu-split__lbl.is-brass { color: var(--cream-4); font-weight: 500; }
+.vastu-split__bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--rad);
+  overflow: hidden;
+  background: var(--coal);
+}
+.vastu-split__mod {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(239, 234, 224, 0.08) 0 3px,
+    rgba(239, 234, 224, 0.02) 3px 7px
+  );
+  transition: width 0.35s var(--ease);
+}
+.vastu-split__trad {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(194, 160, 102, 0.58) 0 3px,
+    rgba(194, 160, 102, 0.28) 3px 6px
+  );
+  border-left: 1.5px solid var(--brass);
+  transition: width 0.35s var(--ease), border-color 0.25s;
+}
+.vastu-bar[data-level="0"] .vastu-split__trad,
+.vastu-bar[data-level="4"] .vastu-split__trad { border-left: 0; }
+
 /* Vastu segmented matrix (Home + Studio Vastu tab) */
 .vastu-bar__seg label { border-right: 1px solid var(--rule); }
 .vastu-bar__seg label:last-child { border-right: 0; }
