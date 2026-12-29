@@ -4466,6 +4466,7 @@ async function downloadBrochurePdf(triggerBtn = null) {
         else exterior_png = snap;
       }
     }
+    const costNow = cur()?.cost;
     const resp = await fetch(`${API}/plans/${id}/brochure.pdf`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -4474,6 +4475,8 @@ async function downloadBrochurePdf(triggerBtn = null) {
         exterior_png,
         cutaway_png,
         tradition_weight: cur()?.vastu?.tradition_weight ?? 0.5,
+        finish_tier: costNow?.finish_tier || S.briefSent?.finish_tier || null,
+        region: costNow?.region || null,
       }),
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);

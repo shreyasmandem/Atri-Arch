@@ -250,6 +250,8 @@ class BrochureRequest(BaseModel):
     exterior_png: str | None = Field(default=None)
     cutaway_png: str | None = Field(default=None)
     tradition_weight: float = Field(default=0.5, ge=0.0, le=1.0)
+    finish_tier: str | None = Field(default=None)
+    region: str | None = Field(default=None)
 
 
 @router.get("/{plan_id}/brochure.pdf", response_class=Response)
@@ -258,7 +260,7 @@ async def get_brochure_pdf(
     project_name: str = Query(default=""),
     principal: Principal = Depends(get_principal),
 ) -> Response:
-    """Download a branded multi-page Client Presentation PDF brochure for this scheme."""
+    """Download a branded multi-page Client Presentation PDF dossier for this scheme."""
     return await post_brochure_pdf(plan_id, BrochureRequest(project_name=project_name), principal)
 
 
@@ -268,36 +270,79 @@ async def post_brochure_pdf(
     payload: BrochureRequest,
     principal: Principal = Depends(get_principal),
 ) -> Response:
-    """Generate a branded multi-page PDF brochure embedding optional live 3D Exterior/Cutaway renders."""
+    """Generate a branded multi-page PDF dossier with live drawings, metrics, interiors, BOQ, NBC & Vastu."""
+    from aip.domain.brief import ClientBrief
+    from aip.engines.architecture.thermal import thermal
+    from aip.engines.cost.estimator import _infer_region
     from aip.engines.experience.brochure import build_brochure_pdf
+    from aip.engines.interior.studio import build_studio_snapshot
 
     plan = _load(plan_id, principal)
-    vastu_rep = json.loads(analyse_vastu(plan, payload.tradition_weight).model_dump_json())
-    cost_rep = json.loads(estimate_cost(plan, schedule=default_schedule()).model_dump_json())
-    comp = compliance_analysis(plan)
-    comp_rep = {
-        "score": float(comp.score),
-        "summary": str(comp.summary),
-        "detail": dict(comp.detail or {}),
-        "findings": [
-            {
-                "code": getattr(f, "code", ""),
-                "severity": getattr(getattr(f, "severity", None), "value", str(getattr(f, "severity", ""))),
-                "message": getattr(f, "message", "") or getattr(f, "summary", ""),
-            }
-            for f in (comp.findings or [])
-        ],
-    }
-    pdf_bytes = await asyncio.to_thread(
-        build_brochure_pdf,
-        plan,
-        project_name=payload.project_name or plan.name,
-        vastu=vastu_rep,
-        cost=cost_rep,
-        compliance=comp_rep,
-        exterior_png=payload.exterior_png,
-        cutaway_png=payload.cutaway_png,
-    )
+
+    def _compute_all() -> bytes:
+        vastu_rep = json.loads(analyse_vastu(plan, payload.tradition_weight).model_dump_json())
+
+        brief = ClientBrief()
+        if plan.site.locality:
+            brief.site.locality = plan.site.locality
+        tier_raw = payload.finish_tier or (plan.metadata or {}).get("finish_tier")
+        try:
+            tier = FinishTier(str(tier_raw).lower()) if tier_raw else FinishTier.STANDARD
+        except ValueError:
+            tier = FinishTier.STANDARD
+        region = payload.region or (_infer_region(brief) if plan.site.locality else principal.firm.region)
+        schedule = default_schedule(region=region, finish_tier=tier)
+        if principal.firm.rate_overrides:
+            from dataclasses import replace
+
+            for code, value in principal.firm.rate_overrides.items():
+                existing = schedule.rates.get(code)
+                if existing is not None:
+                    schedule.rates[code] = replace(existing, rate=float(value))
+        calibration = float(principal.firm.settings.get("cost_calibration", 1.0))
+        cost_rep = json.loads(estimate_cost(plan, brief, schedule=schedule, calibration_factor=calibration).model_dump_json())
+
+        comp = compliance_analysis(plan)
+        comp_rep = {
+            "score": float(comp.score),
+            "summary": str(comp.summary),
+            "detail": dict(comp.detail or {}),
+            "findings": [
+                {
+                    "code": getattr(f, "code", ""),
+                    "severity": getattr(getattr(f, "severity", None), "value", str(getattr(f, "severity", ""))),
+                    "message": getattr(f, "message", "") or getattr(f, "summary", ""),
+                    "remedy": getattr(f, "remedy", "") or "",
+                }
+                for f in (comp.findings or [])
+            ],
+        }
+        from aip.engines.experience.brochure import _metric_report_to_dict
+        metrics_rep = {k: _metric_report_to_dict(rep) for k, rep in analyse_all(plan).items()}
+        try:
+            thermal_rep = thermal(plan)
+        except Exception:
+            thermal_rep = {}
+        try:
+            interior_snap = build_studio_snapshot(plan)
+        except Exception:
+            interior_snap = {}
+
+        return build_brochure_pdf(
+            plan,
+            project_name=payload.project_name or plan.name,
+            vastu=vastu_rep,
+            cost=cost_rep,
+            compliance=comp_rep,
+            metrics=metrics_rep,
+            thermal_rep=thermal_rep,
+            interior_snap=interior_snap,
+            tradition_weight=payload.tradition_weight,
+            exterior_png=payload.exterior_png,
+            cutaway_png=payload.cutaway_png,
+        )
+
+    pdf_bytes = await asyncio.to_thread(_compute_all)
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
