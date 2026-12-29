@@ -1188,7 +1188,10 @@ class ArchetypePlanner:
                     rear_items.insert(0, (g1, g1_w, 2.4, 5.2))
                     rear_items.insert(0, (g2, g2_w, 1.8, max(5.4, g2_w + 0.5)))
                 else:
-                    g1 = P(T.VERANDAH, rem_w * db, name="Garden verandah", filler=True, scale=self.min_scale)
+                    if self.lawn_share <= 0.01 and not self.pool and self.cover >= 400.0 and rem_w >= 2.4:
+                        g1 = P(T.FAMILY, rem_w * db, name="Garden lounge", filler=True, scale=self.min_scale)
+                    else:
+                        g1 = P(T.VERANDAH, rem_w * db, name="Garden verandah", filler=True, scale=self.min_scale)
                     rear_items.insert(0, (g1, rem_w, 1.8, max(5.4, rem_w + 0.6)))
             else:
                 fam = P(T.FAMILY, excess * db, name="Family lounge", filler=True, scale=self.min_scale)
@@ -1616,7 +1619,8 @@ class ArchetypePlanner:
                     bd_eff = bd - (b_bal.fixed_d if b_bal else 0.0)
                     is_mas = b.type is T.MASTER_BEDROOM
                     big_villa = self.cover >= 200.0
-                    cap_a_b = (29.5 if big_villa else (19.5 if self.beds <= 3 else 22.0)) if is_mas else (19.5 if big_villa else (14.2 if self.beds <= 3 else 16.5))
+                    mega_estate = self.cover >= 400.0
+                    cap_a_b = (42.0 if mega_estate else 29.5 if big_villa else (19.5 if self.beds <= 3 else 22.0)) if is_mas else (24.0 if mega_estate else 19.5 if big_villa else (14.2 if self.beds <= 3 else 16.5))
                     cap_b = MAX_W[b.type] + (1.2 if (big_villa and is_mas) else (0.4 if big_villa else (0.6 if is_mas else 0.20)))
 
                     can_stack_here = (idx_i == 0 or idx_i == len(order_beds) - 1) or (horiz_band_min > Wh - 0.2)
@@ -2224,7 +2228,7 @@ class ArchetypePlanner:
                 else:
                     rem_rp = priv_w - sum(x[3] for x in rp_items)
                     if rem_rp >= 1.25:
-                        if db / rem_rp > 2.75 or rem_rp < 1.5:
+                        if (db / rem_rp > 2.75 or rem_rp < 1.5) and not (self.cover >= 400.0 and self.lawn_share <= 0.01 and rem_rp >= 1.8):
                             rp_items.insert(0, (P(T.VERANDAH, rem_rp * db, name="Garden verandah", filler=True, scale=self.min_scale), rem_rp, 1.25, rem_rp + 0.5))
                         else:
                             rp_items.insert(0, (P(T.FAMILY, rem_rp * db, name="Family lounge", filler=True, scale=self.min_scale), rem_rp, 1.5, rem_rp + 0.5))
@@ -2997,12 +3001,15 @@ class ArchetypePlanner:
                 if p.type in WET and exterior(placed[i]) < 0.45:
                     pen += 125
                     notes.append(f"L{li} wet no exterior wall")
-                if p.type in WET and a > (7.5 if self.cover >= 300.0 else 7.0):
-                    pen += 110 + 25 * (a - (7.5 if self.cover >= 300.0 else 7.0))
-                if p.type in SERVICE and a > 7.5:
-                    pen += 75 + 18 * (a - 7.5)
-                if p.type is T.KITCHEN and a > (17.5 if self.cover >= 220.0 else 14.2):
-                    pen += 55 + 14 * (a - (17.5 if self.cover >= 220.0 else 14.2))
+                wet_cap = 11.0 if self.cover >= 400.0 else (7.5 if self.cover >= 300.0 else 7.0)
+                if p.type in WET and a > wet_cap:
+                    pen += 110 + 25 * (a - wet_cap)
+                svc_cap = 12.0 if self.cover >= 400.0 else 7.5
+                if p.type in SERVICE and a > svc_cap:
+                    pen += 75 + 18 * (a - svc_cap)
+                kit_cap = 26.0 if self.cover >= 400.0 else (17.5 if self.cover >= 220.0 else 14.2)
+                if p.type is T.KITCHEN and a > kit_cap:
+                    pen += 55 + 14 * (a - kit_cap)
                 hard_min = HARD_MIN_W.get(p.type, p.min_s)
                 if s < hard_min - 0.04:
                     pen += 80 * (hard_min - s) + 25

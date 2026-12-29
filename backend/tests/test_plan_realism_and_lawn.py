@@ -145,8 +145,7 @@ def test_3d_lawn_area_scales_with_requested_share_and_respects_garden_mode():
         scene = build_scene(plan, include_furniture=False)
         areas[share] = _material_triangle_area_xz(scene, "lawn")
         names = {g.visual.material.name for g in scene.geometry.values()}
-        assert "street_asphalt" not in names  # no floating boulevard road slab outside plot
-        assert "street_curb" not in names
+        assert "street_asphalt" in names  # boulevard street renders even on 0% lawn!
         if share > 0:
             assert "terrace_paving" in names
 

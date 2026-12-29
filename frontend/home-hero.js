@@ -185,6 +185,8 @@ function createXrayController(viewer) {
     const isHouse = /^(level_|roof)/.test(o.name || o.parent?.name || "");
     for (const mat of [].concat(o.material || [])) {
       if (!mat || saved.some((s) => s.mat === mat)) continue;
+      // Keep the exterior boulevard road & curbs solid/grounded during X-ray acts
+      if (/street_asphalt|street_curb/.test(mat.name || "")) continue;
       saved.push({
         mat,
         transparent: mat.transparent,

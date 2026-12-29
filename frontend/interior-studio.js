@@ -9,7 +9,7 @@ import { icon } from "./icons.js?v=i2";
 import { swatch as texSwatch } from "./materials.js?v=m11";
 import { roomThumb } from "./thumbs.js?v=p6";
 import { Viewer3D } from "./viewer3d.js?v=p29";
-import { solveFurniturePhysics } from "./physics3d.js?v=ph1";
+import { solveFurniturePhysics } from "./physics3d.js?v=ph2";
 
 const el = (t, c, x) => {
   const n = document.createElement(t);

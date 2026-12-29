@@ -223,6 +223,9 @@ class Palette:
             "soil": Material("garden_soil", (0.30, 0.21, 0.14), 1.0),
             # Crisp warm architectural limestone for the perimeter footpath & courtyard walkways.
             "terrace": Material("terrace_paving", (0.76, 0.74, 0.70), 0.88),
+            # Landscaped residential boulevard road & curbs outside the front gate.
+            "asphalt": Material("street_asphalt", (0.20, 0.21, 0.23), 0.92),
+            "curb": Material("street_curb", (0.68, 0.65, 0.60), 0.85),
             "fire": Material("fire_glow", (1.0, 0.52, 0.16), 0.6, 0.0, 1.0, (1.0, 0.42, 0.08)),
             "ex_panel": Material("panel_stone_cladding", ext["clad"], 0.85),
             # Warm facade lighting: a lamp, so it glows in the night view.
@@ -1735,6 +1738,89 @@ def _site(b: Builder, plan: FloorPlan, footprint, road: Vec2 | None) -> None:
                 sh = rng.uniform(0.75, 1.15)
                 if not stamp_asset(b, "site", "shrub_organic", (p.x, 0.0, -p.y), (sh * 1.1, sh * 0.85, sh * 1.1), rng.uniform(0, 2 * math.pi)):
                     b.blob("site", "leaf2", (p.x, 0.35, -p.y), rng.uniform(0.40, 0.65), 0.7)
+
+    # Always render the landscaped residential boulevard outside the road frontage!
+    _boulevard_context(b, plot, road, gate_c)
+
+
+def _boulevard_context(b: Builder, plot, road: Vec2 | None, gate_c: Vec2 | None) -> None:
+    """Clean residential boulevard & warm streetlamps outside the road frontage."""
+    if road is None:
+        return
+    minx, miny, maxx, maxy = plot.bounds
+    rx, ry = road.x, road.y
+    norm = math.hypot(rx, ry) or 1.0
+    nx, ny = rx / norm, ry / norm
+    # Snap cardinal / diagonal road to dominant edge normal so the avenue aligns cleanly
+    if abs(nx) >= abs(ny):
+        nx, ny = (1.0 if nx >= 0 else -1.0), 0.0
+    else:
+        nx, ny = 0.0, (1.0 if ny >= 0 else -1.0)
+    tx, ty = -ny, nx  # tangent along the street
+    cx, cy = (minx + maxx) / 2.0, (miny + maxy) / 2.0
+    half_span = ((maxx - minx) / 2.0 if abs(tx) > 0.5 else (maxy - miny) / 2.0) + 4.5
+    front_dist = (maxx - minx) / 2.0 if abs(nx) > 0.5 else (maxy - miny) / 2.0
+    yaw = math.atan2(ty, tx)
+
+    def pt(along: float, out: float) -> tuple[float, float]:
+        return cx + tx * along + nx * (front_dist + out), cy + ty * along + ny * (front_dist + out)
+
+    def strip(mat: str, out0: float, out1: float, y0: float, y1: float) -> None:
+        p0 = pt(-half_span, out0)
+        p1 = pt(half_span, out0)
+        p2 = pt(half_span, out1)
+        p3 = pt(-half_span, out1)
+        b.slab("site", mat, [Vec2(*p0), Vec2(*p1), Vec2(*p2), Vec2(*p3)], y0, y1)
+
+    # 1.5 m limestone sidewalk + raised curb + 5.8 m asphalt residential boulevard + far curb
+    # Grounded flush at y = -0.12 (matching plot plinth) so road never floats above the ground plane!
+    strip("curb", 0.02, 1.55, -0.12, 0.04)
+    strip("asphalt", 1.55, 7.35, -0.12, -0.01)
+    strip("curb", 7.35, 8.20, -0.12, 0.04)
+
+    # Subtle road centre dashed lane markings
+    s_cur = -half_span + 1.2
+    while s_cur < half_span - 1.2:
+        mx, my = pt(s_cur + 0.9, 4.45)
+        b.box("site", "curb", (mx, 0.0, -my), (1.7, 0.014, 0.11), yaw)
+        s_cur += 3.6
+
+    # Modern architectural streetlights along the sidewalk (Blender curved poles + LED heads!)
+    from aip.engines.experience.blender_assets import stamp_asset
+
+    lamp_rot = math.atan2(-nx, ny)
+    lamp_offsets = [-half_span * 0.72, 0.0, half_span * 0.72]
+    for along in lamp_offsets:
+        lx, ly = pt(along, 1.28)
+        if gate_c is not None and math.hypot(lx - gate_c.x, ly - gate_c.y) < 2.6:
+            lx, ly = pt(along + 3.2, 1.28)
+        if not stamp_asset(b, "site", "streetlamp_arch", (lx, 0.04, -ly), (1.1, 3.75, 1.1), lamp_rot):
+            b.cylinder("site", "gate_steel", (lx, 0.04, -ly), 0.055, 3.6, 8)
+            hx, hy = pt(along + (3.2 if gate_c is not None and math.hypot(pt(along, 1.28)[0] - gate_c.x, pt(along, 1.28)[1] - gate_c.y) < 2.6 else 0.0), 1.62)
+            b.box("site", "gate_steel", ((lx + hx) / 2, 3.62, -(ly + hy) / 2), (0.09, 0.07, 0.52), yaw + math.pi / 2)
+            b.box("site", "facade_light", (hx, 3.55, -hy), (0.34, 0.06, 0.16), yaw)
+
+    # Low warm architectural garden bollards flanking the front boundary & gate
+    step = 2.6
+    s_bol = -half_span + 4.8
+    while s_bol <= half_span - 4.8:
+        bx, by = pt(s_bol, 0.38)
+        if gate_c is None or math.hypot(bx - gate_c.x, by - gate_c.y) > 2.3:
+            if not stamp_asset(b, "site", "bollard_modern", (bx, 0.04, -by), (0.24, 0.68, 0.24), 0.0):
+                b.cylinder("site", "gate_steel", (bx, 0.04, -by), 0.06, 0.34, 8)
+                b.blob("site", "facade_light", (bx, 0.44, -by), 0.14, 0.95)
+        s_bol += step
+
+    # Two sculptural Blender boulevard palm trees framing the approach
+    for side in (-1.0, 1.0):
+        px, py = pt(side * (half_span - 2.0), 0.92)
+        if not stamp_asset(b, "site", "tree_palm", (px, 0.04, -py), (3.4, 5.2, 3.4), 0.8 if side > 0 else 2.5):
+            b.cylinder("site", "trunk", (px, 0.04, -py), 0.14, 4.4, 8)
+            for k in range(5):
+                ang = k * (2.0 * math.pi / 5.0)
+                b.blob("site", "leaf" if k % 2 else "leaf2",
+                       (px + math.cos(ang) * 0.72, 4.35 + (k % 2) * 0.22, -(py + math.sin(ang) * 0.72)),
+                       0.95, 0.48)
 
 
 # ---------------------------------------------------------------------------

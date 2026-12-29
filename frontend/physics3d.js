@@ -225,22 +225,10 @@ export class AtriPhysics {
         }
       }
 
-      // 3. Collect subtle wind-sway physics nodes (palms/foliage, sheer curtains, pendants)
-      if (/leaf|foliage|palm|plant/.test(matName) || /tree|palm|shrub/.test(name)) {
-        this.windNodes.push({
-          obj, kind: "foliage",
-          baseRotX: obj.rotation.x, baseRotZ: obj.rotation.z,
-          phase: (obj.position.x * 1.3 + obj.position.z * 0.9) % 6.28,
-          amp: 0.014,
-        });
-      } else if (/int_drape|int_curtain/.test(matName)) {
-        this.windNodes.push({
-          obj, kind: "curtain",
-          baseRotX: obj.rotation.x, baseRotZ: obj.rotation.z,
-          phase: (obj.position.x * 2.1 + obj.position.z * 1.7) % 6.28,
-          amp: 0.009,
-        });
-      }
+      // 3. Skip wind-sway rotation on merged glTF foliage/curtain meshes:
+      // arch3d.py merges all site trees/palms & drapes by material around (0,0,0),
+      // so rotating the merged mesh causes tree crowns & palms to detach from trunks
+      // and seesaw through the road/ground! Keep foliage & curtains firmly grounded.
 
       // 4. Collect exterior glazed window centers for gary-hometown-3d daylight bounce portals
       if (matName === "glass" && /window|openings|facade/.test(name)) {
