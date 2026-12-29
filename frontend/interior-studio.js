@@ -8,13 +8,20 @@
 import { icon } from "./icons.js?v=i2";
 import { swatch as texSwatch } from "./materials.js?v=m11";
 import { roomThumb } from "./thumbs.js?v=p6";
-import { Viewer3D } from "./viewer3d.js?v=p29";
-import { solveFurniturePhysics } from "./physics3d.js?v=ph3";
+import { Viewer3D } from "./viewer3d.js?v=p30";
+import { solveFurniturePhysics } from "./physics3d.js?v=ph4";
 
 const el = (t, c, x) => {
   const n = document.createElement(t);
   if (c) n.className = c;
   if (x != null) n.textContent = x;
+  return n;
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+const sEl = (tag, attrs = {}) => {
+  const n = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
   return n;
 };
 
@@ -1213,12 +1220,6 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
 
   // ── 2D Interactive Room Floorplan SVG for Furniture Tab ──────────────
   const buildMiniPlan = (rm) => {
-    const NS = "http://www.w3.org/2000/svg";
-    const sEl = (tag, attrs = {}) => {
-      const n = document.createElementNS(NS, tag);
-      for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
-      return n;
-    };
     const b = rm.bbox;
     const pad = 0.45;
     const vw = b.width + pad * 2, vh = b.height + pad * 2;
@@ -1253,21 +1254,23 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     const sorted = [...rm.items].sort((a, z) => (a.mount === "floor_flat" ? -1 : 1) - (z.mount === "floor_flat" ? -1 : 1));
     const placedLabels = [];
     for (const it of sorted) {
-      const sw = Math.abs(Math.sin((it.rotation * Math.PI) / 180)) > 0.5;
-      const rw = sw ? it.d : it.w, rd = sw ? it.w : it.d;
+      const rad = (it.rotation * Math.PI) / 180;
+      const ca = Math.abs(Math.cos(rad)), sa = Math.abs(Math.sin(rad));
+      const rw = it.w * ca + it.d * sa, rd = it.w * sa + it.d * ca;
       const sel = ui.selUid === it.uid;
       const isRug = it.mount === "floor_flat" || it.item_id?.startsWith("rug");
       const isSlimWall = it.item_id?.startsWith("wall_art") || it.item_id?.startsWith("mirror") || it.item_id?.startsWith("ac_");
-      const g = sEl("g", { class: `in-plan2d__item${sel ? " is-sel" : ""}${isRug ? " is-rug" : ""}` });
-      g.append(sEl("rect", {
-        x: it.x - rw / 2, y: -(it.y + rd / 2), width: rw, height: rd, rx: 0.04,
+      const g = sEl("g", { class: `in-plan2d__item${sel ? " is-sel" : ""}${isRug ? " is-rug" : ""}`, "data-uid": it.uid });
+      // Inner rotated body so arbitrary 360° wheel angles render live with razor sharpness
+      const bodyG = sEl("g", { class: "in-plan2d__rot", transform: `rotate(${(-it.rotation).toFixed(1)} ${it.x.toFixed(3)} ${(-it.y).toFixed(3)})` });
+      bodyG.append(sEl("rect", {
+        x: it.x - it.w / 2, y: -(it.y + it.d / 2), width: it.w, height: it.d, rx: 0.04,
       }));
       // Front-facing indicator tick (skip on flat rugs/wall art)
       if (!isRug && !isSlimWall) {
-        const rad = (it.rotation * Math.PI) / 180;
-        const fx = -Math.sin(rad) * (rd * 0.32), fy = Math.cos(rad) * (rd * 0.32);
-        g.append(sEl("circle", { cx: it.x + fx, cy: -(it.y + fy), r: 0.05, class: "in-plan2d__dir" }));
+        bodyG.append(sEl("circle", { cx: it.x, cy: -(it.y + it.d * 0.34), r: 0.048, class: "in-plan2d__dir" }));
       }
+      g.append(bodyG);
       // Show clean non-overlapping labels strictly clamped inside room wall bounds
       if (sel || (!isRug && !isSlimWall && rw >= 0.36 && rd >= 0.32)) {
         const fs = Math.min(0.24, Math.max(0.16, Math.min(rw, rd) * 0.25));
@@ -1414,41 +1417,241 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     planWrap.append(head, buildMiniPlan(rm));
     panel.append(planWrap);
 
-    // Pinned Selected-Piece Quick Editor right under the 2D plan (zero scrolling!)
+    // Pinned Selected-Piece 360° Wheel & Move Pad right under the 2D plan
     const selItem = ui.selUid ? rm.items.find((x) => x.uid === ui.selUid) : null;
     if (selItem) {
-      const quick = el("div", "in-quickedit");
+      const quick = el("div", "in-quickedit in-dialcard");
       const qHead = el("div", "in-quickedit__head");
-      qHead.append(
+      const qMeta = el("div", "in-quickedit__meta");
+      qMeta.append(
         el("b", null, selItem.name),
         el("small", null, `${selItem.w.toFixed(2)}×${selItem.d.toFixed(2)} m · ${inr(selItem.cost)}`),
       );
-      const qDone = el("button", "in-mini", "Done"); qDone.type = "button";
-      qDone.addEventListener("click", () => { ui.selUid = null; draw(); });
-      qHead.append(qDone);
-      quick.append(qHead);
-      const qActs = el("div", "in-item__acts");
-      const qRot = el("button", "ghost-btn", "Rotate 90°"); qRot.type = "button";
-      qRot.addEventListener("click", () => applyPatch({ update_item: { uid: selItem.uid, rotate_by: 90 } }));
-      qActs.append(qRot);
-      for (const [lbl, dx, dy] of [["←", -0.25, 0], ["↑", 0, 0.25], ["↓", 0, -0.25], ["→", 0.25, 0]]) {
-        const b = el("button", "ghost-btn in-nudge", lbl); b.type = "button";
-        b.title = `Move ${lbl} 25 cm`;
-        b.addEventListener("click", () => applyPatch({ update_item: { uid: selItem.uid, dx, dy } }));
-        qActs.append(b);
-      }
-      const qRm = el("button", "ghost-btn in-danger", "Delete"); qRm.type = "button";
+      const qRm = el("button", "in-iconbtn in-iconbtn--danger"); qRm.type = "button";
+      qRm.title = "Delete piece";
+      qRm.setAttribute("aria-label", `Delete ${selItem.name}`);
+      qRm.innerHTML = `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3.5 5h11M7 5V3.5h4V5M5.5 5l.7 9.5h5.6l.7-9.5M7.8 8v4M10.2 8v4"/></svg>`;
       qRm.addEventListener("click", () => { ui.selUid = null; applyPatch({ remove_item: selItem.uid }); });
-      qActs.append(qRm);
-      quick.append(qActs);
-      const qSnap = el("div", "in-item__sub");
-      qSnap.append(el("span", "pal__rk", "Snap"));
-      for (const [k, l] of [["north", "North"], ["east", "East"], ["south", "South"], ["west", "West"], ["centre", "Centre"]]) {
-        const b = el("button", "in-mini", l); b.type = "button";
-        b.addEventListener("click", () => applyPatch({ update_item: { uid: selItem.uid, snap: k } }));
-        qSnap.append(b);
+      const qDone = el("button", "in-mini in-mini--done", "Done"); qDone.type = "button";
+      qDone.addEventListener("click", () => { ui.selUid = null; draw(); });
+      qHead.append(qMeta, qRm, qDone);
+      quick.append(qHead);
+
+      // Dual circular architectural controls: 360° Rotation Wheel + Analog Move Pad
+      const dialGrid = el("div", "in-dialgrid");
+
+      // 1) 360° Rotation Wheel (0° = North / top, CCW matching solver + 3D)
+      const rotWrap = el("div", "in-dialbox");
+      rotWrap.append(el("span", "in-dialbox__lbl", "Rotate 360°"));
+      const R_W = 36, C_W = 54;
+      const wSvg = sEl("svg", { viewBox: "0 0 108 108", class: "in-wheel", role: "slider", tabindex: "0",
+        "aria-label": `Rotate ${selItem.name}`, "aria-valuemin": "0", "aria-valuemax": "359",
+        "aria-valuenow": String(Math.round(selItem.rotation || 0)) });
+      wSvg.append(sEl("circle", { cx: C_W, cy: C_W, r: R_W, class: "in-wheel__track" }));
+      wSvg.append(sEl("circle", { cx: C_W, cy: C_W, r: 21, class: "in-wheel__hub" }));
+      for (let deg = 0; deg < 360; deg += 15) {
+        const isCard = deg % 90 === 0;
+        const isDiag = deg % 45 === 0 && !isCard;
+        const r0 = isCard ? R_W - 5.5 : (isDiag ? R_W - 4 : R_W - 2.2);
+        const r1 = R_W + (isCard ? 2 : 0.8);
+        const a = (deg * Math.PI) / 180;
+        wSvg.append(sEl("line", {
+          x1: C_W - r0 * Math.sin(a), y1: C_W - r0 * Math.cos(a),
+          x2: C_W - r1 * Math.sin(a), y2: C_W - r1 * Math.cos(a),
+          class: isCard ? "in-wheel__tick is-card" : "in-wheel__tick",
+        }));
       }
-      quick.append(qSnap);
+      // Subtle cardinal tags around outer rim (clear of the rotating brass knob)
+      for (const [deg, t] of [[0, "N"], [90, "W"], [180, "S"], [270, "E"]]) {
+        const a = (deg * Math.PI) / 180;
+        const tx = sEl("text", { x: C_W - 49.5 * Math.sin(a), y: C_W - 49.5 * Math.cos(a), class: "in-wheel__card" });
+        tx.textContent = t;
+        wSvg.append(tx);
+      }
+      const arcEl = sEl("path", { class: "in-wheel__arc" });
+      const knobEl = sEl("circle", { r: 5.5, class: "in-wheel__knob" });
+      const knobDot = sEl("circle", { r: 1.8, class: "in-wheel__knobdot" });
+      const degTxt = sEl("text", { x: C_W, y: C_W + 1, class: "in-wheel__val" });
+      wSvg.append(arcEl, knobEl, knobDot, degTxt);
+
+      let liveRot = ((Number(selItem.rotation) || 0) % 360 + 360) % 360;
+      const paintWheel = (ang) => {
+        const a = ((ang % 360) + 360) % 360;
+        const rad = (a * Math.PI) / 180;
+        const kx = C_W - R_W * Math.sin(rad);
+        const ky = C_W - R_W * Math.cos(rad);
+        knobEl.setAttribute("cx", kx.toFixed(2));
+        knobEl.setAttribute("cy", ky.toFixed(2));
+        knobDot.setAttribute("cx", kx.toFixed(2));
+        knobDot.setAttribute("cy", ky.toFixed(2));
+        degTxt.textContent = `${Math.round(a)}°`;
+        wSvg.setAttribute("aria-valuenow", String(Math.round(a)));
+        if (a < 1) {
+          arcEl.setAttribute("d", "");
+        } else {
+          const sx = C_W, sy = C_W - R_W;
+          const large = a > 180 ? 1 : 0;
+          arcEl.setAttribute("d", `M ${sx} ${sy} A ${R_W} ${R_W} 0 ${large} 0 ${kx.toFixed(2)} ${ky.toFixed(2)}`);
+        }
+        // Live rotate piece on 2D mini-plan while spinning!
+        const liveRotG = planWrap.querySelector(`.in-plan2d__item[data-uid="${CSS.escape(selItem.uid)}"] .in-plan2d__rot`);
+        if (liveRotG) {
+          liveRotG.setAttribute("transform", `rotate(${(-a).toFixed(1)} ${selItem.x.toFixed(3)} ${(-selItem.y).toFixed(3)})`);
+        }
+      };
+      paintWheel(liveRot);
+
+      const angleFromEvt = (ev) => {
+        const r = wSvg.getBoundingClientRect();
+        const px = ((ev.clientX - r.left) / r.width) * 108;
+        const py = ((ev.clientY - r.top) / r.height) * 108;
+        let deg = (Math.atan2(-(px - C_W), -(py - C_W)) * 180) / Math.PI;
+        deg = (deg + 360) % 360;
+        // Soft magnetic detent at every 45° (±4.5° unless Shift held)
+        if (!ev.shiftKey) {
+          for (const snapD of [0, 45, 90, 135, 180, 225, 270, 315, 360]) {
+            if (Math.abs(deg - snapD) <= 4.5) { deg = snapD % 360; break; }
+          }
+        }
+        return Math.round(deg);
+      };
+      let spinning = false;
+      wSvg.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault();
+        spinning = true;
+        wSvg.setPointerCapture?.(ev.pointerId);
+        wSvg.classList.add("is-active");
+        liveRot = angleFromEvt(ev);
+        paintWheel(liveRot);
+      });
+      wSvg.addEventListener("pointermove", (ev) => {
+        if (!spinning) return;
+        liveRot = angleFromEvt(ev);
+        paintWheel(liveRot);
+      });
+      const finishSpin = () => {
+        if (!spinning) return;
+        spinning = false;
+        wSvg.classList.remove("is-active");
+        if (Math.abs(liveRot - (selItem.rotation || 0)) >= 1) {
+          applyPatch({ update_item: { uid: selItem.uid, rotation: liveRot } });
+        }
+      };
+      wSvg.addEventListener("pointerup", finishSpin);
+      wSvg.addEventListener("pointercancel", finishSpin);
+      wSvg.addEventListener("keydown", (ev) => {
+        if (ev.key === "ArrowLeft" || ev.key === "ArrowUp") {
+          ev.preventDefault();
+          applyPatch({ update_item: { uid: selItem.uid, rotate_by: 15 } });
+        } else if (ev.key === "ArrowRight" || ev.key === "ArrowDown") {
+          ev.preventDefault();
+          applyPatch({ update_item: { uid: selItem.uid, rotate_by: -15 } });
+        }
+      });
+
+      const rotQuick = el("div", "in-dialquick");
+      for (const [lbl, fn] of [
+        ["−90°", () => applyPatch({ update_item: { uid: selItem.uid, rotate_by: -90 } })],
+        ["0°", () => applyPatch({ update_item: { uid: selItem.uid, rotation: 0 } })],
+        ["+90°", () => applyPatch({ update_item: { uid: selItem.uid, rotate_by: 90 } })],
+      ]) {
+        const qb = el("button", "in-mini", lbl); qb.type = "button";
+        qb.addEventListener("click", fn);
+        rotQuick.append(qb);
+      }
+      rotWrap.append(wSvg, rotQuick);
+
+      // 2) Analog Move Joystick Pad + Single-Row Snap Bar
+      const moveWrap = el("div", "in-dialbox");
+      moveWrap.append(el("span", "in-dialbox__lbl", "Move & Snap"));
+      const padEl = el("div", "in-movepad");
+      padEl.setAttribute("role", "group");
+      padEl.setAttribute("aria-label", `Move ${selItem.name}`);
+      padEl.append(el("span", "in-movepad__cross"));
+      for (const [cls, lbl, dx, dy] of [
+        ["is-n", "↑", 0, 0.25], ["is-e", "→", 0.25, 0], ["is-s", "↓", 0, -0.25], ["is-w", "←", -0.25, 0],
+      ]) {
+        const nb = el("button", `in-movepad__btn ${cls}`, lbl); nb.type = "button";
+        nb.title = `Nudge ${lbl} 25 cm`;
+        nb.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          applyPatch({ update_item: { uid: selItem.uid, dx, dy } });
+        });
+        padEl.append(nb);
+      }
+      const puck = el("button", "in-movepad__puck"); puck.type = "button";
+      puck.title = "Drag to glide piece smoothly across the room";
+      puck.setAttribute("aria-label", "Drag joystick to move item");
+      puck.innerHTML = `<span class="in-movepad__dot"></span>`;
+      padEl.append(puck);
+
+      let padDrag = false, padStart = null, lastTarget = null;
+      const maxPull = 30;
+      puck.addEventListener("pointerdown", (ev) => {
+        if (ev.button !== 0) return;
+        ev.preventDefault(); ev.stopPropagation();
+        padDrag = true;
+        padStart = { x: ev.clientX, y: ev.clientY };
+        lastTarget = null;
+        puck.setPointerCapture?.(ev.pointerId);
+        puck.classList.add("is-active");
+      });
+      puck.addEventListener("pointermove", (ev) => {
+        if (!padDrag || !padStart) return;
+        let ox = ev.clientX - padStart.x;
+        let oy = ev.clientY - padStart.y;
+        const mag = Math.hypot(ox, oy);
+        if (mag > maxPull) { ox = (ox / mag) * maxPull; oy = (oy / mag) * maxPull; }
+        puck.style.transform = `translate(${ox.toFixed(1)}px, ${oy.toFixed(1)}px)`;
+        // Map puck offset cleanly to room metres (full pull = ~1.25 m smooth shift)
+        const scaleM = Math.max(0.9, Math.min(2.2, Math.max(rm.bbox.width, rm.bbox.height) * 0.34));
+        const tx = selItem.x + (ox / maxPull) * scaleM;
+        const ty = selItem.y - (oy / maxPull) * scaleM;
+        const physItems = rm.items.map((x) => ({
+          uid: x.uid, item_id: x.item_id, x: x.x, y: x.y,
+          width: x.w, depth: x.d, rotation_deg: x.rotation,
+        }));
+        const physBox = rm.inner_bbox || rm.bbox;
+        const solved = solveFurniturePhysics(physBox, physItems, selItem.uid, tx, ty, {
+          wallPad: rm.inner_bbox ? 0.005 : 0.13,
+        });
+        lastTarget = solved;
+        const liveG = planWrap.querySelector(`.in-plan2d__item[data-uid="${CSS.escape(selItem.uid)}"]`);
+        if (liveG) {
+          liveG.setAttribute("transform", `translate(${(solved.x - selItem.x).toFixed(3)}, ${-(solved.y - selItem.y).toFixed(3)})`);
+        }
+      });
+      const finishPad = () => {
+        if (!padDrag) return;
+        padDrag = false;
+        puck.classList.remove("is-active");
+        puck.style.transform = "";
+        if (lastTarget && Math.hypot(lastTarget.x - selItem.x, lastTarget.y - selItem.y) >= 0.03) {
+          applyPatch({ update_item: { uid: selItem.uid, x: lastTarget.x, y: lastTarget.y } });
+        }
+        lastTarget = null;
+      };
+      puck.addEventListener("pointerup", finishPad);
+      puck.addEventListener("pointercancel", finishPad);
+
+      const snapQuick = el("div", "in-dialquick in-dialquick--snap");
+      for (const [k, l, tip] of [
+        ["west", "W", "Snap to West wall"],
+        ["north", "N", "Snap to North wall"],
+        ["centre", "⌖", "Centre in room"],
+        ["south", "S", "Snap to South wall"],
+        ["east", "E", "Snap to East wall"],
+      ]) {
+        const sb = el("button", "in-mini", l); sb.type = "button";
+        sb.title = tip;
+        sb.addEventListener("click", () => applyPatch({ update_item: { uid: selItem.uid, snap: k } }));
+        snapQuick.append(sb);
+      }
+      moveWrap.append(padEl, snapQuick);
+
+      dialGrid.append(rotWrap, moveWrap);
+      quick.append(dialGrid);
       panel.append(quick);
     }
 
@@ -1510,31 +1713,7 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
 
       if (open) {
         const ctrl = el("div", "in-item__ctrl");
-        // Rotate + Nudge + Snap row
-        const moveRow = el("div", "in-item__acts");
-        const rotBtn = el("button", "ghost-btn", "Rotate 90°"); rotBtn.type = "button";
-        rotBtn.addEventListener("click", () => applyPatch({ update_item: { uid: it.uid, rotate_by: 90 } }));
-        moveRow.append(rotBtn);
-        for (const [lbl, dx, dy] of [["←", -0.25, 0], ["↑", 0, 0.25], ["↓", 0, -0.25], ["→", 0.25, 0]]) {
-          const b = el("button", "ghost-btn in-nudge", lbl); b.type = "button";
-          b.title = `Nudge ${lbl} 25 cm`;
-          b.addEventListener("click", () => applyPatch({ update_item: { uid: it.uid, dx, dy } }));
-          moveRow.append(b);
-        }
-        const rmBtn = el("button", "ghost-btn in-danger", "Remove"); rmBtn.type = "button";
-        rmBtn.addEventListener("click", () => { ui.selUid = null; applyPatch({ remove_item: it.uid }); });
-        moveRow.append(rmBtn);
-        ctrl.append(moveRow);
-
-        // Snap to wall
-        const snapRow = el("div", "in-item__sub");
-        snapRow.append(el("span", "pal__rk", "Snap to"));
-        for (const [k, l] of [["north", "North"], ["east", "East"], ["south", "South"], ["west", "West"], ["centre", "Centre"]]) {
-          const b = el("button", "in-mini", l); b.type = "button";
-          b.addEventListener("click", () => applyPatch({ update_item: { uid: it.uid, snap: k } }));
-          snapRow.append(b);
-        }
-        ctrl.append(snapRow);
+        ctrl.append(el("p", "in-item__hint", "Use the 360° Wheel & Move Pad above to position or spin this piece."));
 
         // Market Sizes if available in catalogue
         const catMatch = rm.catalogue.flatMap((g) => g.items).find((c) => c.id === it.item_id);

@@ -1054,9 +1054,14 @@ def resolve_room_finishes(plan: FloorPlan, room: Room, state: dict[str, Any] | N
 # ---------------------------------------------------------------------------
 
 
+def _rotated_extents(w: float, d: float, rot: float) -> tuple[float, float]:
+    rad = math.radians(rot)
+    c_abs, s_abs = abs(math.cos(rad)), abs(math.sin(rad))
+    return w * c_abs + d * s_abs, w * s_abs + d * c_abs
+
+
 def _item_footprint(x: float, y: float, w: float, d: float, rot: float) -> BoundingBox:
-    swapped = abs(math.sin(math.radians(rot))) > 0.5
-    rw, rd = (d, w) if swapped else (w, d)
+    rw, rd = _rotated_extents(w, d, rot)
     return BoundingBox(x - rw / 2, y - rd / 2, x + rw / 2, y + rd / 2)
 
 
@@ -1115,8 +1120,9 @@ def clean_room_items(plan: FloorPlan, room: Room, raw_items: list[dict[str, Any]
         if cat is None:
             notes.append(f"Ignored unknown catalogue item '{iid}'.")
             continue
-        rot = float((round(float(raw.get("rotation", 0.0)) / 90.0) * 90) % 360)
-        swapped = rot in (90.0, 270.0)
+        rot = round(float(raw.get("rotation", 0.0)) % 360.0, 1)
+        if rot >= 360.0:
+            rot = 0.0
         iw = float(raw.get("w") or cat.width)
         idp = float(raw.get("d") or cat.depth)
         ih = float(raw.get("h") or cat.height)
@@ -1124,11 +1130,12 @@ def clean_room_items(plan: FloorPlan, room: Room, raw_items: list[dict[str, Any]
         # Clamp reasonable dimensions inside clear interior bounds
         iw = max(0.18, min(iw, max(box.width, box.height) - 0.02))
         idp = max(0.04, min(idp, max(box.width, box.height) - 0.02))
-        rw, rd = (idp, iw) if swapped else (iw, idp)
+        rw, rd = _rotated_extents(iw, idp, rot)
         if rw > box.width + 0.01 or rd > box.height + 0.01:
-            if idp <= box.width + 0.01 and iw <= box.height + 0.01:
-                rot = (rot + 90.0) % 360
-                rw, rd = rd, rw
+            rw90, rd90 = _rotated_extents(iw, idp, (rot + 90.0) % 360.0)
+            if rw90 <= box.width + 0.01 and rd90 <= box.height + 0.01:
+                rot = round((rot + 90.0) % 360.0, 1)
+                rw, rd = rw90, rd90
                 notes.append(f"Rotated {cat.name.lower()} 90° to fit inside {room.display_name()}.")
             else:
                 notes.append(f"{cat.name} ({rw:.2f} × {rd:.2f} m) is larger than {room.display_name()}.")
@@ -1178,8 +1185,7 @@ def clean_room_items(plan: FloorPlan, room: Room, raw_items: list[dict[str, Any]
                 pen_x = min(fp_a.max_x, fp_b.max_x) - max(fp_a.min_x, fp_b.min_x) + 0.02
                 pen_y = min(fp_a.max_y, fp_b.max_y) - max(fp_a.min_y, fp_b.min_y) + 0.02
                 if pen_x > 0.025 and pen_y > 0.025:
-                    sw_b = b["rotation"] in (90.0, 270.0)
-                    rw_b, rd_b = (b["d"], b["w"]) if sw_b else (b["w"], b["d"])
+                    rw_b, rd_b = _rotated_extents(b["w"], b["d"], b["rotation"])
                     if pen_x <= pen_y:
                         sgn = 1.0 if b["x"] >= a["x"] else -1.0
                         b["x"] = round(min(max(b["x"] + sgn * pen_x, box.min_x + rw_b / 2), box.max_x - rw_b / 2), 3)

@@ -9,7 +9,7 @@
 <link rel="preload" href="fonts/Archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
-<link rel="stylesheet" href="rabbit.css?v=r82">
+<link rel="stylesheet" href="rabbit.css?v=r83">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -124,18 +124,32 @@
 
         <div class="row">
           <span class="row__k" id="k-road">Road facing</span>
-          <div class="row__v">
-            <div class="rose" id="direction-grid" role="radiogroup" aria-labelledby="k-road">
-              <label class="dir-radio" data-val="NW"><input type="radio" name="road_direction" value="NW"><span>NW</span></label>
-              <label class="dir-radio" data-val="N"><input type="radio" name="road_direction" value="N" checked><span>N</span></label>
-              <label class="dir-radio" data-val="NE"><input type="radio" name="road_direction" value="NE"><span>NE</span></label>
-              <label class="dir-radio" data-val="W"><input type="radio" name="road_direction" value="W"><span>W</span></label>
-              <span class="rose__c" aria-hidden="true"></span>
-              <label class="dir-radio" data-val="E"><input type="radio" name="road_direction" value="E"><span>E</span></label>
-              <label class="dir-radio" data-val="SW"><input type="radio" name="road_direction" value="SW"><span>SW</span></label>
-              <label class="dir-radio" data-val="S"><input type="radio" name="road_direction" value="S"><span>S</span></label>
-              <label class="dir-radio" data-val="SE"><input type="radio" name="road_direction" value="SE"><span>SE</span></label>
+          <div class="row__v row__v--compass">
+            <div class="rose compass" id="direction-grid" role="radiogroup" aria-labelledby="k-road">
+              <svg class="compass__svg" viewBox="0 0 156 156" aria-hidden="true">
+                <circle class="compass__ring" cx="78" cy="78" r="72" />
+                <circle class="compass__inner" cx="78" cy="78" r="50" />
+                <line class="compass__axis" x1="78" y1="20" x2="78" y2="136" />
+                <line class="compass__axis" x1="20" y1="78" x2="136" y2="78" />
+                <g class="compass__ticks" id="compass-ticks"></g>
+                <g class="compass__needle" id="compass-needle">
+                  <polygon class="compass__ptr" points="78,24 72.5,78 83.5,78" />
+                  <polygon class="compass__tail" points="78,128 74.5,78 81.5,78" />
+                  <circle class="compass__tip" cx="78" cy="24" r="3" />
+                </g>
+                <circle class="compass__cap" cx="78" cy="78" r="19" />
+              </svg>
+              <span class="compass__read" id="compass-read" aria-hidden="true"><b>N</b><small>0°</small></span>
+              <label class="dir-radio" data-val="N" style="--ang:0"><input type="radio" name="road_direction" value="N" checked><span>N</span></label>
+              <label class="dir-radio" data-val="NE" style="--ang:45"><input type="radio" name="road_direction" value="NE"><span>NE</span></label>
+              <label class="dir-radio" data-val="E" style="--ang:90"><input type="radio" name="road_direction" value="E"><span>E</span></label>
+              <label class="dir-radio" data-val="SE" style="--ang:135"><input type="radio" name="road_direction" value="SE"><span>SE</span></label>
+              <label class="dir-radio" data-val="S" style="--ang:180"><input type="radio" name="road_direction" value="S"><span>S</span></label>
+              <label class="dir-radio" data-val="SW" style="--ang:225"><input type="radio" name="road_direction" value="SW"><span>SW</span></label>
+              <label class="dir-radio" data-val="W" style="--ang:270"><input type="radio" name="road_direction" value="W"><span>W</span></label>
+              <label class="dir-radio" data-val="NW" style="--ang:315"><input type="radio" name="road_direction" value="NW"><span>NW</span></label>
             </div>
+            <span class="compass__capline" id="compass-note">North road entry · balanced light</span>
           </div>
         </div>
 
@@ -210,14 +224,33 @@
       </section>
 
       <section class="spec__group" aria-labelledby="g-vastu">
-        <h2 class="spec__h" id="g-vastu">Vastu &amp; Style</h2>
+        <div class="vastu-head">
+          <h2 class="spec__h" id="g-vastu">Vastu &amp; Style</h2>
+          <div class="vastu-emblem" id="vastu-emblem" data-level="2" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <circle class="ve__ring" cx="16" cy="16" r="13.5" />
+              <rect class="ve__sq" x="8" y="8" width="16" height="16" />
+              <rect class="ve__dm" x="8" y="8" width="16" height="16" transform="rotate(45 16 16)" />
+              <circle class="ve__core" cx="16" cy="16" r="2.2" />
+            </svg>
+            <span class="ve__word" id="vastu-emblem-word">Harmony</span>
+          </div>
+        </div>
         <div class="row row--stack">
-          <div class="seg" id="stance-scale" role="radiogroup" aria-labelledby="g-vastu">
-            <label><input type="radio" name="vastu_slider" value="0"><span>Modern</span></label>
-            <label><input type="radio" name="vastu_slider" value="1"><span>Advisory</span></label>
-            <label><input type="radio" name="vastu_slider" value="2" checked><span>Balanced</span></label>
-            <label><input type="radio" name="vastu_slider" value="3"><span>Strict</span></label>
-            <label><input type="radio" name="vastu_slider" value="4"><span>Orthodox</span></label>
+          <div class="vastu-bar" id="vastu-bar" data-level="2">
+            <div class="seg vastu-bar__seg" id="stance-scale" role="radiogroup" aria-labelledby="g-vastu">
+              <label><input type="radio" name="vastu_slider" value="0"><span>Modern</span></label>
+              <label><input type="radio" name="vastu_slider" value="1"><span>Advisory</span></label>
+              <label><input type="radio" name="vastu_slider" value="2" checked><span>Balanced</span></label>
+              <label><input type="radio" name="vastu_slider" value="3"><span>Strict</span></label>
+              <label><input type="radio" name="vastu_slider" value="4"><span>Orthodox</span></label>
+            </div>
+            <div class="vastu-bar__rail" aria-hidden="true">
+              <span class="vastu-bar__track"></span>
+              <span class="vastu-bar__fill" id="vastu-fill"></span>
+              <span class="vastu-bar__stops"><i></i><i></i><i></i><i></i><i></i></span>
+              <span class="vastu-bar__gem" id="vastu-gem"></span>
+            </div>
           </div>
           <p class="row__note" id="stance-note">Classical rules and modern building science carry equal weight.</p>
         </div>
@@ -545,6 +578,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r110" type="module"></script>
+<script src="studio.js?v=r113" type="module"></script>
 </body>
 </html>

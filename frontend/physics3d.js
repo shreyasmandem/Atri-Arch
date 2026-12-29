@@ -62,18 +62,20 @@ export function solveFurniturePhysics(roomBox, items, movingUid, targetX, target
 
   const halfExtents = (it) => {
     const rot = (((Number(it.rotation_deg ?? it.rotation) || 0) % 360) + 360) % 360;
-    const swap = rot === 90 || rot === 270;
+    const rad = (rot * Math.PI) / 180;
+    const ca = Math.abs(Math.cos(rad));
+    const sa = Math.abs(Math.sin(rad));
     const w = Number(it.width ?? it.w) || 0.6;
     const d = Number(it.depth ?? it.d) || 0.6;
-    let hw = (swap ? d : w) * 0.5;
-    let hd = (swap ? w : d) * 0.5;
+    let hw = (w * ca + d * sa) * 0.5;
+    let hd = (w * sa + d * ca) * 0.5;
     const iid = String(it.item_id || "");
     if (iid === "dining_round") {
       hw += 0.52;
       hd += 0.52;
     } else if (iid.startsWith("dining")) {
-      if (swap) hw += 0.54;
-      else hd += 0.54;
+      hw += 0.54 * sa;
+      hd += 0.54 * ca;
     }
     return { hw, hd };
   };

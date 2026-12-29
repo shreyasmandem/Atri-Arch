@@ -202,7 +202,36 @@ function renderBrief() {
   const levels = +v("levels") || 2;
   const beds = Math.max(1, +v("bedrooms") || 1);
   const budget = +v("budget") || 0;
-  const stance = STANCES[+(f.querySelector('input[name="vastu_slider"]:checked')?.value ?? 2)] || STANCES[2];
+  const stanceIdx = +(f.querySelector('input[name="vastu_slider"]:checked')?.value ?? 2);
+  const stance = STANCES[stanceIdx] || STANCES[2];
+
+  // Sync minimal architectural road compass needle & bearing readout
+  const ROAD_DEG = { N: 0, NE: 45, E: 90, SE: 135, S: 180, SW: 225, W: 270, NW: 315 };
+  const ROAD_HINT = {
+    N: "North entry · even daylight, cool facade",
+    NE: "North-east entry · morning light & breeze",
+    E: "East entry · warm sunrise frontage",
+    SE: "South-east entry · bright morning sun",
+    S: "South entry · shaded porch recommended",
+    SW: "South-west entry · deep sun-shading helps",
+    W: "West entry · screen late afternoon glare",
+    NW: "North-west entry · evening breeze corridor",
+  };
+  const needle = $("compass-needle");
+  if (needle) needle.style.transform = `rotate(${ROAD_DEG[road] ?? 0}deg)`;
+  const cread = $("compass-read");
+  if (cread) cread.innerHTML = `<b>${road}</b><small>${ROAD_DEG[road] ?? 0}°</small>`;
+  setText("compass-note", ROAD_HINT[road] || "");
+
+  // Sync Vastu character bar emblem & sliding brass diamond
+  const VASTU_WORDS = ["Free-form", "Light touch", "Harmony", "Committed", "Agama"];
+  const vbar = $("vastu-bar"), vemb = $("vastu-emblem"), vgem = $("vastu-gem"), vfill = $("vastu-fill");
+  if (vbar) vbar.dataset.level = String(stanceIdx);
+  if (vemb) vemb.dataset.level = String(stanceIdx);
+  setText("vastu-emblem-word", VASTU_WORDS[stanceIdx] || "Harmony");
+  const pct = (stanceIdx + 0.5) * 20;
+  if (vgem) vgem.style.left = `${pct}%`;
+  if (vfill) vfill.style.width = `${stanceIdx * 20}%`;
 
   setText("hl-plot", `${fmtM(rw)} × ${fmtM(rd)} ${unit}`);
   setText("hl-road", ROAD_WORD[road]);
@@ -527,6 +556,51 @@ function initBrief() {
   $("upload")?.querySelectorAll('.amenity-chip input[type="checkbox"]').forEach((chk) => chk.addEventListener("change", () => {
     chk.closest(".amenity-chip")?.classList.toggle("is-checked", chk.checked);
   }));
+  // Build fine degree ticks + drag-to-aim interaction on the minimal road-facing compass
+  const compass = $("direction-grid");
+  const ticksG = $("compass-ticks");
+  if (ticksG && !ticksG.childNodes.length) {
+    for (let deg = 0; deg < 360; deg += 15) {
+      const card = deg % 90 === 0, diag = deg % 45 === 0 && !card;
+      const r0 = card ? 64 : (diag ? 66 : 68.5), r1 = 72;
+      const a = (deg * Math.PI) / 180;
+      const ln = document.createElementNS("http://www.w3.org/2000/svg", "line");
+      ln.setAttribute("x1", (78 + r0 * Math.sin(a)).toFixed(2));
+      ln.setAttribute("y1", (78 - r0 * Math.cos(a)).toFixed(2));
+      ln.setAttribute("x2", (78 + r1 * Math.sin(a)).toFixed(2));
+      ln.setAttribute("y2", (78 - r1 * Math.cos(a)).toFixed(2));
+      ln.setAttribute("class", card ? "is-card" : (diag ? "is-diag" : ""));
+      ticksG.append(ln);
+    }
+  }
+  if (compass && !compass.dataset.dialBound) {
+    compass.dataset.dialBound = "1";
+    const DIRS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+    const pickDir = (ev) => {
+      const r = compass.getBoundingClientRect();
+      const dx = ev.clientX - (r.left + r.width / 2);
+      const dy = ev.clientY - (r.top + r.height / 2);
+      if (Math.hypot(dx, dy) < 12) return;
+      const deg = ((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360;
+      const dir = DIRS[Math.round(deg / 45) % 8];
+      const inp = compass.querySelector(`input[name="road_direction"][value="${dir}"]`);
+      if (inp && !inp.checked) {
+        inp.checked = true;
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    };
+    let cDrag = false;
+    compass.addEventListener("pointerdown", (ev) => {
+      if (ev.target.closest(".dir-radio")) return;
+      cDrag = true;
+      compass.setPointerCapture?.(ev.pointerId);
+      pickDir(ev);
+    });
+    compass.addEventListener("pointermove", (ev) => { if (cDrag) pickDir(ev); });
+    const stopC = () => { cDrag = false; };
+    compass.addEventListener("pointerup", stopC);
+    compass.addEventListener("pointercancel", stopC);
+  }
   renderBrief();
 }
 
@@ -1898,7 +1972,7 @@ async function loadOrthoSheet(key) {
     cut.append(cutIn);
     tools.append(sun, cut);
     plate.append(host, tools);
-    const { Viewer3D } = await import("./viewer3d.js?v=p29");
+    const { Viewer3D } = await import("./viewer3d.js?v=p30");
     if (S.sheet !== key) return;
     S.sheetViewer = new Viewer3D(host);
     S.sheetViewerPlan = id;
@@ -2506,7 +2580,7 @@ async function renderInterior() {
   if (!id) return;
   const initialScope = S.interiorInitialRoom || null;
   S.interiorInitialRoom = null;
-  const { mountInteriorStudio } = await import("./interior-studio.js?v=in13");
+  const { mountInteriorStudio } = await import("./interior-studio.js?v=in16");
   if (S.view !== "interior" || S.activeId !== id) return;
   const pal = (S.palette ||= {});
   S.inStudio = await mountInteriorStudio(p, {
@@ -2618,7 +2692,7 @@ async function renderExterior() {
     });
   };
   try {
-    const { Viewer3D } = await import("./viewer3d.js?v=p29");
+    const { Viewer3D } = await import("./viewer3d.js?v=p30");
     if (S.view !== "exterior" || S.activeId !== id) return;
     S.exViewer = new Viewer3D(stage, { daylight: true });
     const road = { N: [0, 1], NE: [0.7, 0.7], E: [1, 0], SE: [0.7, -0.7], S: [0, -1], SW: [-0.7, -0.7], W: [-1, 0], NW: [-0.7, 0.7] }[(cur().plan?.site?.road_directions || ["N"])[0]];

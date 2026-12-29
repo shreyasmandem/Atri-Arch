@@ -351,3 +351,10 @@ def test_zero_interior_overlaps_walls_doors_chairs_and_presets() -> None:
         mfp = _fp(moved)
         assert mfp.min_x >= wf.min_x - 0.015 and mfp.max_x <= wf.max_x + 0.015
         assert mfp.min_y >= wf.min_y - 0.015 and mfp.max_y <= wf.max_y + 0.015
+
+    # 4. Check continuous 360-degree rotation (e.g. 45 deg) is preserved cleanly
+    apply_studio_patch(plan, {"scope": rid, "update_item": {"uid": first_solid["uid"], "rotation": 45.0}})
+    s_rot = build_studio_snapshot(plan)
+    l_rot = next(r for r in s_rot["rooms"] if r["room_id"] == rid)
+    rot_item = next(x for x in l_rot["items"] if x["uid"] == first_solid["uid"])
+    assert abs(float(rot_item["rotation"]) - 45.0) < 0.2
