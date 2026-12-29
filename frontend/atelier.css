@@ -550,60 +550,170 @@ body[data-phase="review"] .bar {
 }
 .lawn-bar[data-level="0"] .lawn-split__green { border-left: 0; }
 
-/* Live Architectural Modern-vs-Vastu Split Bar (matching Lawn proportion bar) */
-.vastu-bar { gap: 10px !important; }
-.vastu-split {
-  display: grid;
-  gap: 6px;
+/* ── Redesigned Vastu Vernier Dial Slider (distinct from Lawn matrix) ── */
+.vastu-vernier {
+  position: relative;
+  display: block !important;
   width: 100%;
+  padding: 6px 0 4px;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
-.vastu-split__meta {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  font: 500 10.5px/1 var(--ui);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
+.vv__trackwrap {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 22px;
+  height: 12px;
+  pointer-events: none;
 }
-.vastu-split__lbl { color: var(--cream-3); }
-.vastu-split__lbl.is-brass { color: var(--brass); font-weight: 600; }
-.vastu-bar[data-level="0"] .vastu-split__lbl.is-brass { color: var(--cream-4); font-weight: 500; }
-.vastu-split__bar {
-  display: flex;
-  width: 100%;
-  height: 10px;
-  border: 1px solid var(--rule-2);
+.vv__ticks {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 50%;
+  height: 7px;
+  transform: translateY(-50%);
+  background: repeating-linear-gradient(
+    90deg,
+    rgba(var(--c-rgb), 0.16) 0 1px,
+    transparent 1px 14px
+  );
+  opacity: 0.7;
+}
+.vv__line {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+  background: rgba(var(--c-rgb), 0.18);
+}
+.vv__fill {
+  position: absolute;
+  left: 10%;
+  top: 50%;
+  height: 1.5px;
+  width: 40%;
+  transform: translateY(-50%);
+  background: var(--brass);
+  transition: width 0.38s var(--ease);
+}
+.vv__carriage {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  border: 1px solid var(--brass);
   border-radius: var(--rad);
-  overflow: hidden;
-  background: var(--coal);
+  background: rgba(194, 160, 102, 0.12);
+  transition: left 0.38s var(--ease), border-color 0.25s, background-color 0.25s;
 }
-.vastu-split__mod {
-  display: block;
-  height: 100%;
-  background: repeating-linear-gradient(
-    -45deg,
-    rgba(239, 234, 224, 0.08) 0 3px,
-    rgba(239, 234, 224, 0.02) 3px 7px
-  );
-  transition: width 0.35s var(--ease);
+.vv__carriage::before,
+.vv__carriage::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  width: 1px;
+  height: 5px;
+  background: var(--brass);
+  transform: translateX(-50%);
 }
-.vastu-split__trad {
-  display: block;
-  height: 100%;
-  background: repeating-linear-gradient(
-    45deg,
-    rgba(194, 160, 102, 0.58) 0 3px,
-    rgba(194, 160, 102, 0.28) 3px 6px
-  );
-  border-left: 1.5px solid var(--brass);
-  transition: width 0.35s var(--ease), border-color 0.25s;
+.vv__carriage::before { top: -5px; }
+.vv__carriage::after { bottom: -5px; }
+.vastu-vernier[data-level="0"] .vv__carriage {
+  border-color: var(--cream);
+  background: rgba(var(--c-rgb), 0.08);
 }
-.vastu-bar[data-level="0"] .vastu-split__trad,
-.vastu-bar[data-level="4"] .vastu-split__trad { border-left: 0; }
+.vastu-vernier[data-level="0"] .vv__carriage::before,
+.vastu-vernier[data-level="0"] .vv__carriage::after { background: var(--cream); }
 
-/* Vastu segmented matrix (Home + Studio Vastu tab) */
+.vv__stops {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  width: 100%;
+}
+.vv__stop {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 4px 4px;
+  cursor: pointer;
+}
+.vv__stop input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+.vv__node {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--rad);
+  background: var(--ink);
+  border: 1px solid transparent;
+  color: rgba(var(--c-rgb), 0.34);
+  transition: color 0.3s var(--ease), transform 0.35s var(--ease), background-color 0.3s;
+}
+.vv__node svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.15;
+}
+.vv__node svg .is-fill { fill: currentColor; stroke: none; }
+.vv__stop:hover .vv__node { color: var(--cream-2); }
+.vv__stop.is-past .vv__node { color: rgba(194, 160, 102, 0.56); }
+.vv__stop.is-on .vv__node {
+  color: var(--brass);
+  background: transparent;
+  transform: scale(1.08);
+}
+.vastu-vernier[data-level="0"] .vv__stop.is-on .vv__node { color: var(--cream); }
+
+.vv__roman {
+  margin-top: 6px;
+  font: 600 9px/1 var(--ui);
+  letter-spacing: 0.16em;
+  color: var(--cream-4);
+  transition: color 0.25s;
+}
+.vv__stop.is-past .vv__roman { color: rgba(194, 160, 102, 0.55); }
+.vv__stop.is-on .vv__roman { color: var(--brass); }
+.vastu-vernier[data-level="0"] .vv__stop.is-on .vv__roman { color: var(--cream-2); }
+
+.vv__lbl {
+  font: 500 11.5px/1.1 var(--ui);
+  letter-spacing: 0.02em;
+  color: var(--cream-3);
+  transition: color 0.25s;
+}
+.vv__stop:hover .vv__lbl { color: var(--cream-2); }
+.vv__stop.is-on .vv__lbl { color: var(--cream); font-weight: 600; }
+.vv__stop input:focus-visible ~ .vv__node { outline: 1px solid var(--brass); outline-offset: 3px; }
+
+.vv__quote {
+  margin-top: 2px !important;
+  padding: 2px 0 2px 12px !important;
+  border-left: 1.5px solid var(--brass-rule);
+  color: var(--cream-2) !important;
+  font-size: 12.5px;
+}
+
+/* Studio Vastu tab segmented bar */
 .vastu-bar__seg label { border-right: 1px solid var(--rule); }
 .vastu-bar__seg label:last-child { border-right: 0; }
 .vastu-bar__seg span {

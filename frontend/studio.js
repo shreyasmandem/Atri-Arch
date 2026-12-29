@@ -223,7 +223,7 @@ function renderBrief() {
   if (cread) cread.innerHTML = `<b>${road}</b><small>${ROAD_DEG[road] ?? 0}°</small>`;
   setText("compass-note", ROAD_HINT[road] || "");
 
-  // Sync Vastu character bar emblem, Modern-vs-Vastu hatched split bar & sliding brass diamond
+  // Sync Vastu Vernier dial emblem, brass fill & sliding carriage
   const VASTU_WORDS = ["Free-form", "Light touch", "Harmony", "Committed", "Agama"];
   const vbar = $("vastu-bar"), vemb = $("vastu-emblem"), vgem = $("vastu-gem"), vfill = $("vastu-fill");
   if (vbar) vbar.dataset.level = String(stanceIdx);
@@ -232,13 +232,11 @@ function renderBrief() {
   const pct = (stanceIdx + 0.5) * 20;
   if (vgem) vgem.style.left = `${pct}%`;
   if (vfill) vfill.style.width = `${stanceIdx * 20}%`;
-  const vTradPct = stanceIdx * 25;
-  const vModPct = 100 - vTradPct;
-  const vsMod = $("vastu-split-mod"), vsTrad = $("vastu-split-trad");
-  if (vsMod) vsMod.style.width = `${vModPct}%`;
-  if (vsTrad) vsTrad.style.width = `${vTradPct}%`;
-  setText("vastu-split-mod-lbl", vModPct === 0 ? "Modern Science · Advisory" : `Modern Science · ${vModPct}%`);
-  setText("vastu-split-trad-lbl", vTradPct === 0 ? "Vastu · Report Only" : `Vastu Shastra · ${vTradPct}%`);
+  document.querySelectorAll("#stance-scale .vv__stop").forEach((s) => {
+    const idx = +s.dataset.idx;
+    s.classList.toggle("is-on", idx === stanceIdx);
+    s.classList.toggle("is-past", idx < stanceIdx);
+  });
 
   setText("hl-plot", `${fmtM(rw)} × ${fmtM(rd)} ${unit}`);
   setText("hl-road", ROAD_WORD[road]);
@@ -539,6 +537,32 @@ function initBrief() {
       applyRecommendedRooms(false);
       renderBrief();
     });
+  }
+  // Drag-to-slide interaction on the Vastu Vernier dial rail
+  const vVernier = $("vastu-bar");
+  if (vVernier && !vVernier.dataset.dragBound) {
+    vVernier.dataset.dragBound = "1";
+    const pickVastu = (ev) => {
+      const r = vVernier.getBoundingClientRect();
+      const t = Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width));
+      const idx = Math.min(4, Math.max(0, Math.floor(t * 5)));
+      const radio = vVernier.querySelector(`input[name="vastu_slider"][value="${idx}"]`);
+      if (radio && !radio.checked) {
+        radio.checked = true;
+        renderBrief();
+      }
+    };
+    let vDrag = false;
+    vVernier.addEventListener("pointerdown", (ev) => {
+      if (ev.button !== 0) return;
+      vDrag = true;
+      vVernier.setPointerCapture?.(ev.pointerId);
+      pickVastu(ev);
+    });
+    vVernier.addEventListener("pointermove", (ev) => { if (vDrag) pickVastu(ev); });
+    const endV = () => { vDrag = false; };
+    vVernier.addEventListener("pointerup", endV);
+    vVernier.addEventListener("pointercancel", endV);
   }
   f.querySelectorAll("#level-pills .qpill").forEach((b) => b.addEventListener("click", () => {
     f.elements.levels.value = b.dataset.lv;
