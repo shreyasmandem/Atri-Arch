@@ -10,7 +10,7 @@
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 <link rel="stylesheet" href="rabbit.css?v=r84">
-<link rel="stylesheet" href="atelier.css?v=a5">
+<link rel="stylesheet" href="atelier.css?v=a6">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -232,11 +232,10 @@
             </div>
             <div class="lawn-meter">
               <div class="lawn-meter__rail" aria-hidden="true">
-                <span class="lawn-meter__track"></span>
+                <span class="lawn-meter__groove"></span>
                 <span class="lawn-meter__fill" id="lawn-fill"></span>
-                <span class="lawn-meter__stops"><i></i><i></i><i></i><i></i><i></i><i></i></span>
-                <span class="lawn-meter__half"><i></i><i></i><i></i><i></i><i></i></span>
-                <span class="lawn-meter__gem" id="lawn-gem"></span>
+                <span class="lawn-meter__ticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="lawn-meter__thumb" id="lawn-gem"><i></i></span>
               </div>
               <input type="range" class="stance lawn-meter__input" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-label="Lawn percentage of plot (5% steps)" aria-describedby="lawn-words">
             </div>
@@ -271,57 +270,24 @@
           </div>
         </div>
         <div class="row row--stack">
-          <div class="vastu-bar vastu-vernier" id="vastu-bar" data-level="2">
-            <div class="vv__trackwrap" id="vastu-trackwrap" aria-hidden="true">
-              <span class="vv__ticks"></span>
-              <span class="vv__line"></span>
-              <span class="vv__fill" id="vastu-fill"></span>
-              <span class="vv__carriage" id="vastu-gem"><i></i></span>
+          <div class="vastu-bar vastu-fader" id="vastu-bar" data-level="2">
+            <div class="vf__track" aria-hidden="true">
+              <span class="vf__scale"></span>
+              <span class="vf__fill" id="vastu-fill"></span>
+              <span class="vf__thumb" id="vastu-gem"><i class="vf__grip"></i></span>
             </div>
-            <div class="vv__stops" id="stance-scale" role="radiogroup" aria-labelledby="g-vastu">
-              <label class="vv__stop" data-idx="0">
-                <input type="radio" name="vastu_slider" value="0">
-                <span class="vv__node" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="5.5"/></svg>
-                </span>
-                <span class="vv__roman">I</span>
-                <span class="vv__lbl">Modern</span>
-              </label>
-              <label class="vv__stop" data-idx="1">
-                <input type="radio" name="vastu_slider" value="1">
-                <span class="vv__node" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="1.8" class="is-fill"/></svg>
-                </span>
-                <span class="vv__roman">II</span>
-                <span class="vv__lbl">Advisory</span>
-              </label>
-              <label class="vv__stop" data-idx="2">
-                <input type="radio" name="vastu_slider" value="2" checked>
-                <span class="vv__node" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><rect x="8.5" y="8.5" width="7" height="7" transform="rotate(45 12 12)"/><circle cx="12" cy="12" r="1.5" class="is-fill"/></svg>
-                </span>
-                <span class="vv__roman">III</span>
-                <span class="vv__lbl">Balanced</span>
-              </label>
-              <label class="vv__stop" data-idx="3">
-                <input type="radio" name="vastu_slider" value="3">
-                <span class="vv__node" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11"/><rect x="7" y="7" width="10" height="10" transform="rotate(45 12 12)"/><circle cx="12" cy="12" r="1.6" class="is-fill"/></svg>
-                </span>
-                <span class="vv__roman">IV</span>
-                <span class="vv__lbl">Strict</span>
-              </label>
-              <label class="vv__stop" data-idx="4">
-                <input type="radio" name="vastu_slider" value="4">
-                <span class="vv__node" aria-hidden="true">
-                  <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><rect x="6.5" y="6.5" width="11" height="11"/><rect x="6.5" y="6.5" width="11" height="11" transform="rotate(45 12 12)"/><circle cx="12" cy="12" r="2" class="is-fill"/></svg>
-                </span>
-                <span class="vv__roman">V</span>
-                <span class="vv__lbl">Orthodox</span>
-              </label>
+            <div class="vf__stops" id="stance-scale" role="radiogroup" aria-labelledby="g-vastu">
+              <label class="vf__stop" data-idx="0"><input type="radio" name="vastu_slider" value="0"><span>Modern</span></label>
+              <label class="vf__stop" data-idx="1"><input type="radio" name="vastu_slider" value="1"><span>Advisory</span></label>
+              <label class="vf__stop" data-idx="2"><input type="radio" name="vastu_slider" value="2" checked><span>Balanced</span></label>
+              <label class="vf__stop" data-idx="3"><input type="radio" name="vastu_slider" value="3"><span>Strict</span></label>
+              <label class="vf__stop" data-idx="4"><input type="radio" name="vastu_slider" value="4"><span>Orthodox</span></label>
             </div>
           </div>
-          <p class="row__note vv__quote" id="stance-note">Classical rules and modern building science carry equal weight.</p>
+          <div class="vf__foot">
+            <p class="row__note" id="stance-note">Classical rules and modern building science carry equal weight.</p>
+            <div class="vf__bars" id="vastu-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+          </div>
         </div>
         <div class="row">
           <div class="row__k row__k--info">
@@ -647,6 +613,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r117" type="module"></script>
+<script src="studio.js?v=r118" type="module"></script>
 </body>
 </html>

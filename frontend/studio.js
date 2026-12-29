@@ -223,19 +223,21 @@ function renderBrief() {
   if (cread) cread.innerHTML = `<b>${road}</b><small>${ROAD_DEG[road] ?? 0}°</small>`;
   setText("compass-note", ROAD_HINT[road] || "");
 
-  // Sync Vastu Vernier dial emblem, brass fill & sliding carriage
+  // Sync Vastu gliding tactile fader thumb, subtle fill & 4-block intensity indicator
   const VASTU_WORDS = ["Free-form", "Light touch", "Harmony", "Committed", "Agama"];
   const vbar = $("vastu-bar"), vemb = $("vastu-emblem"), vgem = $("vastu-gem"), vfill = $("vastu-fill");
   if (vbar) vbar.dataset.level = String(stanceIdx);
   if (vemb) vemb.dataset.level = String(stanceIdx);
   setText("vastu-emblem-word", VASTU_WORDS[stanceIdx] || "Harmony");
-  const pct = (stanceIdx + 0.5) * 20;
-  if (vgem) vgem.style.left = `${pct}%`;
-  if (vfill) vfill.style.width = `${stanceIdx * 20}%`;
-  document.querySelectorAll("#stance-scale .vv__stop").forEach((s) => {
+  if (vgem) vgem.style.transform = `translateX(${stanceIdx * 100}%)`;
+  if (vfill) vfill.style.width = `${(stanceIdx + 0.5) * 20}%`;
+  document.querySelectorAll("#stance-scale .vf__stop").forEach((s) => {
     const idx = +s.dataset.idx;
     s.classList.toggle("is-on", idx === stanceIdx);
     s.classList.toggle("is-past", idx < stanceIdx);
+  });
+  document.querySelectorAll("#vastu-bars i").forEach((bar, i) => {
+    bar.classList.toggle("is-lit", i < stanceIdx);
   });
 
   setText("hl-plot", `${fmtM(rw)} × ${fmtM(rd)} ${unit}`);
