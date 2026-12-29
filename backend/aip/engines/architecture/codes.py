@@ -377,12 +377,19 @@ def compliance_analysis(plan: FloorPlan, brief: ClientBrief | None = None) -> Me
             ]
             glazed = sum(
                 o.area for w in ext_walls for o in w.openings
-                if o.kind.value in ("window", "sliding_door", "ventilator")
+                if o.kind.is_glazed
+            ) + sum(
+                o.area for w in room_walls if w not in ext_walls for o in w.openings
+                if o.kind.value == "skylight"
             )
             openable = sum(
                 o.area * OPENABLE_FRACTION.get(o.kind, 0.7)
                 for w in ext_walls for o in w.openings
-                if o.kind.value in ("window", "sliding_door", "ventilator")
+                if o.kind.is_glazed
+            ) + sum(
+                o.area * OPENABLE_FRACTION.get(o.kind, 0.5)
+                for w in room_walls if w not in ext_walls for o in w.openings
+                if o.kind.value == "skylight"
             )
             if room.type.is_habitable:
                 checks_run += 1

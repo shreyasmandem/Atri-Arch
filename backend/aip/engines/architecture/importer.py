@@ -1073,7 +1073,7 @@ def assemble(
         levels=[Level(index=0, elevation=0.0, floor_to_floor=3.15, rooms=domain_rooms, walls=walls)],
         structural_system=StructuralSystem.RCC_FRAME,
     )
-    plan.column_grid = generator._build_column_grid(envelope)
+    plan.column_grid = generator._build_column_grid(envelope, domain_rooms)
     plan.metadata["imported"] = True
     plan.metadata["import_source"] = source
 

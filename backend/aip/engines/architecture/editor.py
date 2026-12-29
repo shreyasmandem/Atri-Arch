@@ -421,7 +421,7 @@ def apply_edits(plan: FloorPlan, ops: list[dict[str, Any]]) -> tuple[FloorPlan, 
         for lv in new.levels:
             lv.walls = gen._build_walls(lv.rooms, env, lv.index)
             lv.staircases = gen._build_stairs(lv.rooms, lv.index)
-        new.column_grid = gen._build_column_grid(env)
+        new.column_grid = gen._build_column_grid(env, new.levels[0].rooms if new.levels else None)
         gen._place_openings(new, env, repair=False)
     new.metadata = {**new.metadata, "edited_from": plan.id, "edits": applied}
     new.name = plan.name if plan.name.endswith("(edited)") else f"{plan.name} (edited)"

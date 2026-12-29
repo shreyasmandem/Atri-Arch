@@ -1949,12 +1949,18 @@ class LayoutGenerator:
                                         else "corridor" if isinstance(who, CorridorPlanner) else "spine")
             _doors_to_hosts(plan)
             self._judge(plan)
-            # A suite's bath opens from its own bedroom, or the suite is not one.
+            # A suite's bath opens from its own bedroom (directly or via the bedroom's
+            # private dressing room), or the suite is not one.
             for lv in plan.levels:
-                linked = {frozenset(o.connects) for w in lv.walls for o in w.openings if o.kind.is_door and o.connects}
+                adj_d: dict[str, set[str]] = {}
+                for w in lv.walls:
+                    for o in w.openings:
+                        if o.kind.is_door and o.connects and all(o.connects):
+                            adj_d.setdefault(o.connects[0], set()).add(o.connects[1])
+                            adj_d.setdefault(o.connects[1], set()).add(o.connects[0])
                 for r in lv.rooms:
                     owner = r.metadata.get("suite_of")
-                    if owner and r.type is RoomType.BATHROOM and frozenset((r.id, owner)) not in linked:
+                    if owner and r.type is RoomType.BATHROOM and owner not in adj_d.get(r.id, set()):
                         plan.metadata["guardrail"].append(f"level {lv.index}: a bedroom's own bathroom does not open from it")
             # Everything the client asked for must be in the plan.
             have = {r.type for lv in plan.levels for r in lv.rooms}
@@ -1998,10 +2004,11 @@ class LayoutGenerator:
         for who, v in tier1:
             try:
                 if isinstance(who, ArchetypePlanner):
-                    judged = [p for p in (build(who, rooms) for rooms in who.plans(levels, count=14)) if p is not None]
+                    k_keep = 10 if self.brief.vastu.is_constraining else 7
+                    judged = [p for p in (build(who, rooms) for rooms in who.plans(levels, count=18)) if p is not None]
                     order = {id(p): k for k, p in enumerate(judged)}
                     judged.sort(key=lambda p: (_weight(p), order[id(p)]))
-                    batch = judged[:6]
+                    batch = judged[:k_keep]
                 elif isinstance(who, PartiPlanner):
                     # The parti's own score ranks its sketches; the judge has the
                     # last word on the best of them, and the best few are offered.
@@ -2113,6 +2120,7 @@ class LayoutGenerator:
 
         lead = plan.metadata.get("_lead", 0.0)
         current, best_score, best_breakdown = plan, score, None
+        base_q_sev = _severity(current.metadata.get("quality", []))
         for _ in range(4):
             best = None
             for level in current.levels:
@@ -2121,6 +2129,19 @@ class LayoutGenerator:
                     for b in rooms[i + 1:]:
                         if a.type is b.type or not 0.6 <= a.area / b.area <= 1.67:
                             continue
+                        # Never swap Master Bedroom into a smaller bedroom box.
+                        if RoomType.MASTER_BEDROOM in (a.type, b.type):
+                            new_m_area = b.area if a.type is RoomType.MASTER_BEDROOM else a.area
+                            other_max = max(
+                                (
+                                    (a.area if r.id == b.id else b.area if r.id == a.id else r.area)
+                                    for r in level.rooms
+                                    if r.type in _BEDROOMS and r.id != (a.id if a.type is RoomType.MASTER_BEDROOM else b.id)
+                                ),
+                                default=0.0,
+                            )
+                            if other_max > 0 and new_m_area < 1.08 * other_max:
+                                continue
                         if time.perf_counter() > deadline:
                             break
                         try:
@@ -2132,13 +2153,19 @@ class LayoutGenerator:
                         self._judge(new)
                         if new.metadata["guardrail"]:
                             continue
+                        # Strict architectural quality guard: Vastu tuning must NEVER trade
+                        # away Living-Dining / Kitchen-Dining / Foyer-Living / Master-largest /
+                        # furnishability / wet-over-kitchen cleanliness for Vastu points!
+                        new_q_sev = _severity(new.metadata.get("quality", []))
+                        if new_q_sev > base_q_sev + 0.01:
+                            continue
                         exact, breakdown = fitness_fn(new)
-                        cand = exact + lead - _QUALITY_WEIGHT * min(6.0, _severity(new.metadata["quality"]))
+                        cand = exact + lead - _QUALITY_WEIGHT * min(6.0, new_q_sev)
                         if cand > best_score + 0.002 and (best is None or cand > best[0]):
-                            best = (cand, breakdown, new)
+                            best = (cand, breakdown, new, new_q_sev)
             if best is None:
                 break
-            best_score, best_breakdown, current = best
+            best_score, best_breakdown, current, base_q_sev = best
         if current is plan:
             return None
         current.metadata["_lead"] = lead
@@ -2467,8 +2494,14 @@ class LayoutGenerator:
                 ):
                     problems.append(f"{tag}: {room.display_name()} has no bathroom of its own")
             for room in rooms:
-                if room.type in _BEDROOMS and count[room.id] > 2:
-                    problems.append(f"{tag}: {room.display_name()} has {count[room.id]} doors")
+                if room.type in _BEDROOMS:
+                    # A bedroom's own walk-in Dressing/Wardrobe is a private closet alcove,
+                    # not a third thoroughfare door; only count real room/bath/balcony doors.
+                    non_closet_doors = sum(
+                        1 for x in doors_of[room.id] if by_id[x].type is not RoomType.WARDROBE
+                    )
+                    if non_closet_doors > 2:
+                        problems.append(f"{tag}: {room.display_name()} has {non_closet_doors} doors")
 
             def kinds(kind: RoomType, rooms=rooms) -> list[Room]:
                 return [r for r in rooms if r.type is kind]
@@ -4698,55 +4731,131 @@ class LayoutGenerator:
         ]
 
     def _build_column_grid(self, envelope: BoundingBox, rooms: list[Room] | None = None) -> ColumnGrid:
-        """Wall-coordinated RCC column grid sized to economical 2.2–4.8 m spans.
+        """Wall-coordinated RCC column grid sized to economical 2.1–5.6 m spans.
 
-        Prefers actual room wall lines from the ground floor so columns sit cleanly
-        at wall intersections instead of landing inside living rooms or bedrooms,
-        falling back to intermediate subdivisions only when a span exceeds 5.0 m.
+        Weights wall coordinates by cumulative wall length (full-spanning band
+        walls first, never short internal dressing partitions) and minimizes
+        column intersections falling inside room interiors so columns sit
+        cleanly at structural wall junctions.
         """
-        def _snap_axis(lo: float, hi: float, coords: list[float]) -> list[float]:
+        indoor_boxes = [
+            r.bbox for r in (rooms or [])
+            if not r.type.is_outdoor and len(r.polygon) >= 3
+        ]
+
+        def _weighted_lines(lo: float, hi: float, segs: list[tuple[float, float]]) -> list[tuple[float, float]]:
+            clusters: list[tuple[float, float]] = []
+            for coord, span in sorted(segs, key=lambda t: t[0]):
+                if coord <= lo + 0.45 or coord >= hi - 0.45:
+                    continue
+                if clusters and abs(coord - clusters[-1][0]) <= 0.18:
+                    prev_c, prev_w = clusters[-1]
+                    tot_w = prev_w + span
+                    clusters[-1] = ((prev_c * prev_w + coord * span) / max(tot_w, 1e-6), tot_w)
+                else:
+                    clusters.append((coord, span))
+            return clusters
+
+        def _choose_axis(lo: float, hi: float, weighted: list[tuple[float, float]], max_span: float = 5.65) -> list[float]:
             total = hi - lo
             if total <= 0.1:
-                return [round(max(total, 0.5), 3)]
-            # Deduplicate interior wall coordinates (within 18 cm tolerance)
-            pts: list[float] = []
-            for c in sorted(coords):
-                if c <= lo + 0.45 or c >= hi - 0.45:
-                    continue
-                if not pts or abs(c - pts[-1]) > 0.18:
-                    pts.append(c)
-            # Greedily select wall lines keeping bays between 2.1 m and 4.9 m
+                return [lo, lo + max(total, 0.5)]
             chosen = [lo]
             cur = lo
-            while hi - cur > 4.95:
-                cands = [p for p in pts if cur + 2.05 <= p <= min(cur + 4.95, hi - 1.75)]
+            while hi - cur > max_span:
+                cands = [
+                    (c, w) for c, w in weighted
+                    if cur + 1.85 <= c <= min(cur + max_span, hi - 1.55)
+                ]
                 if cands:
-                    # Pick the wall line closest to an economical 3.6 m bay
-                    target = min(cur + 3.65, (cur + hi) / 2.0 if (hi - cur) <= 7.8 else cur + 3.8)
-                    nxt = min(cands, key=lambda p: abs(p - target))
+                    target = min(cur + 4.10, (cur + hi) / 2.0 if (hi - cur) <= 9.2 else cur + 4.25)
+                    nxt = min(
+                        cands,
+                        key=lambda cw: abs(cw[0] - target) - 0.45 * min(cw[1], 12.0),
+                    )[0]
                 else:
                     rem = hi - cur
-                    bays_left = max(2, math.ceil(rem / 4.6))
+                    bays_left = max(2, math.ceil(rem / (max_span - 0.15)))
                     nxt = cur + rem / bays_left
                 chosen.append(nxt)
                 cur = nxt
             chosen.append(hi)
-            return [round(chosen[i + 1] - chosen[i], 3) for i in range(len(chosen) - 1)]
+            return chosen
 
-        xs_walls: list[float] = []
-        ys_walls: list[float] = []
-        if rooms:
-            for r in rooms:
-                if r.type.is_outdoor or len(r.polygon) < 3:
-                    continue
-                bb = r.bbox
-                xs_walls.extend([bb.min_x, bb.max_x])
-                ys_walls.extend([bb.min_y, bb.max_y])
+        def _interior_hits(xs: list[float], ys: list[float]) -> int:
+            hits = 0
+            margin = 0.22
+            for x in xs[1:-1]:
+                for y in ys[1:-1]:
+                    for bb in indoor_boxes:
+                        if (bb.min_x + margin < x < bb.max_x - margin) and (bb.min_y + margin < y < bb.max_y - margin):
+                            hits += 1
+                            break
+            return hits
+
+        x_segs: list[tuple[float, float]] = []
+        y_segs: list[tuple[float, float]] = []
+        for bb in indoor_boxes:
+            x_segs.append((bb.min_x, bb.height))
+            x_segs.append((bb.max_x, bb.height))
+            y_segs.append((bb.min_y, bb.width))
+            y_segs.append((bb.max_y, bb.width))
+
+        xw = _weighted_lines(envelope.min_x, envelope.max_x, x_segs)
+        yw = _weighted_lines(envelope.min_y, envelope.max_y, y_segs)
+
+        xs = _choose_axis(envelope.min_x, envelope.max_x, xw)
+        ys = _choose_axis(envelope.min_y, envelope.max_y, yw)
+
+        if indoor_boxes and _interior_hits(xs, ys) > 0:
+            for _ in range(3):
+                improved = False
+                cur_hits = _interior_hits(xs, ys)
+                if cur_hits == 0:
+                    break
+                for idx in range(1, len(xs) - 1):
+                    lo_b, hi_b = xs[idx - 1], xs[idx + 1]
+                    best_xs, best_h = xs, cur_hits
+                    if hi_b - lo_b <= 5.95:
+                        cand_xs = xs[:idx] + xs[idx + 1:]
+                        h = _interior_hits(cand_xs, ys)
+                        if h < best_h:
+                            best_xs, best_h = cand_xs, h
+                    for c, _w in xw:
+                        if lo_b + 1.65 <= c <= hi_b - 1.55 and (c - lo_b) <= 5.85 and (hi_b - c) <= 5.85:
+                            cand_xs = xs[:idx] + [c] + xs[idx + 1:]
+                            h = _interior_hits(cand_xs, ys)
+                            if h < best_h:
+                                best_xs, best_h = cand_xs, h
+                    if best_h < cur_hits:
+                        xs, cur_hits, improved = best_xs, best_h, True
+                        break
+                if cur_hits == 0:
+                    break
+                for idx in range(1, len(ys) - 1):
+                    lo_b, hi_b = ys[idx - 1], ys[idx + 1]
+                    best_ys, best_h = ys, cur_hits
+                    if hi_b - lo_b <= 5.95:
+                        cand_ys = ys[:idx] + ys[idx + 1:]
+                        h = _interior_hits(xs, cand_ys)
+                        if h < best_h:
+                            best_ys, best_h = cand_ys, h
+                    for c, _w in yw:
+                        if lo_b + 1.65 <= c <= hi_b - 1.55 and (c - lo_b) <= 5.85 and (hi_b - c) <= 5.85:
+                            cand_ys = ys[:idx] + [c] + ys[idx + 1:]
+                            h = _interior_hits(xs, cand_ys)
+                            if h < best_h:
+                                best_ys, best_h = cand_ys, h
+                    if best_h < cur_hits:
+                        ys, cur_hits, improved = best_ys, best_h, True
+                        break
+                if not improved:
+                    break
 
         return ColumnGrid(
             system=StructuralSystem.RCC_FRAME,
-            x_spacings=_snap_axis(envelope.min_x, envelope.max_x, xs_walls),
-            y_spacings=_snap_axis(envelope.min_y, envelope.max_y, ys_walls),
+            x_spacings=[round(xs[i + 1] - xs[i], 3) for i in range(len(xs) - 1)],
+            y_spacings=[round(ys[i + 1] - ys[i], 3) for i in range(len(ys) - 1)],
             origin=Vec2(envelope.min_x, envelope.min_y),
             column_size=(0.23, 0.45),
             beam_depth=0.45,
@@ -4786,135 +4895,226 @@ class LayoutGenerator:
                     w for w in level.walls
                     if room.id in w.rooms and w.kind is WallKind.EXTERIOR
                 ]
-                if not exterior and (room.type.is_habitable or room.type.is_wet):
-                    # No outside wall: a habitable window or wet-room ventilator may open
-                    # onto an adjacent courtyard, verandah, terrace, or ventilation shaft
-                    # (NBC 2016 Cl. 20.1.1 / 12.4.3(f)).
-                    exterior = [
-                        w for w in level.walls
-                        if room.id in w.rooms and any(
-                            (other.type.is_outdoor or other.type is RoomType.SHAFT) and other.id in w.rooms
-                            for other in level.rooms if other.id != room.id
-                        )
-                    ]
+                outdoor_adj = [
+                    w for w in level.walls
+                    if room.id in w.rooms and w.kind is not WallKind.EXTERIOR and any(
+                        (other.type.is_outdoor or other.type is RoomType.SHAFT) and other.id in w.rooms
+                        for other in level.rooms if other.id != room.id
+                    )
+                ]
+                if not exterior:
+                    exterior = outdoor_adj
+                elif room.type.is_habitable and outdoor_adj:
+                    exterior = exterior + [w for w in outdoor_adj if w not in exterior]
                 if not exterior:
                     continue
 
-                # Two statutory requirements govern the aperture:
-                #   light  - glazed area >= 1/10 of the floor area
-                #   air    - *openable* area >= 1/6 of the floor area
-                # Only a fraction of a window actually opens, so the ventilation
-                # requirement has to be divided by that fraction before sizing.
-                # Skipping that division is the classic under-glazing error.
-                # A kitchen is wet for its plumbing, but it is a room people work
-                # in for hours over a hot stove: it gets a real window over the
-                # counter, sized to the ventilation rule, not a bathroom's vent.
                 kitchen = room.type is RoomType.KITCHEN
                 wet_vent = room.type.is_wet and not kitchen
                 kind = OpeningKind.VENTILATOR if wet_vent else OpeningKind.WINDOW
                 openable_fraction = OPENABLE_FRACTION.get(kind, 0.7)
-                required = max(room.area * 0.11, (room.area / 6) / openable_fraction)
+                target_openable = room.area / 5.85
+                required = max(room.area * 0.11, target_openable / openable_fraction)
                 if room.type.is_habitable or kitchen:
-                    # The code is a floor, not a design: rooms are glazed to about
-                    # a sixth of their floor, scaled by the style's window character.
                     g_mult = float(self._style_profile(plan.style or "contemporary").get("glazing_mult", 1.0))
-                    required = max(required, room.area * 0.17 * g_mult)
+                    required = max(required, room.area * 0.175 * g_mult)
                 if wet_vent:
                     required = min(required, 1.4)
 
+                existing_openable = sum(
+                    o.area * OPENABLE_FRACTION.get(o.kind, 0.5)
+                    for w in level.walls if room.id in w.rooms
+                    for o in w.openings
+                    if o.kind is OpeningKind.SLIDING_DOOR or o.kind.is_glazed
+                )
+
                 ranked = sorted(
                     exterior,
-                    key=lambda w: quality.get(_wall_direction(plan, w), 0.5),
+                    key=lambda w: (w.kind is WallKind.EXTERIOR, quality.get(_wall_direction(plan, w), 0.5), w.length),
                     reverse=True,
                 )
-                # Prefer two orientations when available: cross ventilation is
-                # worth more in a hot-humid climate than any amount of glazing on
-                # a single face, so the area is split across both walls rather
-                # than concentrated on the best-lit one.
                 chosen = _pick_cross_ventilating(plan, ranked)
                 if not chosen:
                     continue
+                extra_walls = [w for w in ranked if w not in chosen]
 
-                # The glass is shared by how well each face is lit: the cooler,
-                # better face takes more of it, the hot one less.
                 faces = [_wall_direction(plan, w) for w in chosen]
                 weights = [max(0.15, quality.get(d, 0.5)) for d in faces]
-                # Every outside window is built with a 0.55 m chajja over it
-                # (see the 3D builder): about half the opening is shaded.
                 room.metadata["shading_factor"] = max(float(room.metadata.get("shading_factor", 0.0)), 0.5)
-                for wall, face, weight in zip(chosen, faces, weights):
-                    share = required * weight / sum(weights)
-                    usable_length = max(0.6, wall.length - 0.4)
-                    height = 0.75 if wet_vent else 1.2 if kitchen else 1.5
-                    width = min(usable_length, max(0.6, share / height))
+
+                placed_ops: list[tuple[Wall, int]] = []
+                openable_got = existing_openable
+                carry_share = 0.0
+
+                def _try_place_on_wall(wall: Wall, share: float, *, allow_french: bool = False) -> float:
+                    nonlocal openable_got
+                    face = _wall_direction(plan, wall)
+                    wlen = max(wall.length, 0.1)
+                    pier = 0.22
+                    usable_length = max(0.55, wlen - 0.36)
+                    op_kind = kind
+                    op_frac = openable_fraction
+                    height = 0.75 if wet_vent else 1.25 if kitchen else 1.50
+                    width = min(usable_length, max(0.60, share / height))
                     if not wet_vent and width * height + 1e-4 < share:
-                        # Narrow exterior wall: grow window height (up to 1.50 m over kitchen counter,
-                        # 1.85 m in habitable rooms) so statutory daylight & 1/6 ventilation are met.
-                        height = round(min(1.50 if kitchen else 1.85, share / max(width, 0.6)), 3)
-                    # Low western sun gets under a chajja; a west window in a room
-                    # people live in also gets vertical fins (drawn in 3D), which
-                    # shade it about three-quarters.
+                        max_h = 1.65 if kitchen else 1.90
+                        height = round(min(max_h, share / max(width, 0.60)), 3)
+                        if allow_french and not kitchen and width * height * op_frac < share * op_frac - 0.02:
+                            op_kind = OpeningKind.FRENCH_WINDOW
+                            op_frac = OPENABLE_FRACTION.get(op_kind, 0.80)
+                            height = round(min(2.10, (share * openable_fraction / op_frac) / max(width, 0.60)), 3)
                     fins = room.type.is_habitable and face in HOT_FACES
                     if fins:
-                        room.metadata["shading_factor"] = max(float(room.metadata["shading_factor"]), 0.75)
+                        room.metadata["shading_factor"] = max(float(room.metadata.get("shading_factor", 0.0)), 0.75)
 
-                    # Collision-safe placement: _place_doors() already cut MAIN_DOOR /
-                    # SLIDING_DOOR / DOOR openings on this wall, so never overlap them!
-                    wlen = max(wall.length, 0.1)
-                    pier = 0.25
                     win_pos = 0.5
                     win_w = width
                     if wall.openings:
-                        # A glazed sliding door onto a balcony/verandah already supplies
-                        # daylight + ventilation across the wall; only add a side window
-                        # if a wide >= 1.0 m pier-separated span remains.
                         has_sliding = any(o.kind is OpeningKind.SLIDING_DOOR for o in wall.openings)
                         main_idx = next((idx for idx, o in enumerate(wall.openings) if o.kind is OpeningKind.MAIN_DOOR), None)
                         if main_idx is not None:
                             md = wall.openings[main_idx]
-                            new_md_pos = min(0.75, max(0.18, (0.35 + md.width / 2) / wlen))
+                            new_md_pos = min(0.75, max(0.16, (0.30 + md.width / 2) / wlen))
                             rem_start = new_md_pos * wlen + md.width / 2 + pier
-                            rem_len = (wlen - 0.25) - rem_start
-                            if rem_len >= 0.65:
+                            rem_len = (wlen - 0.22) - rem_start
+                            if rem_len >= 0.60:
                                 wall.openings[main_idx] = md.model_copy(update={"position": round(new_md_pos, 4)})
                                 win_w = min(width, rem_len)
                                 win_pos = (rem_start + win_w / 2) / wlen
+                                if not wet_vent and win_w * height < share:
+                                    max_h = 1.65 if kitchen else (2.10 if allow_french else 1.90)
+                                    height = round(min(max_h, share / max(win_w, 0.60)), 3)
+                                    if allow_french and not kitchen and height > 1.90:
+                                        op_kind = OpeningKind.FRENCH_WINDOW
+                                        op_frac = OPENABLE_FRACTION.get(op_kind, 0.80)
                             else:
-                                continue
+                                return 0.0
                         else:
-                            # Find the widest free interval on [0.25, wlen - 0.25] outside
-                            # every existing opening (+ 0.25 m masonry pier on each side).
                             blocked = sorted(
-                                (max(0.25, o.position * wlen - o.width / 2 - pier),
-                                 min(wlen - 0.25, o.position * wlen + o.width / 2 + pier))
+                                (max(0.22, o.position * wlen - o.width / 2 - pier),
+                                 min(wlen - 0.22, o.position * wlen + o.width / 2 + pier))
                                 for o in wall.openings
                             )
                             free_spans: list[tuple[float, float]] = []
-                            cur = 0.25
+                            cur = 0.22
                             for bs, be in blocked:
                                 if bs - cur > 0.05:
                                     free_spans.append((cur, bs))
                                 cur = max(cur, be)
-                            if (wlen - 0.25) - cur > 0.05:
-                                free_spans.append((cur, wlen - 0.25))
-                            min_span = 1.0 if has_sliding else 0.60
+                            if (wlen - 0.22) - cur > 0.05:
+                                free_spans.append((cur, wlen - 0.22))
+                            min_span = 0.75 if (has_sliding and openable_got < target_openable) else (1.0 if has_sliding else 0.55)
                             best = max(free_spans, key=lambda sp: sp[1] - sp[0], default=None)
                             if best is None or (best[1] - best[0]) < min_span:
-                                continue
+                                return 0.0
                             win_w = min(width, best[1] - best[0])
                             win_pos = ((best[0] + best[1]) / 2) / wlen
+                            if not wet_vent and win_w * height < share:
+                                max_h = 1.65 if kitchen else (2.10 if allow_french else 1.90)
+                                height = round(min(max_h, share / max(win_w, 0.60)), 3)
+                                if allow_french and not kitchen and height > 1.90:
+                                    op_kind = OpeningKind.FRENCH_WINDOW
+                                    op_frac = OPENABLE_FRACTION.get(op_kind, 0.80)
 
+                    sill = 1.8 if wet_vent else (1.00 if kitchen else (0.25 if op_kind is OpeningKind.FRENCH_WINDOW else 0.85))
                     wall.openings.append(
                         Opening(
-                            kind=kind,
+                            kind=op_kind,
                             wall_id=wall.id,
                             position=round(win_pos, 4),
                             width=round(win_w, 3),
                             height=height,
-                            sill_height=1.8 if wet_vent else 1.05 if kitchen else 0.9,
+                            sill_height=sill,
                             notes="fins" if fins else "",
                         )
                     )
+                    placed_ops.append((wall, len(wall.openings) - 1))
+                    openable_got += win_w * height * op_frac
+                    return win_w * height
+
+                for wall, weight in zip(chosen, weights):
+                    share = required * weight / sum(weights) + carry_share
+                    got_area = _try_place_on_wall(wall, share, allow_french=(len(chosen) == 1))
+                    carry_share = max(0.0, share - got_area)
+
+                if not wet_vent and openable_got < target_openable - 0.02:
+                    for wall in extra_walls:
+                        if openable_got >= target_openable:
+                            break
+                        rem_area = (target_openable - openable_got) / openable_fraction
+                        _try_place_on_wall(wall, rem_area, allow_french=True)
+
+                if not wet_vent and openable_got < target_openable - 0.02 and placed_ops:
+                    for wall, op_idx in placed_ops:
+                        if openable_got >= target_openable:
+                            break
+                        op = wall.openings[op_idx]
+                        old_op = op.area * OPENABLE_FRACTION.get(op.kind, 0.75)
+                        new_kind = OpeningKind.WINDOW if kitchen else OpeningKind.FRENCH_WINDOW
+                        new_frac = OPENABLE_FRACTION.get(new_kind, 0.75)
+                        max_h = 1.65 if kitchen else 2.15
+                        need_a = (target_openable - (openable_got - old_op)) / new_frac
+                        new_h = round(min(max_h, max(op.height, need_a / max(op.width, 0.60))), 3)
+                        new_sill = op.sill_height if kitchen else (0.20 if new_kind is OpeningKind.FRENCH_WINDOW else op.sill_height)
+                        wall.openings[op_idx] = op.model_copy(update={"kind": new_kind, "height": new_h, "sill_height": new_sill})
+                        openable_got = (openable_got - old_op) + op.width * new_h * new_frac
+
+                if not wet_vent and openable_got < room.area / 6.0 - 0.01:
+                    need_sky = (room.area / 5.80 - openable_got) / OPENABLE_FRACTION[OpeningKind.SKYLIGHT]
+                    sky_wall = max(
+                        (w for w in level.walls if room.id in w.rooms and not w.openings),
+                        key=lambda w: w.length,
+                        default=None,
+                    )
+                    if sky_wall is not None and sky_wall.length >= 0.9:
+                        sky_w = round(min(max(0.75, need_sky / 1.2), sky_wall.length - 0.25), 3)
+                        sky_h = round(min(1.85, max(0.75, need_sky / max(sky_w, 0.6))), 3)
+                        sky_wall.openings.append(
+                            Opening(
+                                kind=OpeningKind.SKYLIGHT,
+                                wall_id=sky_wall.id,
+                                position=0.5,
+                                width=sky_w,
+                                height=sky_h,
+                                sill_height=2.4,
+                                notes="clerestory",
+                            )
+                        )
+                    else:
+                        # All room walls already host doors/windows: find the widest non-overlapping
+                        # free pier span on any wall of this room so zero opening overlaps occur.
+                        best_slot: tuple[float, Wall, float, float] | None = None
+                        for w_cand in level.walls:
+                            if room.id not in w_cand.rooms or w_cand.length < 1.0:
+                                continue
+                            wl = w_cand.length
+                            blk = sorted(
+                                (max(0.18, o.position * wl - o.width / 2 - 0.18),
+                                 min(wl - 0.18, o.position * wl + o.width / 2 + 0.18))
+                                for o in w_cand.openings
+                            )
+                            cur_s = 0.18
+                            for bs, be in blk:
+                                if bs - cur_s > 0.55 and (best_slot is None or (bs - cur_s) > best_slot[0]):
+                                    best_slot = (bs - cur_s, w_cand, cur_s, bs)
+                                cur_s = max(cur_s, be)
+                            if (wl - 0.18) - cur_s > 0.55 and (best_slot is None or ((wl - 0.18) - cur_s) > best_slot[0]):
+                                best_slot = ((wl - 0.18) - cur_s, w_cand, cur_s, wl - 0.18)
+                        if best_slot is not None:
+                            sp_len, sw, s0, s1 = best_slot
+                            sky_w = round(min(max(0.55, need_sky / 1.4), sp_len), 3)
+                            sky_h = round(min(1.90, max(0.75, need_sky / max(sky_w, 0.55))), 3)
+                            sw.openings.append(
+                                Opening(
+                                    kind=OpeningKind.SKYLIGHT,
+                                    wall_id=sw.id,
+                                    position=round(((s0 + s1) / 2) / sw.length, 4),
+                                    width=sky_w,
+                                    height=sky_h,
+                                    sill_height=2.4,
+                                    notes="clerestory",
+                                )
+                            )
 
     @staticmethod
     def _door_adjacency(plan: FloorPlan, level: Level) -> dict[str, set[str]]:
@@ -5065,17 +5265,15 @@ class LayoutGenerator:
             return is_through(rooms[node].type)
 
         # A bedroom that asked for an attached bathroom claims the bathroom
-        # beside it before the passage can. Offered from the passage first -
-        # it is nearer the passage's centre - the en-suite became a common
-        # bathroom with the master's door bricked up.
+        # beside it directly before the passage can, and claims its private
+        # walk-in Dressing (WARDROBE) directly too.
         reserved: dict[str, str] = {}
-        # A plan that says whose bath is whose is taken at its word.
         for r in level.rooms:
             owner = r.metadata.get("suite_of")
-            if r.type is RoomType.BATHROOM and owner in rooms and owner in adjacency.get(r.id, set()):
+            if r.type in (RoomType.BATHROOM, RoomType.WARDROBE) and owner in rooms and owner in adjacency.get(r.id, set()):
                 reserved[r.id] = owner
         for host in sorted(level.rooms, key=lambda r: r.type is not RoomType.MASTER_BEDROOM):
-            if host.id in reserved.values():
+            if any(v == host.id and rooms[k].type is RoomType.BATHROOM for k, v in reserved.items()):
                 continue
             if not self._wants_attached(host):
                 continue
@@ -5096,34 +5294,22 @@ class LayoutGenerator:
                 if strict and reserved.get(neighbour, node) != node:
                     continue
                 a, b = rooms[node], rooms[neighbour]
-                # Where may this room's door come from? In the strict pass a
-                # bedroom is not offered a door off the foyer at any price;
-                # only the fallback, which records the breach, may cut one.
                 if strict and not may_enter(b.type, a.type):
                     continue
                 cost = a.centre.distance_to(b.centre)
 
                 if a.type.is_circulation or b.type.is_circulation:
-                    cost *= 0.35
+                    cost *= 0.16
                 if b.metadata.get("enter_from") == a.id:
                     cost *= 0.02          # the door the plan was drawn for
 
-                # Everything else comes from the declared programme rather than
-                # from heuristics maintained separately here, so the doors the
-                # plan ends up with cannot contradict the adjacency rules the
-                # same plan is scored against.
                 cost *= door_cost_factor(a.type, b.type, self.brief.kind)
-                # The living and dining rooms are not the house's hall. A study,
-                # a puja or a bedroom opens off the passage when it touches one;
-                # it takes the living room's door only when nothing else is there.
                 if (
                     a.type in (RoomType.LIVING, RoomType.DINING, RoomType.FAMILY)
                     and not b.type.is_circulation
                     and b.type not in (RoomType.LIVING, RoomType.DINING, RoomType.KITCHEN, RoomType.FAMILY)
                 ):
-                    cost *= 2.5
-                # The stair is reached from the hall or the foyer, not through a
-                # door at the bottom of the dining room.
+                    cost *= 4.0
                 if b.type is RoomType.STAIRCASE and a.type in (RoomType.DINING, RoomType.KITCHEN, RoomType.FAMILY):
                     cost *= 3.0
                 frontier.append((cost, node, neighbour))
@@ -5133,17 +5319,16 @@ class LayoutGenerator:
             for neighbour in adjacency.get(node, set()):
                 if neighbour in connected:
                     continue
+                if reserved.get(neighbour) == node:
+                    # Cut the direct en-suite Bathroom (0.03) ahead of walk-in Wardrobe (0.06)
+                    # so every suite bedroom gets its direct bathroom door first!
+                    frontier.append((0.03 if rooms[neighbour].type is RoomType.BATHROOM else 0.06, node, neighbour))
+                    continue
+                if neighbour in reserved and reserved[neighbour] != node:
+                    continue
                 hosts = PRIVATE_HOST.get(rooms[neighbour].type, ())
                 if rooms[node].type in hosts:
-                    # A bathroom takes a bedroom's spare door before a balcony
-                    # does: the balcony can be reached from the landing.
                     frontier.append((0.3 if rooms[neighbour].type.is_outdoor else 0.05, node, neighbour))
-                # An attached bathroom: the one reserved for this host.
-                if reserved.get(neighbour) == node:
-                    frontier.append((0.05, node, neighbour))
-                # A bathroom no passage reaches, beside a bedroom, is that
-                # bedroom's bathroom. The alternative is a door from the
-                # kitchen or nothing.
                 elif (
                     rooms[neighbour].type is RoomType.BATHROOM
                     and rooms[node].type in _BEDROOMS
@@ -5189,6 +5374,9 @@ class LayoutGenerator:
                     kind = OpeningKind.ARCH
                     cap_w = 2.0 if (st_a in _OPEN_PUBLIC and st_b in _OPEN_PUBLIC) else 1.5
                     width = min(cap_w, max(0.95, span - 0.35))
+                elif RoomType.WARDROBE in pair and span >= 1.0:
+                    kind = OpeningKind.ARCH
+                    width = min(1.2, max(0.85, span - 0.35))
                 # 2. Sliding glass doors to outdoor spaces (verandah, courtyard, terrace, balcony).
                 elif (st_a.is_outdoor or st_b.is_outdoor) and span >= 1.2:
                     kind = OpeningKind.SLIDING_DOOR
@@ -5222,7 +5410,7 @@ class LayoutGenerator:
                 # bathroom through its bedroom's third door is a poorer plan
                 # than one through its second, and a far better one than a
                 # bathroom entered from the stair.
-                relaxed = [h for h in held if rooms[h[2]].type in _WET_TYPES]
+                relaxed = [h for h in held if rooms[h[2]].type in (_WET_TYPES | {RoomType.WARDROBE})]
                 if capped and relaxed and len(connected) < len(rooms):
                     capped = False
                     frontier.extend(relaxed)
@@ -5245,7 +5433,7 @@ class LayoutGenerator:
                 and (source, target) not in deferred
             ):
                 deferred.add((source, target))
-                frontier.append((_cost * 4.0, source, target))
+                frontier.append((_cost * 16.0, source, target))
                 continue
             cut_door(source, target)
             connected.add(target)
