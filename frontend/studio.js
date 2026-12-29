@@ -7,7 +7,7 @@
    just quiet.
    ═══════════════════════════════════════════════════════════════════════ */
 
-import { atelier, person, avatar } from "./atelier.js?v=s2";
+import { atelier, person, avatar } from "./atelier.js?v=s4";
 import { mountEditor } from "./editor.js?v=e7";
 import { icon } from "./icons.js?v=i2";
 import { autoSetbacks } from "./setbacks.js";
@@ -604,7 +604,7 @@ async function initHome() {
   import("./steps.js?v=st2").then(({ mountSteps }) => mountSteps()).catch(() => {});
   const grid = $("board-grid");
   if (grid) {
-    const { PEOPLE, glyph } = await import("./atelier.js?v=s2");
+    const { PEOPLE, glyph } = await import("./atelier.js?v=s4");
     for (const p of Object.values(PEOPLE)) {
       const li = el("li", "member"); li.dataset.pig = p.pig;
       li.append(glyph(p.glyph, "member__gl"), el("b", null, p.name), el("span", null, p.role));

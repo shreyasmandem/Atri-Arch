@@ -247,6 +247,8 @@ class Atelier {
       this.stage3d.setPlot({
         w: +brief.plot_width, d: +brief.plot_depth, levels: +brief.levels || 1,
         road: brief.road_direction || "N",
+        lawnShare: brief.lawn_share ?? brief.garden_share ?? 0.1,
+        pool: brief.pool || "",
         setbacks: (() => {
           const sb = autoSetbacks(+brief.plot_width * +brief.plot_depth, brief.setback_front ?? null,
             brief.setback_rear ?? null, brief.setback_left ?? null, Math.min(+brief.plot_width, +brief.plot_depth));
@@ -261,7 +263,7 @@ class Atelier {
     if (this.stage3d) { this.stage3d.resume(); return; }
     const note = this.$("at-note");
     try {
-      const mod = await import("./stage3d.js?v=s2");
+      const mod = await import("./stage3d.js?v=s4");
       if (!mod.webglAvailable()) throw new Error("this device has no WebGL");
       const box = document.createElement("div");
       box.className = "at-3d";

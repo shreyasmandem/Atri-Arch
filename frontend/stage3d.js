@@ -125,7 +125,19 @@ const LOOKS = {
     shirt: 0x6b7280, vest: 0xc9e83a,
     legs: 0x4a5160, shoes: 0x3a2a1c, tool: "staff",
   },
+  mason: {
+    hat: 0xd9563c, hair: 0x211914, skin: 0xd29a6e,
+    shirt: 0xe8dfd0, overalls: 0x7e6547, rolled: true,
+    legs: 0x6c543a, shoes: 0x3e2a1b, carry: "level", tool: "trowel",
+  },
+  carpenter: {
+    hat: 0x498a77, hair: 0x3b2618, skin: 0xe4ae84,
+    shirt: 0x5c7282, apron: 0x9b6e44, rolled: true,
+    legs: 0x333c47, shoes: 0x2c2018, carry: "swatches", tool: "mallet",
+  },
 };
+const BUILD_CHAT = ["Walls going up!", "Plumb and square.", "Fresh mortar course.", "Setting the lintels.", "Nice clean span."];
+const FIT_CHAT = ["Laying the flooring.", "Warm plaster coat.", "Setting the furniture.", "Finishing touches!"];
 const PIGMENT = { indigo: 0x4f6fa3, hingula: 0xb24a36, ochre: 0xa8733a, orpiment: 0xc29a2e, gold: 0xc48a3e, chalk: 0x7d8494 };
 const SKINS = [0xf0c6a4, 0xe8b894, 0xd29a6e, 0xb27a52, 0x8a5a3c];
 const HAIRS = [0x1b1511, 0x2b2118, 0x4a2c1c, 0x6b4a2e, 0x8b8f96];
@@ -226,21 +238,38 @@ function buildFigure(L) {
     add(spine, cap(0.131, 0.08), mat(L.vest, 0.55), 0, 0.15, 0).scale.set(1, 1, 0.82);
     for (const y of [0.1, 0.2]) add(spine, cyl(0.134, 0.134, 0.022, 24), mat(0xe3e7ee, 0.25), 0, y, 0, false).scale.set(1, 1, 0.83);
   }
+  if (L.overalls) {
+    const om = mat(L.overalls, 0.8);
+    add(spine, box(0.14, 0.11, 0.025), om, 0, 0.14, 0.088, false);
+    for (const s of [-1, 1]) {
+      add(spine, box(0.026, 0.11, 0.022), om, s * 0.052, 0.22, 0.082, false);
+      add(spine, ball(0.01), mat(0xd8b25a, 0.3), s * 0.052, 0.185, 0.102, false);
+    }
+  }
+  if (L.apron) {
+    const am = mat(L.apron, 0.78);
+    add(spine, box(0.15, 0.19, 0.024), am, 0, 0.105, 0.09, false);
+    add(spine, box(0.075, 0.045, 0.012), mat(0x7c5330, 0.8), 0, 0.085, 0.104, false);
+    for (const s of [-1, 1]) add(spine, box(0.018, 0.09, 0.018), am, s * 0.048, 0.23, 0.082, false);
+  }
 
-  // Head: a big round face with eyes that catch the light.
+  // Head: a big round face with expressive eyes that catch the light and blink.
   add(spine, cyl(0.045, 0.05, 0.05), skin, 0, 0.32, 0);
   const head = joint(spine, 0, 0.5, 0);
   add(head, ball(0.2), skin);
+  const eyes = [];
   for (const s of [-1, 1]) {
     const x = s * 0.072;
-    add(head, ball(0.042), mat(0xffffff, 0.3), x, 0, 0.172, false).scale.set(1, 1.15, 0.45);
-    add(head, ball(0.03), mat(0x5a3520, 0.4), x, -0.004, 0.183, false).scale.set(1, 1.12, 0.4);
-    add(head, ball(0.016), mat(0x0a0706, 0.3), x, -0.004, 0.19, false).scale.set(1, 1.1, 0.4);
-    add(head, ball(0.008), GLINT, x + 0.011, 0.012, 0.197, false);
+    const eye = joint(head, x, 0, 0.172);
+    add(eye, ball(0.042), mat(0xffffff, 0.3), 0, 0, 0, false).scale.set(1, 1.15, 0.45);
+    add(eye, ball(0.03), mat(0x5a3520, 0.4), 0, -0.004, 0.011, false).scale.set(1, 1.12, 0.4);
+    add(eye, ball(0.016), mat(0x0a0706, 0.3), 0, -0.004, 0.018, false).scale.set(1, 1.1, 0.4);
+    add(eye, ball(0.008), GLINT, 0.011, 0.012, 0.025, false);
+    if (L.lashes) add(eye, box(0.05, 0.008, 0.01), mat(0x0a0706, 0.4), 0, 0.034, 0.015, false).rotation.z = s * -0.12;
+    eyes.push(eye);
     add(head, box(0.056, 0.013, 0.012), hairM, x, 0.066, 0.176, false).rotation.z = s * -0.14;
     add(head, ball(0.026), BLUSH, s * 0.115, -0.05, 0.152, false).scale.set(1, 0.7, 0.3);
     add(head, ball(0.035), skin, s * 0.197, -0.01, 0, false).scale.set(0.6, 1, 0.9);
-    if (L.lashes) add(head, box(0.05, 0.008, 0.01), mat(0x0a0706, 0.4), x, 0.034, 0.187, false).rotation.z = s * -0.12;
   }
   add(head, ball(0.018), skin, 0, -0.035, 0.19, false).scale.set(1, 0.8, 0.8);
   const smile = add(head, arc(0.035, 0.0065), mat(0x8a3b2e, 0.5), 0, -0.078, 0.178, false);
@@ -287,6 +316,18 @@ function buildFigure(L) {
     const staff = joint(aR.hand, 0, -0.02, 0.01);
     for (let i = 0; i < 8; i++) add(staff, cyl(0.012, 0.012, 0.1, 8), mat(i % 2 ? 0xd2402f : 0xe9ebef, 0.5), 0, 0.49 - i * 0.1, 0);
     tip = joint(staff, 0, -0.26, 0);
+  } else if (L.tool === "trowel") {
+    const tr = joint(aR.hand, 0, -0.02, 0.04);
+    tr.rotation.x = Math.PI / 2 - 0.15;
+    add(tr, cyl(0.014, 0.012, 0.09, 8), mat(0x8a5632, 0.65), 0, 0.01, 0);
+    add(tr, box(0.068, 0.095, 0.008), mat(0xcfd4dc, 0.3), 0, -0.08, 0.012);
+    tip = joint(tr, 0, -0.12, 0.012);
+  } else if (L.tool === "mallet") {
+    const ml = joint(aR.hand, 0, -0.02, 0.04);
+    ml.rotation.x = Math.PI / 2 - 0.2;
+    add(ml, cyl(0.011, 0.011, 0.14, 8), mat(0xa87444, 0.7), 0, -0.04, 0);
+    add(ml, box(0.09, 0.046, 0.048), mat(0x6e4727, 0.65), 0, -0.12, 0);
+    tip = joint(ml, 0, -0.14, 0);
   } else {
     const pencil = joint(aR.hand, 0, -0.02, 0.03);
     add(pencil, cyl(0.011, 0.011, 0.12, 6), mat(L.tool === "pen" ? 0x1b1d22 : 0xf2b33d, 0.4), 0, -0.05, 0, false);
@@ -300,6 +341,16 @@ function buildFigure(L) {
     add(roll, cyl(0.034, 0.034, 0.02, 16), mat(0x4f6fa3, 0.6), 0, 0.07, 0, false);
   } else if (L.carry === "ruler") {
     add(aL.hand, box(0.036, 0.26, 0.008), mat(0xdc9b4a, 0.6), 0, 0.04, 0.035);
+  } else if (L.carry === "level") {
+    const lv = add(aL.hand, box(0.032, 0.26, 0.018), mat(0xe8b52c, 0.45), 0, 0.02, 0.04);
+    add(lv, box(0.016, 0.038, 0.02), mat(0x7be85a, 0.25), 0, 0, 0, false);
+  } else if (L.carry === "swatches") {
+    const sw = joint(aL.hand, 0, -0.02, 0.04);
+    sw.rotation.x = -0.35;
+    [0xd6c6ae, 0x8f9a8e, 0xc98f7a, 0xc9a14a].forEach((col, ci) => {
+      const card = add(sw, box(0.065, 0.11, 0.004), mat(col, 0.7), (ci - 1.5) * 0.012, 0, ci * 0.003, false);
+      card.rotation.z = (ci - 1.5) * 0.22;
+    });
   } else if (L.carry === "clipboard") {
     const board = joint(aL.hand, 0, -0.04, 0.03);
     board.rotation.x = -0.5;
@@ -311,13 +362,14 @@ function buildFigure(L) {
   root.scale.setScalar(H);
   root.userData = {
     j: {
-      hips, spine, head,
+      hips, spine, head, eyes,
       thighL: lL.thigh, kneeL: lL.knee, ankleL: lL.ankle,
       thighR: lR.thigh, kneeR: lR.knee, ankleR: lR.ankle,
       shL: aL.sh, elL: aL.el, handL: aL.hand,
       shR: aR.sh, elR: aR.el, handR: aR.hand,
     },
-    tip, look: L, phase: Math.random() * TAU, clock: Math.random() * 10, speed: 0, pose: {},
+    tip, look: L, phase: Math.random() * TAU, clock: Math.random() * 10,
+    blinkAt: 2.2 + Math.random() * 3.2, hop: 0, speed: 0, pose: {},
   };
   return root;
 }
@@ -482,13 +534,15 @@ export class Stage3D {
     this.schemes = {};
     this.critics = [];
     this.pending = [];
+    this.sparks = [];
+    this.trees = [];
     this.raf = 0;
 
     const r = (this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" }));
-    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    r.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.75));
     r.outputColorSpace = THREE.SRGBColorSpace;
     r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
+    r.toneMappingExposure = 1.08;
     r.shadowMap.enabled = true;
     r.shadowMap.type = THREE.PCFSoftShadowMap;
     r.setClearColor(COL.ground, 1);
@@ -500,20 +554,44 @@ export class Stage3D {
     host.append(this.labelLayer);
 
     const scene = (this.scene = new THREE.Scene());
-    scene.add(new THREE.HemisphereLight(0xf4ead8, 0x1e1914, 1.2));
-    const sun = (this.sun = new THREE.DirectionalLight(0xffeedb, 1.75));
+    // Warm museum-model 3-point studio lighting: soft ivory hemisphere, crisp warm sun key,
+    // and cool-sky rim light so collectible hard hats, faces, and wall bevels pop cleanly.
+    scene.add(new THREE.HemisphereLight(0xf6ecdc, 0x221c16, 1.25));
+    const sun = (this.sun = new THREE.DirectionalLight(0xfff1dc, 1.9));
     sun.castShadow = true;
-    sun.shadow.mapSize.set(1024, 1024);
-    sun.shadow.bias = -0.0008;
-    sun.shadow.radius = 4;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -0.0006;
+    sun.shadow.radius = 3.5;
     scene.add(sun, sun.target);
+    const rim = new THREE.DirectionalLight(0xaec6e8, 0.46);
+    rim.position.set(18, 16, -20);
+    scene.add(rim);
 
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ color: COL.ground, roughness: 1 }));
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     scene.add(ground);
+    // Subtle warm studio-lamp vignette pool beneath the architectural model.
+    const glowCv = document.createElement("canvas");
+    glowCv.width = glowCv.height = 256;
+    const gctx = glowCv.getContext("2d");
+    const grd = gctx.createRadialGradient(128, 128, 8, 128, 128, 128);
+    grd.addColorStop(0, "rgba(214, 184, 138, 0.14)");
+    grd.addColorStop(0.55, "rgba(180, 152, 114, 0.045)");
+    grd.addColorStop(1, "rgba(11, 10, 9, 0)");
+    gctx.fillStyle = grd;
+    gctx.fillRect(0, 0, 256, 256);
+    const deskTex = new THREE.CanvasTexture(glowCv);
+    this.deskGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(48, 48),
+      new THREE.MeshBasicMaterial({ map: deskTex, transparent: true, depthWrite: false }),
+    );
+    this.deskGlow.rotation.x = -Math.PI / 2;
+    this.deskGlow.position.y = 0.002;
+    scene.add(this.deskGlow);
+
     // A faint metre grid: the drafting table's own paper.
-    const grid = new THREE.GridHelper(120, 120, 0x1d1b19, 0x151413);
+    const grid = new THREE.GridHelper(120, 120, 0x201d1a, 0x161513);
     grid.position.y = 0.001;
     scene.add(grid);
 
@@ -524,6 +602,8 @@ export class Stage3D {
 
     this.team = ["arch1", "eng", "arch2"].map((k, i) => this._person(LOOKS[k], k, new THREE.Vector3(-30, 0, 4 + i)));
     this.team.forEach((m) => { m.fig.visible = !this.static; });
+    this.builders = ["mason", "carpenter"].map((k, i) => this._person(LOOKS[k], k, new THREE.Vector3(-34, 0, 6 + i)));
+    this.builders.forEach((m) => { m.fig.visible = false; });
 
     this._resize = () => this.resize();
     this.ro = new ResizeObserver(this._resize);
@@ -541,24 +621,36 @@ export class Stage3D {
     // Where the pen point sits relative to the person holding it.
     m.reach0 = look.tool === "staff" ? { f: 0.34, r: 0.27 } : { f: 0.9, r: 0.2 };
     this._sizeFig(m);
-    if (look.tool !== "pen") {
-      // The mark being made, and for the architects a stylus beam to it.
-      m.dot = new THREE.Mesh(new THREE.CircleGeometry(0.09, 20), new THREE.MeshBasicMaterial({
-        color: COL.gold, transparent: true, opacity: 0.95, depthWrite: false, blending: THREE.AdditiveBlending,
+    if (look.tool === "pencil" || look.tool === "staff") {
+      // Warm drafting-nib halo at the active point while walking out a room outline.
+      m.dot = new THREE.Mesh(new THREE.CircleGeometry(0.11, 20), new THREE.MeshBasicMaterial({
+        color: COL.gold, transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending,
       }));
       m.dot.rotation.x = -Math.PI / 2;
       m.dot.visible = false;
       this.scene.add(m.dot);
-      if (look.tool === "stylus") {
-        const g = new THREE.BufferGeometry();
-        g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(6), 3));
-        m.beam = new THREE.Line(g, new THREE.LineBasicMaterial({ color: COL.gold, transparent: true, opacity: 0.55 }));
-        m.beam.frustumCulled = false;
-        m.beam.visible = false;
-        this.scene.add(m.beam);
-      }
     }
     return m;
+  }
+
+  // Soft rising chalk/masonry/sparkle motes (tiny drifting particles that vanish cleanly).
+  _emitSparks(at, color = COL.gold, count = 4, spread = 0.25) {
+    if (this.static || this.sparks.length > 48) return;
+    const g = ball(0.045 * (this.figS || 1));
+    for (let i = 0; i < count; i++) {
+      const m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.72, depthWrite: false });
+      const mesh = new THREE.Mesh(g, m);
+      mesh.position.set(
+        at.x + (Math.random() - 0.5) * spread,
+        Math.max(0.05, at.y + Math.random() * 0.18),
+        at.z + (Math.random() - 0.5) * spread,
+      );
+      this.root.add(mesh);
+      this.sparks.push({
+        mesh, mat: m, age: 0, life: 0.55 + Math.random() * 0.45,
+        vx: (Math.random() - 0.5) * 0.42, vy: 0.55 + Math.random() * 0.65, vz: (Math.random() - 0.5) * 0.42,
+      });
+    }
   }
 
   // People are sized to the board: on a large plot a life-size figure is a
@@ -681,13 +773,21 @@ export class Stage3D {
   /* ── the plot ─────────────────────────────────────────────────────── */
 
   // Lay out floor plates for a plot of w x d metres with n levels.
-  setPlot({ w, d, levels = 1, road = "N", setbacks = null }) {
+  setPlot({ w, d, levels = 1, road = "N", setbacks = null, lawnShare = 0.1, pool = "" }) {
     this.root.clear();
     this.labels.forEach((l) => l.el.remove());
     this.labels = [];
     this.schemes = {};
     this.current = null;
     this.tweens = [];
+    this.sparks = [];
+    this.trees = [];
+    this.poolWater = null;
+    this.warmLights = [];
+    this.brickStack = [];
+    this.stakePts = [];
+    this.theodolite = null;
+    this.siteProps = null;
     this.speed = 1;
     this.deadline = 0;
     this.boost = 1;
@@ -703,49 +803,254 @@ export class Stage3D {
     this.team.forEach((m, i) => {
       m.tasks = []; m.task = null; m.vel = 0; m.consulting = false; m.bubble = null;
       m.fig.position.set(-30, 0, 4 + i);
+      m.fig.visible = !this.static;
+    });
+    this.builders.forEach((m, i) => {
+      m.tasks = []; m.task = null; m.vel = 0; m.consulting = false; m.bubble = null;
+      m.fig.position.set(-34, 0, 6 + i);
+      m.fig.visible = false;
     });
     this.resume();
-    this.plot = { w, d, n: Math.max(1, levels), road };
+    this.plot = {
+      w, d, n: Math.max(1, levels), road: (road || "N")[0],
+      lawnShare: Math.max(0, Number(lawnShare ?? 0.1) || 0),
+      pool: pool || "",
+    };
     this.figS = clamp(Math.sqrt(w * d * Math.max(1, levels)) / 17, 1, 3.4);
     this.team.forEach((m) => this._sizeFig(m));
+    this.builders.forEach((m) => this._sizeFig(m));
     const total = this.plot.n * w + (this.plot.n - 1) * GAP;
     this.origin = new THREE.Vector3(-total / 2, 0, d / 2);   // plan (0,0) of plate 0
     this.view.target.set(0, 0, 0);
     this.extent = { total, d };
+    this.deskGlow.scale.setScalar(Math.max(1, Math.max(total, d) / 14));
     this._frame(0, true);
 
     const sun = this.sun;
     sun.position.set(-14, 26, 18);
     sun.target.position.set(0, 0, 0);
     const sc = sun.shadow.camera;
-    sc.left = -total; sc.right = total; sc.top = d + 6; sc.bottom = -d - 6;
+    sc.left = -total - 4; sc.right = total + 4; sc.top = d + 8; sc.bottom = -d - 8;
     sc.updateProjectionMatrix();
 
+    const floorNames = ["Ground floor", "First floor", "Second floor", "Third floor"];
     this.plates = [];
     for (let i = 0; i < this.plot.n; i++) {
       const g = new THREE.Group();
       g.position.copy(this.P(i, 0, 0));
-      // A slab you could pick up, with its edge drawn in.
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.3, 0.16, d + 0.3),
-        new THREE.MeshStandardMaterial({ color: COL.slab, roughness: 0.95 }));
-      slab.position.set(w / 2, -0.08, -d / 2);
+      // A tactile museum-model plinth slab with chamfered plinth shadow and brass edge hairline.
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(w + 0.34, 0.18, d + 0.34),
+        new THREE.MeshStandardMaterial({ color: COL.slab, roughness: 0.92 }));
+      slab.position.set(w / 2, -0.09, -d / 2);
       slab.receiveShadow = true;
       slab.castShadow = true;
       const surf = plane(w, d, COL.plot, 1);
       surf.position.set(w / 2, 0.004, -d / 2);
       surf.receiveShadow = true;
-      const edge = lineOf([new THREE.Vector3(0, 0, 0), new THREE.Vector3(w, 0, 0), new THREE.Vector3(w, 0, -d), new THREE.Vector3(0, 0, -d), new THREE.Vector3(0, 0, 0)], COL.chalk, 0.5, 0.008);
+      const edge = lineOf([new THREE.Vector3(0, 0, 0), new THREE.Vector3(w, 0, 0), new THREE.Vector3(w, 0, -d), new THREE.Vector3(0, 0, -d), new THREE.Vector3(0, 0, 0)], COL.gold, 0.55, 0.009);
       edge.geometry.setDrawRange(0, 5);
       g.add(slab, surf, edge);
       this.root.add(g);
       this.plates.push(g);
+      if (this.plot.n > 1) {
+        const pLab = this._label(floorNames[i] || `Level ${i}`, this.P(i, w / 2, -0.95), "st-label--plate");
+        this._show(pLab);
+      }
     }
+
+    // Architectural diorama context around Level 0: matte road strip, compass rose & site staging props.
+    this._buildRoadAndCompass();
+    this._buildSiteProps();
 
     // The planning layer: everything the team sketches before a scheme exists.
     this.planning = new THREE.Group();
     this.root.add(this.planning);
     this.setbacks = setbacks;
     this.construction = [];
+  }
+
+  // Sleek architectural-model road along the true road-facing edge + etched brass North Arrow.
+  _buildRoadAndCompass() {
+    const { w, d, road } = this.plot;
+    const g = new THREE.Group();
+    const rw = 2.6;
+    const asphalt = new THREE.MeshStandardMaterial({ color: 0x2c2a27, roughness: 0.94 });
+    const curbMat = mat(0xb8afa0, 0.82);
+    const dashMat = new THREE.MeshBasicMaterial({ color: 0xe2d8c8, transparent: true, opacity: 0.65 });
+    const horiz = road === "N" || road === "S";
+    const span = (horiz ? w : d) + 3.4;
+    const rMesh = new THREE.Mesh(new THREE.BoxGeometry(horiz ? span : rw, 0.06, horiz ? rw : span), asphalt);
+    rMesh.receiveShadow = true;
+    const cMesh = new THREE.Mesh(new THREE.BoxGeometry(horiz ? span : 0.14, 0.09, horiz ? 0.14 : span), curbMat);
+    cMesh.receiveShadow = true;
+
+    let rx = w / 2, ry = d + rw / 2 + 0.45, cx = w / 2, cy = d + 0.42;
+    if (road === "S") { ry = -(rw / 2 + 0.45); cy = -0.42; }
+    else if (road === "E") { rx = w + rw / 2 + 0.45; ry = d / 2; cx = w + 0.42; cy = d / 2; }
+    else if (road === "W") { rx = -(rw / 2 + 0.45); ry = d / 2; cx = -0.42; cy = d / 2; }
+    const rp = this.P(0, rx, ry), cp = this.P(0, cx, cy);
+    rMesh.position.set(rp.x, -0.02, rp.z);
+    cMesh.position.set(cp.x, 0.0, cp.z);
+    g.add(rMesh, cMesh);
+
+    // Subtle dashed centreline along the model road.
+    const nDash = Math.max(3, Math.floor(span / 2.2));
+    for (let i = 0; i < nDash; i++) {
+      const f = (i + 0.5) / nDash - 0.5;
+      const dm = new THREE.Mesh(new THREE.PlaneGeometry(horiz ? 0.95 : 0.08, horiz ? 0.08 : 0.95), dashMat);
+      dm.rotation.x = -Math.PI / 2;
+      dm.position.set(rp.x + (horiz ? f * (span - 1.2) : 0), 0.015, rp.z + (horiz ? 0 : f * (span - 1.2)));
+      g.add(dm);
+    }
+
+    // Two miniature architectural streetlamps casting warm golden light pools onto the road edge.
+    const lampOffsets = [-span * 0.32, span * 0.32];
+    const poleMat = mat(0x3a3733, 0.45);
+    const bulbMat = new THREE.MeshBasicMaterial({ color: 0xffd28a });
+    for (const off of lampOffsets) {
+      const lp = new THREE.Group();
+      const px = cp.x + (horiz ? off : (road === "E" ? 0.25 : -0.25));
+      const pz = cp.z + (horiz ? (road === "N" ? -0.25 : 0.25) : off);
+      const pole = new THREE.Mesh(cyl(0.032, 0.045, 1.55, 8), poleMat);
+      pole.position.y = 0.775;
+      pole.castShadow = true;
+      const capL = new THREE.Mesh(cyl(0.11, 0.05, 0.09, 10), poleMat);
+      capL.position.y = 1.58;
+      const bulb = new THREE.Mesh(ball(0.065), bulbMat);
+      bulb.position.y = 1.51;
+      const pool = new THREE.Mesh(
+        new THREE.CircleGeometry(1.15, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffcc7a, transparent: true, opacity: 0.22, depthWrite: false }),
+      );
+      pool.rotation.x = -Math.PI / 2;
+      pool.position.y = 0.018;
+      lp.add(pole, capL, bulb, pool);
+      lp.position.set(px, 0, pz);
+      g.add(lp);
+    }
+
+    // Etched brass North Arrow on the drafting table beside Level 0's bottom-left corner.
+    const np = this.P(0, road === "W" ? w + 1.8 : -1.8, road === "S" ? d - 0.6 : 0.6);
+    const comp = new THREE.Group();
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.52, 0.58, 32), new THREE.MeshBasicMaterial({ color: COL.gold, transparent: true, opacity: 0.55, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    const arrowShape = new THREE.Shape();
+    arrowShape.moveTo(0, 0.48); arrowShape.lineTo(0.16, -0.22); arrowShape.lineTo(0, -0.08); arrowShape.lineTo(-0.16, -0.22); arrowShape.closePath();
+    const arrow = new THREE.Mesh(new THREE.ShapeGeometry(arrowShape), new THREE.MeshBasicMaterial({ color: COL.gold, transparent: true, opacity: 0.85 }));
+    arrow.rotation.x = -Math.PI / 2;
+    comp.add(ring, arrow);
+    comp.position.set(np.x, 0.014, np.z);
+    g.add(comp);
+    const nLab = this._label("N", new THREE.Vector3(np.x, 0, np.z - 0.82), "st-label--zone st-label--dim");
+    this._show(nLab);
+    this.root.add(g);
+  }
+
+  // Miniature construction staging corner beside Level 0: site drafting table, brick pallet,
+  // timber stack, safety cones, and a surveyor's brass theodolite tripod.
+  _buildSiteProps() {
+    if (this.static) return;
+    const { w, d, road } = this.plot;
+    const k = clamp(this.figS || 1, 1, 2.2);
+    const sx = road === "W" ? w + 1.85 : -1.85;
+    const base = this.P(0, sx, d * 0.52);
+    const props = new THREE.Group();
+
+    // 1. Miniature wooden site table with unrolled blueprint & brass scale.
+    const tbl = new THREE.Group();
+    const woodM = mat(0x8e633e, 0.78);
+    const top = new THREE.Mesh(box(1.15 * k, 0.07 * k, 0.72 * k), woodM);
+    top.position.y = 0.62 * k; top.castShadow = true;
+    tbl.add(top);
+    for (const lx of [-0.46, 0.46]) for (const lz of [-0.26, 0.26]) {
+      const leg = new THREE.Mesh(box(0.06 * k, 0.62 * k, 0.06 * k), woodM);
+      leg.position.set(lx * k, 0.31 * k, lz * k); leg.castShadow = true;
+      tbl.add(leg);
+    }
+    const bp = new THREE.Mesh(box(0.86 * k, 0.012 * k, 0.54 * k), mat(0x28476e, 0.85));
+    bp.position.set(0, 0.665 * k, 0);
+    const bpEdge = new THREE.Mesh(box(0.80 * k, 0.014 * k, 0.48 * k), PAPER);
+    bpEdge.position.set(0, 0.668 * k, 0);
+    const roll = new THREE.Mesh(cyl(0.04 * k, 0.04 * k, 0.56 * k, 12), PAPER);
+    roll.rotation.x = Math.PI / 2; roll.position.set(0.42 * k, 0.695 * k, 0);
+    tbl.add(bp, bpEdge, roll);
+    tbl.position.set(base.x, 0, base.z - 0.85 * k);
+    tbl.rotation.y = road === "W" ? -0.18 : 0.18;
+    props.add(tbl);
+
+    // 2. Neat 3-tier terracotta brick pallet (top courses shrink away as walls rise!).
+    const pal = new THREE.Group();
+    const palletBase = new THREE.Mesh(box(0.95 * k, 0.08 * k, 0.72 * k), mat(0x7c5838, 0.9));
+    palletBase.position.y = 0.04 * k; palletBase.castShadow = true;
+    pal.add(palletBase);
+    const brickM = mat(0xb8593c, 0.85);
+    this.brickStack = [];
+    for (let layer = 0; layer < 4; layer++) {
+      const course = new THREE.Group();
+      for (let bx = -1; bx <= 1; bx++) for (let bz = -1; bz <= 1; bz++) {
+        const br = new THREE.Mesh(box(0.24 * k, 0.10 * k, 0.16 * k), brickM);
+        br.position.set(bx * 0.27 * k, 0.13 * k + layer * 0.108 * k, bz * 0.19 * k);
+        br.castShadow = true;
+        course.add(br);
+      }
+      pal.add(course);
+      this.brickStack.push(course);
+    }
+    pal.position.set(base.x, 0, base.z + 0.55 * k);
+    props.add(pal);
+
+    // 3. Stacked timber beams next to the pallet.
+    const timM = mat(0xc29664, 0.8);
+    for (let i = 0; i < 3; i++) {
+      const beam = new THREE.Mesh(box(0.14 * k, 0.12 * k, 1.35 * k), timM);
+      beam.position.set(base.x + (road === "W" ? 0.65 : -0.65) * k, (0.06 + (i === 2 ? 0.12 : 0)) * k, base.z + 0.45 * k);
+      if (i < 2) beam.position.x += (i === 0 ? -0.09 : 0.09) * k;
+      beam.castShadow = true;
+      props.add(beam);
+    }
+
+    // 4. Two miniature orange & white safety cones framing the staging zone.
+    const coneM = mat(0xf07024, 0.45), stripeM = mat(0xf4f1ea, 0.6);
+    for (const dz of [-1.65, 1.35]) {
+      const cn = new THREE.Group();
+      const cb = new THREE.Mesh(box(0.26 * k, 0.03 * k, 0.26 * k), mat(0x282624, 0.8));
+      cb.position.y = 0.015 * k;
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.11 * k, 0.36 * k, 12), coneM);
+      body.position.y = 0.20 * k; body.castShadow = true;
+      const band = new THREE.Mesh(cyl(0.056 * k, 0.075 * k, 0.07 * k, 12), stripeM);
+      band.position.y = 0.22 * k;
+      cn.add(cb, body, band);
+      cn.position.set(base.x + (road === "W" ? -0.55 : 0.55) * k, 0, base.z + dz * k);
+      props.add(cn);
+    }
+
+    // 5. Miniature surveyor's brass tripod + gently sweeping optical theodolite head!
+    const trip = new THREE.Group();
+    const legM = mat(0xd6a64c, 0.45);
+    for (let i = 0; i < 3; i++) {
+      const a = (i * TAU) / 3 + 0.4;
+      const leg = new THREE.Mesh(cyl(0.018 * k, 0.015 * k, 1.05 * k, 8), legM);
+      leg.position.set(Math.cos(a) * 0.22 * k, 0.48 * k, Math.sin(a) * 0.22 * k);
+      leg.rotation.z = -Math.cos(a) * 0.36;
+      leg.rotation.x = Math.sin(a) * 0.36;
+      leg.castShadow = true;
+      trip.add(leg);
+    }
+    const headG = new THREE.Group();
+    headG.position.y = 0.98 * k;
+    const scope = new THREE.Mesh(cyl(0.06 * k, 0.05 * k, 0.32 * k, 12), mat(0xe8a828, 0.35));
+    scope.rotation.x = Math.PI / 2;
+    const lens = new THREE.Mesh(cyl(0.048 * k, 0.048 * k, 0.03 * k, 12), mat(0x52c4e8, 0.15));
+    lens.rotation.x = Math.PI / 2; lens.position.z = 0.16 * k;
+    headG.add(scope, lens);
+    trip.add(headG);
+    const tp = this.P(0, road === "W" ? w + 0.85 : -0.85, road === "S" ? d + 0.85 : -0.85);
+    trip.position.set(tp.x, 0, tp.z);
+    props.add(trip);
+    this.theodolite = headG;
+
+    this.siteProps = props;
+    this.root.add(props);
   }
 
   // Plan coordinates on level i to world space.
@@ -1035,8 +1340,19 @@ export class Stage3D {
     const g = new THREE.Group();
     g.add(post, top);
     g.scale.setScalar(0.01);
-    this.root.add(g);
+    this.planning.add(g);
     this._tween(400, (k) => g.scale.setScalar(Math.max(0.01, ease(k))));
+    this._emitSparks(new THREE.Vector3(at.x, 0.12, at.z), 0xe8b468, 3, 0.18);
+    // String a taut mason's chalk line between consecutive stakes!
+    if (this.stakePts.length) {
+      const prev = this.stakePts[this.stakePts.length - 1];
+      if (prev.distanceTo(at) > 1.2 && prev.distanceTo(at) < Math.max(this.plot.w, this.plot.d) * 1.45) {
+        const str = lineOf([prev, at], 0xf0c978, 0.72, 0.44);
+        str.geometry.setDrawRange(0, 2);
+        this.planning.add(str);
+      }
+    }
+    this.stakePts.push(at.clone());
   }
 
   /* ── the schemes ──────────────────────────────────────────────────── */
@@ -1081,12 +1397,20 @@ export class Stage3D {
     for (const [s0, s1] of cuts) { if (s0 > at) spans.push([at, s0]); at = Math.max(at, s1); }
     if (at < len) spans.push([at, len]);
     const t = Math.max(0.1, w.t);
-    const wm = mat(w.ext ? COL.wall : 0xd6dae2, 0.85);
+    const wm = mat(w.ext ? 0xf2ece2 : 0xdadce2, 0.82);
+    const capM = mat(w.ext ? 0x3f3a34 : 0x5c5750, 0.9);
+    const frameM = mat(0x6e4e34, 0.65);
+    const doorM = mat(0x9a6d45, 0.6);
     const out = [];
     const angle = Math.atan2(dir.x, dir.z);
     for (const [s0, s1] of spans) {
       if (s1 - s0 < 0.02) continue;
-      const piece = new THREE.Mesh(new THREE.BoxGeometry(t, WALL_H, s1 - s0 + t * 0.5), wm);
+      const segLen = s1 - s0 + t * 0.5;
+      const piece = new THREE.Mesh(new THREE.BoxGeometry(t, WALL_H, segLen), wm);
+      // Crisp dark basswood-model section cap along the top cut line.
+      const topCap = new THREE.Mesh(new THREE.BoxGeometry(t + 0.012, 0.032, segLen + 0.008), capM);
+      topCap.position.y = WALL_H / 2 + 0.016;
+      piece.add(topCap);
       const mid = a.clone().addScaledVector(dir, (s0 + s1) / 2);
       piece.position.set(mid.x, WALL_H / 2, mid.z);
       piece.rotation.y = angle;
@@ -1097,16 +1421,49 @@ export class Stage3D {
       out.push(piece);
     }
     for (const [s0, s1, k] of cuts) {
-      if (k.includes("door")) continue;
-      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.03, WALL_H * 0.55, s1 - s0),
-        new THREE.MeshStandardMaterial({ color: COL.glass, transparent: true, opacity: 0.45, roughness: 0.1 }));
+      const cutW = s1 - s0;
+      if (cutW < 0.15) continue;
       const mid = a.clone().addScaledVector(dir, (s0 + s1) / 2);
-      pane.position.set(mid.x, WALL_H * 0.55, mid.z);
-      pane.rotation.y = angle;
-      pane.scale.y = 0.001; pane.visible = false;
-      pane.userData.seg = [a.clone().addScaledVector(dir, s0), a.clone().addScaledVector(dir, s1)];
-      group.add(pane);
-      out.push(pane);
+      if (k.includes("door")) {
+        // Subtle timber threshold + miniature 42°-ajar wooden door leaf!
+        const leafLen = clamp(cutW * 0.86, 0.55, 1.05);
+        const dg = new THREE.Group();
+        const thresh = new THREE.Mesh(new THREE.BoxGeometry(t * 0.72, 0.024, cutW), frameM);
+        thresh.position.y = 0.012;
+        const leaf = new THREE.Mesh(new THREE.BoxGeometry(0.045, WALL_H * 0.88, leafLen), doorM);
+        leaf.castShadow = true;
+        const hinge = new THREE.Group();
+        hinge.position.set(0, WALL_H * 0.44, -cutW / 2 + 0.02);
+        leaf.position.set(0, 0, leafLen / 2);
+        hinge.rotation.y = 0.72;
+        hinge.add(leaf);
+        dg.add(thresh, hinge);
+        dg.position.set(mid.x, 0, mid.z);
+        dg.rotation.y = angle;
+        dg.scale.y = 0.001; dg.visible = false;
+        dg.userData.seg = [a.clone().addScaledVector(dir, s0), a.clone().addScaledVector(dir, s1)];
+        dg.userData.isOpening = true;
+        group.add(dg);
+        out.push(dg);
+        continue;
+      }
+      // Glazed window with warm teak sill & top lintel frame.
+      const wg = new THREE.Group();
+      const pane = new THREE.Mesh(new THREE.BoxGeometry(0.032, WALL_H * 0.54, cutW),
+        new THREE.MeshStandardMaterial({ color: 0xa6c4d4, transparent: true, opacity: 0.5, roughness: 0.12, metalness: 0.1 }));
+      pane.position.y = WALL_H * 0.58;
+      const sill = new THREE.Mesh(new THREE.BoxGeometry(t + 0.04, 0.045, cutW + 0.04), frameM);
+      sill.position.y = WALL_H * 0.30;
+      const head = new THREE.Mesh(new THREE.BoxGeometry(t + 0.02, 0.035, cutW + 0.04), frameM);
+      head.position.y = WALL_H * 0.86;
+      wg.add(pane, sill, head);
+      wg.position.set(mid.x, 0, mid.z);
+      wg.rotation.y = angle;
+      wg.scale.y = 0.001; wg.visible = false;
+      wg.userData.seg = [a.clone().addScaledVector(dir, s0), a.clone().addScaledVector(dir, s1)];
+      wg.userData.isOpening = true;
+      group.add(wg);
+      out.push(wg);
     }
     return out;
   }
@@ -1164,7 +1521,10 @@ export class Stage3D {
     r.drawn = true;
     r.line.geometry.setDrawRange(0, r.line.userData.count);
     if (instant) r.fill.material.opacity = 0.16;
-    else this._fade(r.fill.material, 0.16, 500);
+    else {
+      this._fade(r.fill.material, 0.16, 500);
+      this._emitSparks(r.centre, COL.gold, 5, 0.45);
+    }
     this._show(r.lab);
     const s = this.current;
     if (!instant && s && s.rooms.includes(r)) this._build(s, r);
@@ -1174,9 +1534,9 @@ export class Stage3D {
     }
   }
 
-  // A room is built the moment its outline closes: its walls and glazing
-  // go up one after another around it, so the house is constructed room by
-  // room behind the people drawing it rather than appearing at the end.
+  // A room is built the moment its outline closes: the little Mason trots over
+  // with their trowel while its walls, timber frames and doors rise behind the
+  // team drawing the next room, puffing soft chalk/mortar dust as bricks go up!
   _build(s, r) {
     const near = (seg) => {
       const m = seg[0].clone().lerp(seg[1], 0.5);
@@ -1191,13 +1551,92 @@ export class Stage3D {
     const mine = s.walls.filter((w) => !w.userData.up && w.userData.seg && near(w.userData.seg));
     mine.sort((x, y) => Math.atan2(x.position.z - r.centre.z, x.position.x - r.centre.x)
       - Math.atan2(y.position.z - r.centre.z, y.position.x - r.centre.x));
+
+    // Bring our miniature Mason onto site from the brick staging corner!
+    const mason = this.builders?.[0];
+    if (mason && !this.static && !this.settling) {
+      if (!mason.fig.visible) {
+        const { w, d, road } = this.plot;
+        const enter = this.P(0, road === "W" ? w + 2.2 : -2.2, d * 0.55);
+        mason.fig.position.copy(enter);
+        mason.fig.visible = true;
+        mason.tasks = [{ type: "say", text: pick(BUILD_CHAT), t: 1.5, team: true }];
+      }
+      if (mason.tasks.length < 10) {
+        const stand = r.centre.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.7, 0, 0.55));
+        mason.tasks.push(
+          { type: "run", to: stand, max: RUN * 1.15 * (this.figS || 1) },
+          { type: "face", to: r.centre.clone() },
+          { type: "build", t: 0.75 },
+        );
+      }
+    }
+
+    // Deplete miniature brick courses on the staging pallet as rooms get built!
+    const builtFrac = s.rooms.filter((x) => x.drawn).length / Math.max(1, s.rooms.length);
+    if (this.brickStack?.length) {
+      const keep = Math.max(0, Math.ceil((1 - builtFrac) * this.brickStack.length));
+      this.brickStack.forEach((course, idx) => {
+        if (idx >= keep && course.visible && !course.userData.gone) {
+          course.userData.gone = true;
+          this._tween(380, (t) => { course.scale.setScalar(Math.max(0.01, 1 - ease(t))); }, () => { course.visible = false; });
+        }
+      });
+    }
+
     mine.forEach((w, i) => {
       w.userData.up = true;
       setTimeout(() => {
         w.visible = true;
-        this._tween(900, (t) => { w.scale.y = Math.max(0.001, ease(t)); });
-      }, (i * 160) / this.speed);
+        this._tween(850, (t) => { w.scale.y = Math.max(0.001, ease(t)); }, () => {
+          if (i % 2 === 0 && !w.userData.isOpening) this._emitSparks(w.position, 0xede3d2, 2, 0.3);
+        });
+      }, (i * 145) / this.speed);
     });
+
+    // Bring our sage-teal Carpenter onto site early (once 2 rooms have closed) so both
+    // little builders work side-by-side: Mason raises walls while Carpenter finishes rooms!
+    const drawnRooms = s.rooms.filter((x) => x.drawn);
+    const carp = this.builders?.[1];
+    if (carp && !this.static && !this.settling && drawnRooms.length >= 2) {
+      if (!s.fit) {
+        this.renderer.localClippingEnabled = true;
+        s.fit = new THREE.Group();
+        s.group.add(s.fit);
+      }
+      if (!carp.fig.visible) {
+        const { w, d, road } = this.plot;
+        carp.fig.position.copy(this.P(0, road === "W" ? w + 2.3 : -2.3, d * 0.35));
+        carp.fig.visible = true;
+        carp.tasks = [{ type: "say", text: pick(FIT_CHAT), t: 1.5, team: true }];
+      }
+      // Fit out the room whose walls just went up right behind Mason!
+      if (!r.fitted && carp.tasks.length < 12) {
+        const delayMs = (mine.length * 145 + 650) / this.speed;
+        setTimeout(() => {
+          if (this.current !== s || r.fitted || this.settling) return;
+          carp.tasks.push(
+            { type: "run", to: r.centre.clone().add(new THREE.Vector3(-0.45, 0, 0.45)), max: RUN * 1.15 * (this.figS || 1) },
+            { type: "face", to: r.centre.clone() },
+            { type: "craft", t: 0.65 },
+            { type: "call", fn: () => this._fit(s, r) },
+          );
+          setTimeout(() => { if (this.current === s && !r.fitted) this._fit(s, r); }, 1800 / this.speed);
+        }, delayMs);
+      }
+    }
+
+    // Start growing the lawn, stepping stones, trees & pool as soon as Ground Floor is drawn!
+    const groundRooms = s.rooms.filter((x) => x.li === 0);
+    if (!s.gardenStarted && groundRooms.length && groundRooms.every((x) => x.drawn)) {
+      s.gardenStarted = true;
+      if (!s.fit) {
+        this.renderer.localClippingEnabled = true;
+        s.fit = new THREE.Group();
+        s.group.add(s.fit);
+      }
+      this._landscape(s, false);
+    }
   }
 
   // Whatever is still standing open goes up in a wave from the road, then
@@ -1225,7 +1664,7 @@ export class Stage3D {
   _standBack() {
     if (this.settling) {
       // The hand-off: stop where you are and look up.
-      this.team.forEach((t) => { this._clear(t); t.tasks = [{ type: "face", to: this.camera.position.clone().setY(0) }]; });
+      [...this.team, ...(this.builders || [])].forEach((t) => { this._clear(t); t.tasks = [{ type: "face", to: this.camera.position.clone().setY(0) }]; });
       return;
     }
     const { w, d, n } = this.plot;
@@ -1235,43 +1674,78 @@ export class Stage3D {
       this._clear(t);
       t.tasks = [{ type: "run", to: spots[i] }, { type: "face", to: this.view.target }];
     });
+    const bSpots = [this.P(0, -2.1, d * 0.16), this.P(n - 1, w + 2.1, d * 0.22)];
+    (this.builders || []).forEach((b, i) => {
+      if (!b.fig.visible) return;
+      this._clear(b);
+      b.tasks = [{ type: "run", to: bSpots[i] }, { type: "face", to: this.view.target }];
+    });
   }
 
   /* ── fit-out: paint, furniture and the garden ─────────────────────── */
 
-  // Once the walls are up the team fits the house out room by room: each
-  // walks to a room, points, and its floor is laid in a sweep, its walls take
-  // their paint and its furniture is set down piece by piece. The garden
-  // grows in around the ground floor while they work.
+  // Once the walls are up the team & Carpenter fit the house out room by room:
+  // floors sweep across, walls take their paint, furniture bounces down with a
+  // crisp dust puff, warm interior architectural lights glow on, and the yard grows in.
   _fitOut(s, instant = false) {
     if (s.fitting) return;
     s.fitting = true;
     this.renderer.localClippingEnabled = true;
-    s.fit = new THREE.Group();
-    s.group.add(s.fit);
-    const rooms = [...s.rooms].sort((a, b) => a.li - b.li || a.centre.z - b.centre.z || a.centre.x - b.centre.x);
+    if (!s.fit) {
+      s.fit = new THREE.Group();
+      s.group.add(s.fit);
+    }
+    const rooms = [...s.rooms].filter((r) => !r.fitted).sort((a, b) => a.li - b.li || a.centre.z - b.centre.z || a.centre.x - b.centre.x);
     if (instant || this.static) {
-      this._landscape(s, true);
+      if (!s.gardenStarted) { s.gardenStarted = true; this._landscape(s, true); }
       rooms.forEach((r) => this._fit(s, r, true));
+      this._warmInteriorGlow(s, true);
       this._standBack();
       return;
     }
-    this._landscape(s, false);
+    if (!s.gardenStarted) { s.gardenStarted = true; this._landscape(s, false); }
+    this._warmInteriorGlow(s, false);
     s.unfitted = rooms.length;
-    const team = this.team.filter((m) => !m.consulting);
+    if (!rooms.length) {
+      setTimeout(() => this._standBack(), 700 / this.speed);
+      return;
+    }
+    const carp = this.builders?.[1];
+    if (carp && !this.settling && !carp.fig.visible) {
+      const { w, d, road } = this.plot;
+      carp.fig.position.copy(this.P(0, road === "W" ? w + 2.3 : -2.3, d * 0.35));
+      carp.fig.visible = true;
+      this._clear(carp);
+      carp.tasks.push({ type: "say", text: pick(FIT_CHAT), t: 1.5, team: true });
+    }
+    const crew = [...(carp ? [carp] : []), ...this.team.filter((m) => !m.consulting)];
     rooms.forEach((r, i) => {
-      const m = team[i % Math.max(1, team.length)];
+      const m = crew[i % Math.max(1, crew.length)];
       if (!m) { this._fit(s, r); return; }
       const off = new THREE.Vector3(Math.sin(i * 2.1) * 0.5, 0, Math.cos(i * 2.1) * 0.5);
       m.tasks.push(
         { type: "run", to: r.centre.clone().add(off).setY(0) },
         { type: "face", to: r.centre.clone() },
-        { type: "point", t: 0.7 },
+        { type: m.kind === "carpenter" ? "craft" : "point", t: 0.7 },
         { type: "call", fn: () => this._fit(s, r) },
       );
       // The member who walks there pays the room a visit; the room does not wait for them.
       setTimeout(() => this._fit(s, r), (2600 + i * 650) / this.speed);
     });
+  }
+
+  // Cozy golden interior radiance over each floor plate as rooms come alive.
+  _warmInteriorGlow(s, instant = false) {
+    const { w, d, n } = this.plot;
+    this.warmLights = [];
+    for (let i = 0; i < n; i++) {
+      const pt = new THREE.PointLight(0xffcf88, instant ? 2.2 : 0, Math.max(w, d) * 1.45, 1.4);
+      const cp = this.P(i, w / 2, d / 2);
+      pt.position.set(cp.x, WALL_H * 1.35, cp.z);
+      s.fit.add(pt);
+      this.warmLights.push(pt);
+      if (!instant) this._tween(2200, (k) => { pt.intensity = 2.2 * ease(k); });
+    }
   }
 
   // Whatever is left, quickly: the result is in and the board must settle.
@@ -1299,7 +1773,7 @@ export class Stage3D {
     r.fitted = true;
     this._paintRoom(s, r, instant);
     this._furnish(s, r, instant);
-    if (!instant && --s.unfitted <= 0) setTimeout(() => this._standBack(), 900 / this.speed);
+    if (!instant && s.fitting && --s.unfitted <= 0) setTimeout(() => this._standBack(), 900 / this.speed);
   }
 
   // The floor is laid in a sweep across the room; the walls around it take
@@ -1331,7 +1805,7 @@ export class Stage3D {
       return false;
     };
     for (const w of s.walls) {
-      if (!w.userData.seg || w.material.transparent || !near(w.userData.seg)) continue;
+      if (!w.isMesh || w.userData.isOpening || !w.userData.seg || w.material.transparent || !near(w.userData.seg)) continue;
       if (!w.userData.own) { w.material = w.material.clone(); w.userData.own = true; }
       const from = w.material.color.clone();
       const to = from.clone().lerp(paint, 0.55);
@@ -1375,7 +1849,12 @@ export class Stage3D {
         this._tween(520, (k) => {
           mesh.position.y = rest + 2.2 * (1 - bounce(k));
           mesh.scale.setScalar(lerp(0.6, 1, ease(Math.min(1, k * 1.6))));
-        }, () => { if (i === 0) this._puff(new THREE.Vector3(x, 0.02, z)); });
+        }, () => {
+          if (i === 0) {
+            this._puff(new THREE.Vector3(x, 0.02, z));
+            this._emitSparks(new THREE.Vector3(x, 0.14, z), 0xf4d28c, 3, 0.35);
+          }
+        });
       }, (380 + i * 85) / this.speed);
     });
   }
@@ -1390,10 +1869,11 @@ export class Stage3D {
     this._tween(600, (k) => { ring.scale.setScalar(1 + k * 3); m.opacity = 0.5 * (1 - k); }, () => { this.root.remove(ring); ring.geometry.dispose(); m.dispose(); });
   }
 
-  // The garden on the ground plate: lawn in the setbacks, a drive from the
-  // road, shrubs along the house and trees along the boundary, all growing in.
+  // The garden on the ground plate: honours brief lawn_share & pool!
+  // 0% lawn -> crisp warm stone pavers; >0% lawn -> green grass + stepping stones +
+  // gently wind-swaying trees & shrubs; pool -> sparkling miniature turquoise pool & deck.
   _landscape(s, instant) {
-    const { w, d, road } = this.plot;
+    const { w, d, road, lawnShare = 0.1, pool = "" } = this.plot;
     const ground = s.rooms.filter((r) => r.li === 0);
     if (!ground.length) return;
     const xs = ground.flatMap((r) => r.pts.map((p) => p.x)), zs = ground.flatMap((r) => r.pts.map((p) => p.z));
@@ -1402,7 +1882,11 @@ export class Stage3D {
     const px0 = Math.min(A.x, B.x), px1 = Math.max(A.x, B.x), pz0 = Math.min(A.z, B.z), pz1 = Math.max(A.z, B.z);
     const g = new THREE.Group();
     s.fit.add(g);
-    const lawn = new THREE.MeshStandardMaterial({ color: 0x5e6c47, roughness: 1, transparent: true, opacity: 0.62, depthWrite: false });
+    const hasLawn = lawnShare > 0.005;
+    const lawn = new THREE.MeshStandardMaterial({
+      color: hasLawn ? 0x566c42 : 0x5b5750,
+      roughness: 0.96, transparent: true, opacity: hasLawn ? 0.72 : 0.65, depthWrite: false,
+    });
     // Each setback strip, anchored on its house edge so it can spread outward.
     const strips = [
       [px0, px1, pz0, fz0, "z", fz0], [px0, px1, fz1, pz1, "z", fz1],
@@ -1438,38 +1922,103 @@ export class Stage3D {
       g.add(drive);
       if (!instant) this._tween(1600, (k) => { drive.material.opacity = 0.85 * ease(k); });
     }
+
+    // Optional sparkling miniature swimming pool & timber sun deck in the deepest open yard strip!
+    let poolBox = null;
+    if (pool) {
+      const candStrips = [
+        { x0: px0 + 0.5, x1: px1 - 0.5, z0: fz1 + 0.45, z1: pz1 - 0.45 },
+        { x0: px0 + 0.5, x1: px1 - 0.5, z0: pz0 + 0.45, z1: fz0 - 0.45 },
+        { x0: px0 + 0.45, x1: fx0 - 0.45, z0: pz0 + 0.5, z1: pz1 - 0.5 },
+        { x0: fx1 + 0.45, x1: px1 - 0.45, z0: pz0 + 0.5, z1: pz1 - 0.5 },
+      ].filter((st) => (st.x1 - st.x0) >= 2.2 && (st.z1 - st.z0) >= 1.8)
+        .sort((a, b) => (b.x1 - b.x0) * (b.z1 - b.z0) - (a.x1 - a.x0) * (a.z1 - a.z0));
+      if (candStrips.length) {
+        const st = candStrips[0];
+        const pw = Math.min(4.4, (st.x1 - st.x0) * 0.62);
+        const pd = Math.min(2.4, (st.z1 - st.z0) * 0.68);
+        const pcx = (st.x0 + st.x1) / 2, pcz = (st.z0 + st.z1) / 2;
+        const pg = new THREE.Group();
+        const coping = new THREE.Mesh(box(pw + 0.36, 0.06, pd + 0.36), mat(0xdcd3c3, 0.85));
+        coping.position.y = 0.03; coping.receiveShadow = true;
+        const waterM = new THREE.MeshStandardMaterial({ color: 0x35a6c7, roughness: 0.14, metalness: 0.12, transparent: true, opacity: 0.88 });
+        const water = new THREE.Mesh(new THREE.PlaneGeometry(pw, pd), waterM);
+        water.rotation.x = -Math.PI / 2; water.position.y = 0.064;
+        pg.add(coping, water);
+        // Two miniature teak loungers beside the pool edge.
+        for (const sl of [-0.55, 0.55]) {
+          const lng = new THREE.Mesh(box(0.55, 0.12, 1.1), mat(0xb58656, 0.75));
+          lng.position.set(sl, 0.08, pd / 2 + 0.75);
+          lng.castShadow = true;
+          if (pcz + pd / 2 + 1.3 < st.z1) pg.add(lng);
+        }
+        pg.position.set(pcx, 0, pcz);
+        if (!instant) {
+          pg.scale.setScalar(0.01);
+          setTimeout(() => this._tween(950, (k) => pg.scale.setScalar(Math.max(0.01, ease(k)))), 900 / this.speed);
+        }
+        g.add(pg);
+        this.poolWater = waterM;
+        poolBox = { x0: pcx - pw / 2 - 0.8, x1: pcx + pw / 2 + 0.8, z0: pcz - pd / 2 - 0.8, z1: pcz + pd / 2 + 0.8 };
+      }
+    }
+
+    const inPool = (x, z) => poolBox && x > poolBox.x0 && x < poolBox.x1 && z > poolBox.z0 && z < poolBox.z1;
     const inDrive = (x, z) => dlen > 0.4 && (vertical ? Math.abs(x - roadPt.x) < 2 && (z - roadPt.z) * (houseEdge - roadPt.z) >= -0.5
       : Math.abs(z - roadPt.z) < 2 && (x - roadPt.x) * (houseEdge - roadPt.x) >= -0.5);
     const inHouse = (x, z, pad) => x > fx0 - pad && x < fx1 + pad && z > fz0 - pad && z < fz1 + pad;
+
+    // Subtle limestone garden stepping stones on lawns!
+    if (hasLawn) {
+      const stepM = mat(0xcbc2b1, 0.9);
+      const stepStrip = strips.filter(([a, b, c, e]) => (b - a) >= 1.2 && (e - c) >= 1.2)
+        .sort((x, y) => (y[1] - y[0]) * (y[3] - y[2]) - (x[1] - x[0]) * (x[3] - x[2]))[0];
+      if (stepStrip) {
+        const [a, b, c, e] = stepStrip;
+        const alongX = (b - a) >= (e - c);
+        const nSt = clamp(Math.floor((alongX ? b - a : e - c) / 1.15), 2, 5);
+        for (let i = 0; i < nSt; i++) {
+          const sx = alongX ? lerp(a + 0.8, b - 0.8, i / Math.max(1, nSt - 1)) : (a + b) / 2;
+          const sz = alongX ? (c + e) / 2 : lerp(c + 0.8, e - 0.8, i / Math.max(1, nSt - 1));
+          if (inDrive(sx, sz) || inPool(sx, sz)) continue;
+          const stp = new THREE.Mesh(box(0.55, 0.024, 0.36), stepM);
+          stp.position.set(sx, 0.015, sz);
+          stp.receiveShadow = true;
+          g.add(stp);
+        }
+      }
+    }
+
     const plants = [];
-    // A few trees, where a setback is deep enough to hold a crown: the
-    // corners first, then the middle of a generous side. Never a hedge row.
-    const room = (x, z) => !inHouse(x, z, 0.8) && !inDrive(x, z) && x > px0 + 0.7 && x < px1 - 0.7 && z > pz0 + 0.7 && z < pz1 - 0.7;
+    // A few trees, where a setback is deep enough to hold a crown (only when lawn > 0%!).
+    const room = (x, z) => !inHouse(x, z, 0.8) && !inDrive(x, z) && !inPool(x, z) && x > px0 + 0.7 && x < px1 - 0.7 && z > pz0 + 0.7 && z < pz1 - 0.7;
     const spots = [[px0 + 1.3, pz0 + 1.3], [px1 - 1.3, pz1 - 1.3], [px1 - 1.3, pz0 + 1.3], [px0 + 1.3, pz1 - 1.3],
       [(px0 + fx0) / 2, (pz0 + pz1) / 2], [(fx1 + px1) / 2, (pz0 + pz1) / 2], [(px0 + px1) / 2, (fz1 + pz1) / 2]]
       .map(([x, z]) => [x + (Math.random() - 0.5) * 0.8, z + (Math.random() - 0.5) * 0.8]).filter(([x, z]) => room(x, z));
     const open = (px1 - px0) * (pz1 - pz0) - (fx1 - fx0) * (fz1 - fz0);
-    const nTrees = clamp(Math.round(open / 40), 1, 4);
+    const nTrees = hasLawn ? clamp(Math.round(open / 38), 1, 4) : 0;
     const trees = [];
     for (const [x, z] of spots) {
       if (trees.length >= nTrees) break;
       if (trees.some(([a, b]) => Math.hypot(a - x, b - z) < 4)) continue;
       trees.push([x, z]);
-      plants.push(this._tree(g, x, z, Math.min(1, 0.5 + Math.min(Math.abs(x - (x < fx0 ? fx0 : fx1)), Math.abs(z - (z < fz0 ? fz0 : fz1))) * 0.18) * (0.85 + Math.random() * 0.2)));
+      const tr = this._tree(g, x, z, Math.min(1, 0.5 + Math.min(Math.abs(x - (x < fx0 ? fx0 : fx1)), Math.abs(z - (z < fz0 ? fz0 : fz1))) * 0.18) * (0.85 + Math.random() * 0.2));
+      plants.push(tr);
+      this.trees.push({ node: tr, phase: Math.random() * TAU });
     }
-    // Shrubs in small clusters: either side of the entrance and at a corner or two.
+    // Shrubs in small clusters: either side of the entrance (even at 0% lawn, neat entry planters!).
     const clusters = [];
     if (dlen > 0.4) {
       const side = vertical ? [[roadPt.x - 1.9, houseEdge + Math.sign(roadPt.z - houseEdge) * 0.5], [roadPt.x + 1.9, houseEdge + Math.sign(roadPt.z - houseEdge) * 0.5]]
         : [[houseEdge + Math.sign(roadPt.x - houseEdge) * 0.5, roadPt.z - 1.9], [houseEdge + Math.sign(roadPt.x - houseEdge) * 0.5, roadPt.z + 1.9]];
       clusters.push(...side);
     }
-    clusters.push(pick([[fx0 - 0.5, fz1 + 0.5], [fx1 + 0.5, fz1 + 0.5], [fx0 - 0.5, fz0 - 0.5], [fx1 + 0.5, fz0 - 0.5]]));
+    if (hasLawn) clusters.push(pick([[fx0 - 0.5, fz1 + 0.5], [fx1 + 0.5, fz1 + 0.5], [fx0 - 0.5, fz0 - 0.5], [fx1 + 0.5, fz0 - 0.5]]));
     for (const [x, z] of clusters) {
-      const n = 2 + Math.floor(Math.random() * 2);
+      const n = hasLawn ? 2 + Math.floor(Math.random() * 2) : 1;
       for (let k = 0; k < n; k++) {
-        const sx = x + (Math.random() - 0.5) * 0.7, sz = z + (Math.random() - 0.5) * 0.7;
-        if (sx > px0 + 0.2 && sx < px1 - 0.2 && sz > pz0 + 0.2 && sz < pz1 - 0.2 && !inDrive(sx, sz)) plants.push(this._shrub(g, sx, sz));
+        const sx = x + (Math.random() - 0.5) * 0.55, sz = z + (Math.random() - 0.5) * 0.55;
+        if (sx > px0 + 0.2 && sx < px1 - 0.2 && sz > pz0 + 0.2 && sz < pz1 - 0.2 && !inDrive(sx, sz) && !inPool(sx, sz)) plants.push(this._shrub(g, sx, sz));
       }
     }
     s.garden = { lawn: lawnMeshes, plants, drive: g.children.find((c) => c.isMesh && c.material?.color?.getHex?.() === 0x77726a) };
@@ -1678,8 +2227,8 @@ export class Stage3D {
 
   // The result is in: the team fast-forwards through what is left at a pace
   // you can still follow, every line and wall still drawn and built, the specialists
-  // leave, the walls go up and the camera settles to plan view. Resolves
-  // when the board is still.
+  // and builders wrap up, temporary site props clear away, and the camera settles
+  // to plan view. Resolves when the board is still.
   async settle() {
     this.settling = true;
     this.speed = 1.8;
@@ -1689,6 +2238,16 @@ export class Stage3D {
       if (c.bubble) this._drop(c.bubble);
       const f = c.fig;
       this._tween(260, (k) => f.scale.setScalar(H * (this.figS || 1) * (1 - ease(k)) + 0.001), () => this._remove(c), { real: true });
+    }
+    for (const b of this.builders || []) {
+      this._clear(b);
+      if (b.fig.visible) {
+        this._tween(300, (k) => b.fig.scale.setScalar(H * (this.figS || 1) * (1 - ease(k)) + 0.001), () => { b.fig.visible = false; this._sizeFig(b); }, { real: true });
+      }
+    }
+    if (this.siteProps) {
+      const sp = this.siteProps;
+      this._tween(420, (k) => sp.scale.setScalar(Math.max(0.001, 1 - ease(k))), () => { sp.visible = false; }, { real: true });
     }
     const s = this.current;
     if (s && !s.drawn && !this.static) {
@@ -1750,9 +2309,44 @@ export class Stage3D {
     if (!this.static) {
       this._spawnCritic(now);
       for (const m of this.team) this._member_tick(m, step, dt, now);
+      for (const b of this.builders || []) if (b.fig.visible) this._member_tick(b, step, dt, now);
       // The specialists keep a human pace even when the drafting fast-forwards.
       const calm = dt * Math.min(this.speed, 0.9) * (this.boost || 1);
       for (const c of this.critics.slice()) this._member_tick(c, calm, dt, now);
+
+      // Living miniature diorama micro-motion: rotating brass theodolite, gentle tree sway,
+      // shimmering turquoise pool water, and rising chalk/masonry dust motes.
+      if (this.theodolite && this.planningActive) {
+        this.theodolite.rotation.y = Math.sin(now * 0.0011) * 0.65;
+      }
+      if (this.trees?.length) {
+        for (const tr of this.trees) {
+          tr.node.rotation.z = Math.sin(now * 0.0016 + tr.phase) * 0.022;
+          tr.node.rotation.x = Math.cos(now * 0.0012 + tr.phase) * 0.015;
+        }
+      }
+      if (this.poolWater) {
+        this.poolWater.emissive?.setHex(0x0b3a4a);
+        this.poolWater.emissiveIntensity = 0.25 + Math.sin(now * 0.003) * 0.1;
+      }
+      if (this.sparks?.length) {
+        for (let i = this.sparks.length - 1; i >= 0; i--) {
+          const sp = this.sparks[i];
+          sp.age += dt;
+          if (sp.age >= sp.life) {
+            this.root.remove(sp.mesh);
+            sp.mat.dispose();
+            this.sparks.splice(i, 1);
+            continue;
+          }
+          const k = sp.age / sp.life;
+          sp.mesh.position.x += sp.vx * dt;
+          sp.mesh.position.y += sp.vy * dt * (1 - k * 0.5);
+          sp.mesh.position.z += sp.vz * dt;
+          sp.mat.opacity = 0.72 * (1 - k);
+          sp.mesh.scale.setScalar(1 - k * 0.6);
+        }
+      }
     }
 
     this._keepPace(now);
@@ -1767,7 +2361,7 @@ export class Stage3D {
     const fig = m.fig;
     if (!m.task) {
       m.task = m.tasks.shift() || null;
-      if (!m.task && m.kind !== "critic" && this.planningActive && this.plot) {
+      if (!m.task && m.kind !== "critic" && m.kind !== "mason" && m.kind !== "carpenter" && this.planningActive && this.plot) {
         // No invented lines and no aimless pacing: the team confers.
         const h = this._huddle(m);
         const roll = Math.random();
@@ -1838,7 +2432,10 @@ export class Stage3D {
           t.line.geometry.setDrawRange(0, t.i + 1);
           m.pose = "draw";
           if (t.i >= t.pts.length - 1) {
-            if (t.room) this._complete(t.room);
+            if (t.room) {
+              m.fig.userData.hop = 0.34;
+              this._complete(t.room);
+            }
             m.task = null;
           }
           break;
@@ -1884,10 +2481,19 @@ export class Stage3D {
         case "note":
         case "point":
         case "talk":
+        case "build":
+        case "craft":
         case "wait": {
           t.left = (t.left ?? t.t) - step;
           m.pose = t.type === "wait" ? "idle" : t.type;
-          if (t.left <= 0) m.task = null;
+          if ((t.type === "build" || t.type === "craft") && Math.random() < dt * 4.5) {
+            const ahead = new THREE.Vector3(Math.sin(fig.rotation.y) * 0.45, 0.45, Math.cos(fig.rotation.y) * 0.45);
+            this._emitSparks(fig.position.clone().add(ahead), t.type === "build" ? 0xede2d0 : 0xf2c97a, 1, 0.22);
+          }
+          if (t.left <= 0) {
+            if (t.type === "build" || t.type === "craft") m.fig.userData.hop = 0.28;
+            m.task = null;
+          }
           break;
         }
         case "call": {
@@ -1938,13 +2544,43 @@ export class Stage3D {
       }); break;
       case "listen": Object.assign(T, { hx: -0.08 + Math.max(0, Math.sin(c * 2.2)) * 0.12, hz: 0.08 }); break;
       case "give": Object.assign(T, { shr: -1.3, elr: -0.2, hx: 0.12 }); break;
+      case "build": Object.assign(T, {
+        hx: 0.22 + Math.sin(c * 8) * 0.05, sx: 0.09,
+        shr: -0.95 + Math.sin(c * 14) * 0.36, elr: -0.55 + Math.cos(c * 14) * 0.28, shrz: -0.14,
+      }); break;
+      case "craft": Object.assign(T, {
+        hx: 0.16 + Math.sin(c * 7) * 0.04, sx: 0.06,
+        shr: -1.15 + Math.sin(c * 16) * 0.45, elr: -0.45 + Math.sin(c * 16 + 0.6) * 0.32, shrz: -0.18,
+      }); break;
       default: break;
     }
     // The left hand keeps hold of what it carries.
     const carry = u.look.carry;
     if (carry === "clipboard") Object.assign(T, m.pose === "note" ? { shl: -0.45, ell: -1.55, shlz: -0.2 } : { shl: -0.3, ell: -1.45, shlz: -0.15 });
-    else if (carry === "ruler") Object.assign(T, { shl: -0.25, ell: -1.15, shlz: 0.05 });
+    else if (carry === "ruler" || carry === "level") Object.assign(T, { shl: -0.25, ell: -1.15, shlz: 0.05 });
+    else if (carry === "swatches") Object.assign(T, { shl: -0.35, ell: -1.35, shlz: -0.08 });
     else if (carry === "tube") Object.assign(T, { shl: 0.05, ell: -0.35, shlz: 0.18 });
+
+    // Natural blinking eyes (each miniature character blinks every ~2.8-5.4 s).
+    if (J.eyes?.length) {
+      if (c >= u.blinkAt) {
+        const dtB = c - u.blinkAt;
+        if (dtB < 0.13) {
+          const sy = Math.max(0.12, Math.abs(Math.cos((dtB / 0.13) * Math.PI)));
+          J.eyes.forEach((e) => { e.scale.y = sy; });
+        } else {
+          J.eyes.forEach((e) => { e.scale.y = 1; });
+          u.blinkAt = c + 2.6 + Math.random() * 2.8;
+        }
+      }
+    }
+
+    // Subtle celebratory micro-hop when finishing a room or completing a build step.
+    let hopY = 0;
+    if (u.hop > 0) {
+      u.hop = Math.max(0, u.hop - dt);
+      hopY = Math.sin((u.hop / 0.34) * Math.PI) * 0.085;
+    }
 
     const P = u.pose;
     const k = damp(dt, 9);
@@ -1958,7 +2594,7 @@ export class Stage3D {
     const holdL = !!carry;
     const armA = 0.5 * walk + 0.95 * run;
 
-    J.hips.position.set(0, 0.3 + P.hy - 0.012 * walk * (1 - Math.abs(cp)) + run * (-0.02 + 0.02 * Math.abs(sp)), 0);
+    J.hips.position.set(0, 0.3 + P.hy + hopY - 0.012 * walk * (1 - Math.abs(cp)) + run * (-0.02 + 0.02 * Math.abs(sp)), 0);
     J.hips.rotation.set(0, 0.1 * sp * loco, 0.045 * sp * walk);
     J.spine.rotation.set(P.sx + 0.04 * walk + 0.18 * run, -0.14 * sp * loco, -0.03 * sp * walk);
     J.head.rotation.set(P.hx - 0.02 * walk - 0.12 * run + 0.04 * Math.abs(cp) * loco, 0.1 * sp * loco, P.hz + 0.05 * Math.sin(p - 0.6) * walk);
@@ -1974,28 +2610,19 @@ export class Stage3D {
     J.elR.rotation.x = P.elr - (busyR ? 0 : 0.15 * walk + 1.1 * run);
   }
 
-  // The mark being made, and the stylus beam to it.
+  // The mark being made, with soft drifting warm chalk-dust motes while drawing.
   _pen(m) {
     if (!m.dot) return;
     const t = m.task;
     const on = t?.type === "draw";
     m.dot.visible = on;
-    if (m.beam) m.beam.visible = on;
     if (!on) return;
     const p = t.pts[t.i ?? 0];
     const color = t.line.material.color;
     m.dot.material.color.copy(color);
     m.dot.position.set(p.x, 0.04, p.z);
-    m.dot.scale.setScalar(0.85 + Math.sin(performance.now() / 90) * 0.15);
-    if (m.beam) {
-      m.beam.material.color.copy(color);
-      m.fig.updateMatrixWorld(true);
-      const a = m.fig.userData.tip.getWorldPosition(this._v || (this._v = new THREE.Vector3()));
-      const pos = m.beam.geometry.attributes.position;
-      pos.setXYZ(0, a.x, a.y, a.z);
-      pos.setXYZ(1, p.x, 0.04, p.z);
-      pos.needsUpdate = true;
-    }
+    m.dot.scale.setScalar((0.88 + Math.sin(performance.now() / 85) * 0.16) * (this.figS || 1));
+    if (Math.random() < 0.18) this._emitSparks(new THREE.Vector3(p.x, 0.05, p.z), color.getHex(), 1, 0.12);
   }
 
   _labelsTick() {
@@ -2014,17 +2641,19 @@ export class Stage3D {
   /** The board as an image, rendered now without the people, for the hand-off into the review. */
   snapshot() {
     try {
-      const people = [...this.team, ...this.critics];
+      const people = [...this.team, ...(this.builders || []), ...this.critics];
       const was = people.map((m) => m.fig.visible);
+      const propWas = this.siteProps?.visible;
       people.forEach((m) => {
         m.fig.visible = false;
         if (m.dot) m.dot.visible = false;
-        if (m.beam) m.beam.visible = false;
       });
+      if (this.siteProps) this.siteProps.visible = false;
       this._placeCamera(performance.now());
       this.renderer.render(this.scene, this.camera);
       const url = this.renderer.domElement.toDataURL("image/png");
       people.forEach((m, i) => { m.fig.visible = was[i]; });
+      if (this.siteProps && propWas != null) this.siteProps.visible = propWas;
       return url;
     } catch { return null; }
   }

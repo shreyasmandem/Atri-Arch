@@ -426,11 +426,17 @@ body[data-phase="running"] .at-stage { view-transition-name: sheet; }
 .st-label.is-on { opacity: 1; }
 .st-label--zone { background: transparent; color: var(--cream-3); letter-spacing: 0.2em; }
 .st-label--dim { font-size: 10px; letter-spacing: 0.08em; color: var(--ochre, #c9a46a); text-transform: none; }
+.st-label--plate {
+  background: rgba(11, 10, 9, 0.52); color: rgba(201, 180, 151, 0.85);
+  font-size: 9.5px; letter-spacing: 0.2em; padding: 3px 9px;
+  box-shadow: inset 0 0 0 1px rgba(201, 180, 151, 0.22);
+}
 .st-label.is-hot { background: var(--cream); color: var(--ink); }
 .st-bubble {
   position: absolute; left: 0; top: 0; width: max-content; max-width: 230px; padding: 9px 12px 10px; border-radius: 12px;
   font-size: 12px; line-height: 1.4; color: var(--cream);
-  background: rgba(20, 19, 18, 0.95); box-shadow: inset 0 0 0 1px var(--rule-2), 0 12px 32px rgba(0, 0, 0, 0.5);
+  background: rgba(20, 19, 18, 0.92); backdrop-filter: blur(8px);
+  box-shadow: inset 0 0 0 1px var(--rule-2), 0 14px 36px rgba(0, 0, 0, 0.55);
   opacity: 0; scale: 0.94; transform-origin: 50% 100%;
   transition: opacity 0.3s var(--ease), scale 0.3s var(--ease);
 }
