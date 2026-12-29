@@ -243,6 +243,15 @@ function renderBrief() {
   const lawnPct = Math.round(lawn * 100);
   const lawnSize = Math.round(rw * rd * lawn).toLocaleString();
   const lawnUnit = unit === "ft" ? "sq ft" : "m²";
+  const lawnLvl = lawnPct === 0 ? 0 : lawnPct <= 10 ? 1 : lawnPct <= 25 ? 2 : 3;
+  const lbar = $("lawn-bar"), lemb = $("lawn-emblem"), lfill = $("lawn-fill");
+  if (lbar) lbar.dataset.level = String(lawnLvl);
+  if (lemb) lemb.dataset.level = String(lawnLvl);
+  if (lfill) lfill.style.width = `${Math.min(100, (lawnPct / 50) * 100)}%`;
+  setText("lawn-emblem-word", lawnPct === 0 ? "0% · Paved"
+    : lawnPct <= 10 ? `${lawnPct}% · Compact`
+    : lawnPct <= 25 ? `${lawnPct}% · Garden`
+    : `${lawnPct}% · Estate`);
   setText("lawn-words", !lawn
     ? "0% — No lawn (clean paved setbacks and walks around the house)"
     : lawn <= 0.12

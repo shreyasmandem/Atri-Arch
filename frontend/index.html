@@ -9,7 +9,7 @@
 <link rel="preload" href="fonts/Archivo-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
-<link rel="stylesheet" href="rabbit.css?v=r83">
+<link rel="stylesheet" href="rabbit.css?v=r84">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -194,20 +194,38 @@
       </section>
 
       <section class="spec__group" aria-labelledby="g-out">
-        <h2 class="spec__h" id="g-out">Lawn &amp; Pool</h2>
-        <div class="row">
-          <label class="row__k" for="inp-lawn">Lawn</label>
-          <div class="row__v row__v--stack">
-            <div class="quick-pills" id="lawn-pills" role="group" aria-label="Lawn percentage presets">
+        <div class="section-head">
+          <h2 class="spec__h" id="g-out">Lawn &amp; Pool</h2>
+          <div class="lawn-emblem" id="lawn-emblem" data-level="0" aria-hidden="true">
+            <svg viewBox="0 0 32 32">
+              <rect class="le__frame" x="5" y="5" width="22" height="22" rx="2" />
+              <rect class="le__plot" x="8.5" y="8.5" width="15" height="9" />
+              <rect class="le__grass" id="lawn-emblem-bar" x="8.5" y="19.5" width="15" height="4" />
+            </svg>
+            <span class="le__word" id="lawn-emblem-word">0% · Paved</span>
+          </div>
+        </div>
+        <div class="row row--stack">
+          <div class="lawn-bar" id="lawn-bar" data-level="0">
+            <div class="lawn-pills" id="lawn-pills" role="group" aria-label="Lawn percentage presets">
               <button type="button" class="qpill is-on" data-lawn="0">0%</button>
               <button type="button" class="qpill" data-lawn="5">5%</button>
               <button type="button" class="qpill" data-lawn="10">10%</button>
               <button type="button" class="qpill" data-lawn="20">20%</button>
               <button type="button" class="qpill" data-lawn="30">30%</button>
             </div>
-            <input type="range" class="stance" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-describedby="lawn-words">
-            <span class="row__note" id="lawn-words" aria-live="polite">0% — No lawn (clean paved setbacks and walks around the house)</span>
+            <div class="lawn-meter">
+              <div class="lawn-meter__rail" aria-hidden="true">
+                <span class="lawn-meter__track"></span>
+                <span class="lawn-meter__fill" id="lawn-fill"></span>
+              </div>
+              <input type="range" class="stance lawn-meter__input" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-label="Lawn percentage of plot" aria-describedby="lawn-words">
+              <div class="lawn-meter__ticks" aria-hidden="true">
+                <span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span><span>50%</span>
+              </div>
+            </div>
           </div>
+          <span class="row__note" id="lawn-words" aria-live="polite">0% — No lawn (clean paved setbacks and walks around the house)</span>
         </div>
         <div class="row">
           <span class="row__k">Pool</span>
@@ -224,7 +242,7 @@
       </section>
 
       <section class="spec__group" aria-labelledby="g-vastu">
-        <div class="vastu-head">
+        <div class="section-head vastu-head">
           <h2 class="spec__h" id="g-vastu">Vastu &amp; Style</h2>
           <div class="vastu-emblem" id="vastu-emblem" data-level="2" aria-hidden="true">
             <svg viewBox="0 0 32 32">
@@ -578,6 +596,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r113" type="module"></script>
+<script src="studio.js?v=r114" type="module"></script>
 </body>
 </html>
