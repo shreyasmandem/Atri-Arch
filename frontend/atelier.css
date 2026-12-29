@@ -1,0 +1,691 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   ATRI ARCH — Architectural Monograph & Drafting Table Design System
+   Zero pill-soup, zero metallic gradients, zero neon glows.
+   Strict 2px architectural geometry, 1px hairline ledger rules, matte
+   charcoal slate (#0c0b0a), warm vellum (#efeae0), raw brass (#c2a066).
+   ═══════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --ink: #0c0b0a;
+  --coal: #131210;
+  --soot: #191816;
+  --cream: #efeae0;
+  --c-rgb: 239, 234, 224;
+  --cream-2: rgba(var(--c-rgb), 0.72);
+  --cream-3: rgba(var(--c-rgb), 0.46);
+  --cream-4: rgba(var(--c-rgb), 0.26);
+  --rule: rgba(var(--c-rgb), 0.11);
+  --rule-2: rgba(var(--c-rgb), 0.20);
+  --brass: #c2a066;
+  --brass-soft: rgba(194, 160, 102, 0.14);
+  --brass-rule: rgba(194, 160, 102, 0.34);
+  --brick: #c2563f;
+  --rad: 2px;
+}
+
+/* Quieter, finer paper tooth */
+.grain { opacity: 0.028 !important; }
+
+/* ── Global crisp architectural buttons (no 999px pill soup) ─────────── */
+.btn,
+.ghost-btn {
+  border-radius: var(--rad) !important;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+}
+.btn--cream {
+  background: var(--cream);
+  color: var(--ink);
+}
+.btn--cream:hover {
+  background: #ffffff;
+}
+.btn--line,
+.ghost-btn {
+  background: transparent;
+  color: var(--cream-2);
+  box-shadow: inset 0 0 0 1px var(--rule-2);
+}
+.btn--line:hover,
+.ghost-btn:hover {
+  color: var(--cream);
+  background: rgba(var(--c-rgb), 0.04);
+  box-shadow: inset 0 0 0 1px rgba(var(--c-rgb), 0.38);
+}
+.btn--quiet {
+  border-radius: var(--rad) !important;
+}
+.btn--quiet:hover {
+  background: rgba(var(--c-rgb), 0.05);
+}
+.x {
+  border-radius: var(--rad) !important;
+  width: 34px;
+  height: 34px;
+}
+.skip { border-radius: var(--rad) !important; }
+
+/* ── Top Navigation Bar: crisp ledger, zero clipped scheme badge ─────── */
+.bar {
+  background: rgba(12, 11, 10, 0.94);
+  box-shadow: inset 0 -1px 0 var(--rule);
+  gap: 18px;
+}
+body[data-phase="review"] .bar {
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+}
+.wordmark {
+  gap: 10px;
+  font-size: 15px;
+  letter-spacing: 0.10em;
+}
+.wordmark span { font-weight: 400; color: var(--cream-2); }
+.wordmark b { font-weight: 700; color: var(--cream); margin-left: 3px; }
+.wordmark img { width: 24px; height: 24px; }
+
+.bar__mid {
+  justify-content: flex-start;
+  overflow: visible;
+  gap: 8px;
+}
+.schemes {
+  gap: 0;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--rad);
+  background: var(--coal);
+}
+.scheme-tab {
+  height: 32px;
+  line-height: 32px;
+  padding: 0 12px;
+  border-radius: 0 !important;
+  border-right: 1px solid var(--rule);
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  gap: 7px;
+}
+.scheme-tab:last-child { border-right: 0; }
+.scheme-tab[aria-selected="true"] {
+  background: var(--cream);
+  color: var(--ink);
+}
+.scheme-tab[aria-selected="true"] b { opacity: 0.85; }
+.bar__cmp {
+  height: 32px;
+  border: 1px solid var(--rule);
+  color: var(--cream-2);
+}
+
+.views {
+  justify-content: safe center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.views::-webkit-scrollbar { display: none; }
+.view-tab {
+  flex: none;
+  white-space: nowrap;
+  height: var(--bar-h);
+  padding: 0 10px;
+  font-size: 10.5px;
+  letter-spacing: 0.12em;
+  color: var(--cream-3);
+}
+.view-tab::after {
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  background: var(--brass);
+}
+.view-tab.is-on { color: var(--cream); }
+
+.bar__end { gap: 6px; }
+.bar__end .btn { height: 32px; padding: 0 12px; font-size: 10.5px; }
+.bar__end .btn + .btn { margin-left: 0; }
+
+@media (max-width: 1480px) {
+  body[data-phase="review"] .bar { padding: 0 18px; gap: 10px; }
+  .bar__mid { gap: 6px; }
+  .scheme-tab { padding: 0 8px; gap: 5px; font-size: 10.5px; letter-spacing: 0.06em; }
+  .bar__cmp { padding: 0 8px; font-size: 10px; letter-spacing: 0.08em; }
+  .views { gap: 0; }
+  .view-tab { padding: 0 7px; font-size: 10px; letter-spacing: 0.08em; }
+  .view-tab::after { left: 7px; right: 7px; }
+  .bar__end { gap: 5px; }
+  .bar__end .btn { padding: 0 9px; font-size: 10px; letter-spacing: 0.09em; }
+}
+
+/* ── Home / Brief: 50/50 Architectural Studio Split ──────────────────── */
+.compose {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.compose__title {
+  padding: calc(var(--bar-h) + clamp(24px, 4vh, 44px)) var(--gut) 36px;
+  border-right: 1px solid var(--rule);
+  background: #0a0908;
+}
+.compose__title .headline {
+  gap: 3px;
+}
+.headline__soft {
+  font-size: clamp(19px, 1.9vw, 30px);
+  color: rgba(var(--c-rgb), 0.68);
+}
+.headline__hard {
+  font-size: clamp(34px, 4.3vw, 66px);
+  letter-spacing: -0.02em;
+}
+.headline__hard--sm {
+  font-size: clamp(16px, 1.65vw, 24px);
+  letter-spacing: 0.04em;
+  color: rgba(var(--c-rgb), 0.78);
+  margin-top: 6px;
+}
+.compose__title .plotfig {
+  border-radius: var(--rad);
+  background: rgba(12, 11, 10, 0.86);
+  border: 1px solid var(--rule-2);
+  backdrop-filter: blur(8px);
+}
+.hero3d__cap {
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.hero3d__cap i {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--brass);
+  box-shadow: none;
+  animation: none;
+}
+
+/* ── Entry Switcher: Ruled Editorial Tabs (no chunky rounded box) ────── */
+.way {
+  padding: calc(var(--bar-h) + clamp(20px, 3.6vh, 38px)) var(--gut) 0;
+  background: var(--ink);
+}
+.way__tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--rule-2);
+  border-radius: 0 !important;
+  background: transparent;
+}
+.way__tab {
+  position: relative;
+  padding: 12px 14px 14px;
+  border-radius: 0 !important;
+  border-right: 1px solid var(--rule);
+  background: transparent;
+  transition: background-color 0.2s, color 0.2s;
+}
+.way__tab:first-child { padding-left: 2px; }
+.way__tab:last-child { border-right: 0; }
+.way__tab::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--brass);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.35s var(--ease);
+}
+.way__tab:hover {
+  background: rgba(var(--c-rgb), 0.025);
+}
+.way__tab[aria-selected="true"] {
+  background: transparent !important;
+  color: var(--cream) !important;
+}
+.way__tab[aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+.way__tab[aria-selected="true"] .way__t {
+  color: var(--cream);
+  font-weight: 600;
+}
+.way__tab[aria-selected="true"] .way__d {
+  color: var(--cream-3) !important;
+}
+.way__tab .ico {
+  width: 17px;
+  height: 17px;
+  color: var(--cream-3);
+}
+.way__tab[aria-selected="true"] .ico {
+  color: var(--brass);
+}
+.way__t { font-size: 13.5px; letter-spacing: 0.01em; }
+.way__d { font-size: 11.5px; }
+
+/* ── Numbered Architectural Specification Sheet ──────────────────────── */
+.spec {
+  width: 100%;
+  max-width: none;
+  counter-reset: spec-sec;
+}
+.spec__group {
+  counter-increment: spec-sec;
+  padding-top: 30px;
+}
+.spec__group:first-child { padding-top: 16px; }
+.spec__h {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0 0 14px;
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  color: var(--cream);
+}
+.spec__h::before {
+  content: "0" counter(spec-sec);
+  font-family: var(--ui);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  color: var(--brass);
+  font-variant-numeric: tabular-nums;
+}
+.section-head, .vastu-head {
+  margin-bottom: 14px;
+}
+.row {
+  padding: 15px 0;
+  border-top: 1px solid var(--rule);
+  grid-template-columns: 8.8rem minmax(0, 1fr);
+}
+.row--stack {
+  grid-template-columns: minmax(0, 1fr);
+}
+.row__k {
+  font-size: 10.5px;
+  letter-spacing: 0.15em;
+  color: var(--cream-3);
+}
+.row__note {
+  font-size: 12.5px;
+  color: var(--cream-3);
+  max-width: none;
+}
+
+/* ── Joined Hairline Matrix Controls (zero pill soup) ────────────────── */
+#plot-presets.quick-pills,
+#level-pills.quick-pills,
+#pool-pills.quick-pills,
+.lawn-pills,
+.vastu-bar__seg,
+.vx2__seg {
+  display: grid;
+  width: 100%;
+  gap: 0 !important;
+  padding: 0 !important;
+  border-radius: var(--rad) !important;
+  border: 1px solid var(--rule-2) !important;
+  box-shadow: none !important;
+  background: var(--coal) !important;
+  overflow: hidden;
+}
+#plot-presets.quick-pills { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#level-pills.quick-pills,
+#pool-pills.quick-pills { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.lawn-pills,
+.vastu-bar__seg,
+.vx2__seg { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+
+#plot-presets .qpill,
+#level-pills .qpill,
+#pool-pills .qpill,
+.lawn-pills .qpill {
+  height: 36px;
+  padding: 0 6px !important;
+  border: 0 !important;
+  border-right: 1px solid var(--rule) !important;
+  border-radius: 0 !important;
+  background: transparent;
+  color: var(--cream-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  box-shadow: none !important;
+}
+#plot-presets .qpill:last-child,
+#level-pills .qpill:last-child,
+#pool-pills .qpill:last-child,
+.lawn-pills .qpill:last-child { border-right: 0 !important; }
+
+#plot-presets .qpill:hover,
+#level-pills .qpill:hover,
+#pool-pills .qpill:hover,
+.lawn-pills .qpill:hover {
+  background: rgba(var(--c-rgb), 0.05);
+  color: var(--cream);
+}
+#plot-presets .qpill.is-on,
+#level-pills .qpill.is-on,
+#pool-pills .qpill.is-on {
+  background: var(--cream) !important;
+  color: var(--ink) !important;
+  font-weight: 600;
+}
+.lawn-pills .qpill.is-on {
+  background: var(--brass) !important;
+  color: var(--ink) !important;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+.lawn-bar[data-level="0"] .lawn-pills .qpill.is-on {
+  background: var(--cream) !important;
+  color: var(--ink) !important;
+}
+
+/* Vastu segmented matrix (Home + Studio Vastu tab) */
+.vastu-bar__seg label { border-right: 1px solid var(--rule); }
+.vastu-bar__seg label:last-child { border-right: 0; }
+.vastu-bar__seg span {
+  height: 36px;
+  line-height: 36px;
+  padding: 0 6px !important;
+  border-radius: 0 !important;
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--cream-2);
+}
+.vastu-bar__seg input:checked + span {
+  background: var(--brass) !important;
+  color: var(--ink) !important;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+.vastu-bar[data-level="0"] .vastu-bar__seg input:checked + span {
+  background: var(--cream) !important;
+  color: var(--ink) !important;
+}
+.vx2__seg button {
+  height: 34px;
+  border-radius: 0 !important;
+  border-right: 1px solid var(--rule);
+  font-size: 11.5px;
+}
+.vx2__seg button:last-child { border-right: 0; }
+.vx2__seg button[aria-checked="true"] {
+  background: var(--brass) !important;
+  color: var(--ink) !important;
+  font-weight: 600;
+  box-shadow: none !important;
+}
+
+/* Amenity chips + unit switch: crisp 2px architectural tags */
+.toggles { gap: 6px; }
+.amenity-chip span {
+  padding: 7px 13px;
+  border-radius: var(--rad) !important;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  background: var(--coal);
+  box-shadow: inset 0 0 0 1px var(--rule-2);
+}
+.amenity-chip:hover span {
+  background: rgba(var(--c-rgb), 0.05);
+}
+.amenity-chip.is-checked span,
+.amenity-chip input:checked + span {
+  background: var(--cream);
+  color: var(--ink);
+  font-weight: 600;
+}
+.unit {
+  border-radius: var(--rad) !important;
+  padding: 0 !important;
+  overflow: hidden;
+  background: var(--coal);
+}
+.unit span {
+  border-radius: 0 !important;
+  padding: 5px 11px;
+}
+
+/* Matte Drafting Rulers (Lawn & Vastu) — zero glow */
+.vastu-emblem[data-level="4"] { filter: none !important; }
+.vastu-bar__rail { margin: 0; height: 10px; }
+.vastu-bar__fill { background: var(--brass) !important; height: 1.5px; }
+.vastu-bar__gem {
+  width: 7px;
+  height: 7px;
+  background: var(--brass);
+  border: 1px solid var(--cream);
+  box-shadow: none !important;
+}
+.lawn-meter__fill {
+  background: var(--brass) !important;
+  height: 1.5px;
+}
+.lawn-bar input[type="range"].lawn-meter__input::-webkit-slider-thumb {
+  width: 11px;
+  height: 11px;
+  margin-top: -4.5px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--brass);
+  border: 1px solid var(--cream);
+  box-shadow: none !important;
+}
+.lawn-bar[data-level="0"] input[type="range"].lawn-meter__input::-webkit-slider-thumb {
+  background: var(--cream);
+  border-color: var(--cream);
+}
+.lawn-bar input[type="range"].lawn-meter__input::-moz-range-thumb {
+  width: 11px;
+  height: 11px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--brass);
+  border: 1px solid var(--cream);
+  box-shadow: none !important;
+}
+
+/* Road-Facing Compass: matte technical drafting instrument */
+.rose.compass {
+  background: var(--coal);
+  box-shadow: inset 0 0 0 1px var(--rule);
+}
+.compass__ptr { fill: var(--brass); }
+.compass__cap { fill: var(--ink); stroke: var(--brass-rule); }
+.dir-radio span {
+  border-radius: var(--rad);
+  background: var(--ink);
+  font-size: 9px;
+}
+.dir-radio input:checked + span {
+  background: var(--brass);
+  color: var(--ink);
+  box-shadow: none;
+}
+
+/* Optional details accordion & Sticky Generate Footer */
+.spec__adv {
+  border-radius: var(--rad) !important;
+  background: var(--coal);
+  border: 1px solid var(--rule-2);
+}
+.spec__adv > summary {
+  padding: 13px 15px;
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.go {
+  margin-top: 28px;
+  padding: 16px 0 calc(18px + env(safe-area-inset-bottom));
+  background: rgba(12, 11, 10, 0.97);
+  border-top: 1px solid var(--rule-2);
+  box-shadow: 0 -12px 24px rgba(12, 11, 10, 0.85);
+}
+.btn--go {
+  height: 46px;
+  padding: 0 26px;
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+}
+.dropzone { border-radius: var(--rad) !important; background: var(--coal); }
+.info-tip__btn { border-radius: var(--rad) !important; }
+.info-tip__pop { border-radius: var(--rad) !important; background: var(--coal); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55); }
+
+/* ── Below-the-Fold Monograph (.explain) ─────────────────────────────── */
+.explain {
+  background: var(--ink);
+  border-top: 1px solid var(--rule-2);
+}
+.steps {
+  gap: 0;
+  border: 1px solid var(--rule);
+}
+.step-card {
+  border-radius: 0 !important;
+  border-right: 1px solid var(--rule);
+  background: var(--coal);
+}
+.step-card:last-child { border-right: 0; }
+.step-card__n { color: var(--brass); }
+.show__grid { gap: 12px; }
+.tile {
+  border-radius: var(--rad) !important;
+  background: var(--coal);
+  border: 1px solid var(--rule-2);
+}
+
+/* ── Review Workspace: Drawings, Exterior, Interior, Vastu, Downloads ── */
+.sheet-tabs button {
+  border-radius: var(--rad) !important;
+  padding: 5px 11px;
+}
+.side {
+  background: var(--coal);
+  border-left: 1px solid var(--rule-2);
+}
+.side__score b { font-size: 72px; color: var(--cream); }
+.stats div { background: transparent; }
+
+/* Interior Studio 360° Floating HUD — matte architectural strips */
+.inw__roombar,
+.inw__pillgrp {
+  border-radius: var(--rad) !important;
+  background: rgba(12, 11, 10, 0.90) !important;
+  border: 1px solid var(--rule-2) !important;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35) !important;
+  padding: 2px !important;
+}
+.inw__rmtab,
+.inw__pill {
+  border-radius: 1px !important;
+  height: 28px;
+}
+.inw__rmtab[aria-selected="true"] {
+  background: var(--cream) !important;
+  color: var(--ink) !important;
+}
+.inw__pill[aria-pressed="true"],
+.inw__pill[aria-expanded="true"] {
+  background: var(--brass) !important;
+  color: var(--ink) !important;
+}
+.inw__editbtn {
+  border-radius: var(--rad) !important;
+  height: 34px;
+  background: var(--brass) !important;
+  border: 1px solid var(--brass) !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-size: 10.5px;
+}
+.inw__editbtn:hover { transform: none; background: #d1b179 !important; }
+.inw__editbtn[aria-expanded="true"] {
+  background: var(--cream) !important;
+  border-color: var(--cream) !important;
+  color: var(--ink) !important;
+}
+.inw__drawer {
+  background: var(--ink) !important;
+  border-left: 1px solid var(--rule-2) !important;
+}
+.inw__foot { background: var(--coal); }
+.in-util { border-radius: var(--rad) !important; background: var(--brass-soft); color: var(--brass); }
+
+/* Interior 360° Dial Card — matte Dieter Rams precision instrument */
+.in-quickedit {
+  border-radius: var(--rad) !important;
+  background: var(--coal) !important;
+  border: 1px solid var(--brass-rule) !important;
+}
+.in-dialbox {
+  border-radius: var(--rad) !important;
+  background: var(--ink) !important;
+  border: 1px solid var(--rule) !important;
+}
+.in-iconbtn,
+.in-mini {
+  border-radius: var(--rad) !important;
+}
+.in-wheel__arc { stroke: var(--brass); }
+.in-wheel__knob {
+  fill: var(--brass);
+  stroke: var(--cream);
+  filter: none !important;
+}
+.in-movepad {
+  background: var(--coal) !important;
+  border: 1px solid var(--rule-2) !important;
+}
+.in-movepad__puck {
+  background: var(--brass) !important;
+  border: 1.5px solid var(--cream) !important;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45) !important;
+}
+.in-movepad__puck.is-active {
+  box-shadow: 0 0 0 3px var(--brass-soft) !important;
+}
+.in-fin-seg { border-radius: var(--rad) !important; }
+.in-fin-seg__btn { border-radius: 1px !important; }
+.in-rm-pill { border-radius: var(--rad) !important; }
+
+/* Downloads, MEP & Cards — unified 2px hairline frames */
+.dl-card,
+.dl-row,
+.mep-wrap {
+  border-radius: var(--rad) !important;
+}
+.dl-card {
+  background: var(--coal);
+  border: 1px solid var(--rule-2);
+}
+.dl-row {
+  background: var(--ink);
+  border: 1px solid var(--rule);
+}
+.dl-badge { border-radius: var(--rad) !important; }
+.mep-chip i { box-shadow: none !important; border-radius: 1px !important; }
+
+@media (max-width: 760px) {
+  .way__tab { border-right: 0; }
+  #plot-presets.quick-pills { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #plot-presets .qpill { border-bottom: 1px solid var(--rule) !important; }
+  .steps { grid-template-columns: 1fr; }
+  .step-card { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .step-card:last-child { border-bottom: 0; }
+}
