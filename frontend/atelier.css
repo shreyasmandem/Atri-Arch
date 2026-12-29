@@ -167,6 +167,26 @@ body[data-phase="review"] .bar {
   padding: calc(var(--bar-h) + clamp(24px, 4vh, 44px)) var(--gut) 36px;
   border-right: 1px solid var(--rule);
   background: #0a0908;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 10px;
+}
+.hero-eyebrow {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  font: 600 10px/1 var(--ui);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: rgba(var(--c-rgb), 0.64);
+}
+.hero-eyebrow i {
+  width: 6px;
+  height: 6px;
+  background: var(--brass);
+  display: inline-block;
 }
 .compose__title .headline {
   gap: 3px;
@@ -187,9 +207,26 @@ body[data-phase="review"] .bar {
 }
 .compose__title .plotfig {
   border-radius: var(--rad);
-  background: rgba(12, 11, 10, 0.86);
+  background: rgba(12, 11, 10, 0.88);
   border: 1px solid var(--rule-2);
   backdrop-filter: blur(8px);
+  padding: 0 !important;
+  overflow: hidden;
+  width: 158px !important;
+}
+.plotfig__tag {
+  display: block;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--rule);
+  font: 600 8.5px/1 var(--ui);
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--brass);
+  background: rgba(255, 255, 255, 0.02);
+}
+.compose__title .plotfig svg {
+  height: 118px !important;
+  padding: 6px;
 }
 .hero3d__cap {
   font-size: 10.5px;
@@ -322,7 +359,76 @@ body[data-phase="review"] .bar {
   max-width: none;
 }
 
-/* ── Joined Hairline Matrix Controls (zero pill soup) ────────────────── */
+/* Plot dimensions row + Rooms architectural counter cards + 3x2 Spaces grid */
+.row__v--plot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.plot-dims {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.row__v--counters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
+}
+.counter-card {
+  display: grid !important;
+  grid-template-columns: 32px minmax(0, 1fr) 32px;
+  align-items: center !important;
+  gap: 0 !important;
+  height: 44px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--rad);
+  background: var(--coal);
+  overflow: hidden;
+}
+.counter-card .step {
+  width: 32px;
+  height: 100%;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  border: 0;
+  color: var(--cream-2);
+  font-size: 15px;
+  background: rgba(var(--c-rgb), 0.02);
+}
+.counter-card .step:first-child { border-right: 1px solid var(--rule); }
+.counter-card .step:last-child { border-left: 1px solid var(--rule); }
+.counter-card .step:hover { background: rgba(var(--c-rgb), 0.07); color: var(--cream); }
+.counter-card__val {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 0 6px;
+}
+.counter-card input {
+  width: 1.8ch !important;
+  padding: 0 !important;
+  border: 0 !important;
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  text-align: center !important;
+  color: var(--cream);
+}
+.counter-card i {
+  margin: 0 !important;
+  font-size: 10px !important;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--cream-3);
+}
+
+/* Joined Hairline Matrix Controls (zero pill soup) */
 #plot-presets.quick-pills,
 #level-pills.quick-pills,
 #pool-pills.quick-pills,
@@ -339,10 +445,10 @@ body[data-phase="review"] .bar {
   background: var(--coal) !important;
   overflow: hidden;
 }
-#plot-presets.quick-pills { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+#plot-presets.quick-pills,
+.lawn-pills { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 #level-pills.quick-pills,
 #pool-pills.quick-pills { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-.lawn-pills,
 .vastu-bar__seg,
 .vx2__seg { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 
@@ -382,8 +488,8 @@ body[data-phase="review"] .bar {
   font-weight: 600;
 }
 .lawn-pills .qpill.is-on {
-  background: var(--brass) !important;
-  color: var(--ink) !important;
+  background: #87a66c !important;
+  color: #0d100a !important;
   font-weight: 600;
   box-shadow: none !important;
 }
@@ -391,6 +497,58 @@ body[data-phase="review"] .bar {
   background: var(--cream) !important;
   color: var(--ink) !important;
 }
+
+/* Live Architectural Plot-Allocation Split Bar (Built vs Lawn proportion) */
+.lawn-bar { gap: 10px !important; }
+.lawn-split {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+}
+.lawn-split__meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font: 500 10.5px/1 var(--ui);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+}
+.lawn-split__lbl { color: var(--cream-3); }
+.lawn-split__lbl.is-green { color: #9ab87e; font-weight: 600; }
+.lawn-bar[data-level="0"] .lawn-split__lbl.is-green { color: var(--cream-4); font-weight: 500; }
+.lawn-split__bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  border: 1px solid var(--rule-2);
+  border-radius: var(--rad);
+  overflow: hidden;
+  background: var(--coal);
+}
+.lawn-split__house {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(239, 234, 224, 0.08) 0 3px,
+    rgba(239, 234, 224, 0.02) 3px 7px
+  );
+  transition: width 0.35s var(--ease);
+}
+.lawn-split__green {
+  display: block;
+  height: 100%;
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(135, 166, 108, 0.58) 0 3px,
+    rgba(135, 166, 108, 0.30) 3px 6px
+  );
+  border-left: 1.5px solid #9ab87e;
+  transition: width 0.35s var(--ease), border-color 0.25s;
+}
+.lawn-bar[data-level="0"] .lawn-split__green { border-left: 0; }
 
 /* Vastu segmented matrix (Home + Studio Vastu tab) */
 .vastu-bar__seg label { border-right: 1px solid var(--rule); }
@@ -429,8 +587,34 @@ body[data-phase="review"] .bar {
   box-shadow: none !important;
 }
 
-/* Amenity chips + unit switch: crisp 2px architectural tags */
+/* Amenity chips (3x2 architectural grid) + unit switch */
 .toggles { gap: 6px; }
+.toggles--grid {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+}
+.toggles--grid .amenity-chip { display: flex; width: 100%; }
+.toggles--grid .amenity-chip span {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 11px;
+}
+.toggles--grid .amenity-chip span::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--rule-2);
+  transition: background-color 0.2s;
+}
+.toggles--grid .amenity-chip.is-checked span::after,
+.toggles--grid .amenity-chip input:checked + span::after {
+  background: var(--ink);
+}
 .amenity-chip span {
   padding: 7px 13px;
   border-radius: var(--rad) !important;
@@ -459,9 +643,9 @@ body[data-phase="review"] .bar {
   padding: 5px 11px;
 }
 
-/* Matte Drafting Rulers (Lawn & Vastu) — zero glow */
+/* Pixel-Locked Architectural Drafting Rulers (Lawn & Vastu) — zero glow */
 .vastu-emblem[data-level="4"] { filter: none !important; }
-.vastu-bar__rail { margin: 0; height: 10px; }
+.vastu-bar__rail { margin: 0; height: 12px; }
 .vastu-bar__fill { background: var(--brass) !important; height: 1.5px; }
 .vastu-bar__gem {
   width: 7px;
@@ -470,32 +654,98 @@ body[data-phase="review"] .bar {
   border: 1px solid var(--cream);
   box-shadow: none !important;
 }
+
+.lawn-meter {
+  position: relative;
+  width: 100%;
+  height: 18px;
+  padding: 0 !important;
+  display: block !important;
+}
+.lawn-meter__rail {
+  position: relative;
+  height: 18px;
+  width: 100%;
+  pointer-events: none;
+}
+.lawn-meter__track {
+  position: absolute;
+  left: 8.3333%;
+  right: 8.3333%;
+  top: 50%;
+  height: 1px;
+  transform: translateY(-50%);
+  background: rgba(var(--c-rgb), 0.16);
+}
 .lawn-meter__fill {
-  background: var(--brass) !important;
+  position: absolute;
+  left: 8.3333%;
+  top: 50%;
   height: 1.5px;
+  width: 0%;
+  transform: translateY(-50%);
+  background: #87a66c !important;
+  transition: width 0.28s var(--ease);
 }
-.lawn-bar input[type="range"].lawn-meter__input::-webkit-slider-thumb {
-  width: 11px;
-  height: 11px;
-  margin-top: -4.5px;
-  border-radius: 1px;
-  transform: rotate(45deg);
-  background: var(--brass);
+.lawn-meter__stops {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+}
+.lawn-meter__stops i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(var(--c-rgb), 0.28);
+}
+.lawn-meter__half {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 8.3333%;
+  right: 8.3333%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  justify-items: center;
+}
+.lawn-meter__half i {
+  width: 1px;
+  height: 5px;
+  background: rgba(var(--c-rgb), 0.16);
+}
+.lawn-meter__gem {
+  position: absolute;
+  top: 50%;
+  left: 8.3333%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%) rotate(45deg);
+  background: #87a66c;
   border: 1px solid var(--cream);
-  box-shadow: none !important;
+  transition: left 0.28s var(--ease), background-color 0.25s;
 }
-.lawn-bar[data-level="0"] input[type="range"].lawn-meter__input::-webkit-slider-thumb {
+.lawn-bar[data-level="0"] .lawn-meter__gem {
   background: var(--cream);
   border-color: var(--cream);
 }
-.lawn-bar input[type="range"].lawn-meter__input::-moz-range-thumb {
-  width: 11px;
-  height: 11px;
-  border-radius: 1px;
-  transform: rotate(45deg);
-  background: var(--brass);
-  border: 1px solid var(--cream);
-  box-shadow: none !important;
+/* Invisible interactive native range aligned exactly over 8.3333% .. 91.6667% */
+.lawn-meter__input {
+  position: absolute !important;
+  left: 8.3333% !important;
+  width: 83.3333% !important;
+  top: 0 !important;
+  height: 18px !important;
+  opacity: 0 !important;
+  cursor: pointer;
+  z-index: 3;
+}
+.lawn-meter:focus-within .lawn-meter__gem {
+  outline: 1px solid var(--cream);
+  outline-offset: 2px;
 }
 
 /* Road-Facing Compass: matte technical drafting instrument */

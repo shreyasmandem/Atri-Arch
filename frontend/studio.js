@@ -241,22 +241,43 @@ function renderBrief() {
   // The lawn asked for, in the plot's own unit.
   const lawn = (+v("lawn_share") || 0) / 100;
   const lawnPct = Math.round(lawn * 100);
-  const lawnSize = Math.round(rw * rd * lawn).toLocaleString();
+  const builtPct = Math.max(0, 100 - lawnPct);
+  const totalPlotArea = rw * rd;
+  const lawnSize = Math.round(totalPlotArea * lawn).toLocaleString();
+  const builtSize = Math.round(totalPlotArea * (1 - lawn)).toLocaleString();
   const lawnUnit = unit === "ft" ? "sq ft" : "m²";
   const lawnLvl = lawnPct === 0 ? 0 : lawnPct <= 10 ? 1 : lawnPct <= 25 ? 2 : 3;
-  const lbar = $("lawn-bar"), lemb = $("lawn-emblem"), lfill = $("lawn-fill");
+  const lbar = $("lawn-bar"), lemb = $("lawn-emblem"), lfill = $("lawn-fill"), lgem = $("lawn-gem");
   if (lbar) lbar.dataset.level = String(lawnLvl);
   if (lemb) lemb.dataset.level = String(lawnLvl);
-  if (lfill) lfill.style.width = `${Math.min(100, (lawnPct / 50) * 100)}%`;
+  // Align fill & diamond gem pixel-for-pixel with the 6-column linear matrix (centers 8.333% .. 91.667%)
+  const lawnFrac = Math.min(1, Math.max(0, lawnPct / 50));
+  if (lfill) lfill.style.width = `${(lawnFrac * 83.3333).toFixed(3)}%`;
+  if (lgem) lgem.style.left = `${(8.3333 + lawnFrac * 83.3333).toFixed(3)}%`;
+  // Morph miniature plot SVG emblem proportionally (inner plot height = 18 units: y 7..25)
+  const grassH = Math.round(18 * lawn * 10) / 10;
+  const houseH = Math.max(7, Math.round((18 - grassH - (grassH > 0 ? 1.5 : 0)) * 10) / 10);
+  const embHouse = $("lawn-emblem-house"), embBar = $("lawn-emblem-bar");
+  if (embHouse) embHouse.setAttribute("height", String(houseH));
+  if (embBar) {
+    embBar.setAttribute("y", String(Math.round((25 - grassH) * 10) / 10));
+    embBar.setAttribute("height", String(grassH));
+  }
+  // Sync live architectural Plot-Allocation proportion bar
+  const sh = $("lawn-split-house"), sg = $("lawn-split-green");
+  if (sh) sh.style.width = `${builtPct}%`;
+  if (sg) sg.style.width = `${lawnPct}%`;
+  setText("lawn-split-house-lbl", `Built & Setbacks · ${builtPct}% (${builtSize} ${lawnUnit})`);
+  setText("lawn-split-green-lbl", lawnPct === 0 ? "No lawn" : `Lawn · ${lawnPct}% (${lawnSize} ${lawnUnit})`);
   setText("lawn-emblem-word", lawnPct === 0 ? "0% · Paved"
     : lawnPct <= 10 ? `${lawnPct}% · Compact`
     : lawnPct <= 25 ? `${lawnPct}% · Garden`
     : `${lawnPct}% · Estate`);
   setText("lawn-words", !lawn
-    ? "0% — No lawn (clean paved setbacks and walks around the house)"
+    ? "0% — Full house footprint with clean paved setbacks (drag ruler for 5% steps)"
     : lawn <= 0.12
-      ? `${lawnPct}% — Small lawn (about ${lawnSize} ${lawnUnit}) at the back, paved apron around the house`
-      : `${lawnPct}% of the plot kept as lawn, about ${lawnSize} ${lawnUnit}`);
+      ? `${lawnPct}% — Compact lawn (~${lawnSize} ${lawnUnit}) at the rear with paved walks around the house`
+      : `${lawnPct}% of plot dedicated to green lawn (~${lawnSize} ${lawnUnit}) · drag ruler for 5% steps`);
   setText("stance-note", stance[2]);
   const STYLE_NOTES = {
     tropical_modern: "Garden-flank Living–Dining gallery, shaded front Sit-out Verandah, upper Terrace Balcony, wide 1.22× glazing & 3.25 m ceilings with timber roof pergola.",

@@ -10,7 +10,7 @@
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 <link rel="stylesheet" href="rabbit.css?v=r84">
-<link rel="stylesheet" href="atelier.css?v=a2">
+<link rel="stylesheet" href="atelier.css?v=a3">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -60,6 +60,7 @@
   <div class="compose__pair">
   <div class="compose__title">
     <div class="hero3d" id="hero3d" aria-hidden="true"></div>
+    <p class="hero-eyebrow" aria-hidden="true"><i></i>Architectural Brief · Live Massing</p>
     <h1 class="headline" id="headline">
       <span class="headline__soft">A home on</span>
       <span class="headline__hard" id="hl-plot">12 × 18 m</span>
@@ -68,6 +69,7 @@
     </h1>
 
     <figure class="plotfig" aria-label="The plot, drawn to scale">
+      <span class="plotfig__tag" aria-hidden="true">Site Plan · Scale</span>
       <svg id="plot-svg" viewBox="0 0 420 340" role="img" aria-labelledby="plot-cap"></svg>
       <figcaption id="plot-cap">Plot, setbacks and road, drawn to scale from the brief.</figcaption>
     </figure>
@@ -115,10 +117,12 @@
 
         <div class="row">
           <span class="row__k">Plot</span>
-          <div class="row__v row__v--pair">
-            <label class="num"><input type="number" id="inp-plot-width" name="plot_width" value="40" min="3" max="660" step="0.5" aria-label="Plot width, east to west"><i>wide</i></label>
-            <span class="times" aria-hidden="true">×</span>
-            <label class="num"><input type="number" id="inp-plot-depth" name="plot_depth" value="60" min="3" max="660" step="0.5" aria-label="Plot depth, north to south"><i>deep</i></label>
+          <div class="row__v row__v--plot">
+            <div class="plot-dims">
+              <label class="num"><input type="number" id="inp-plot-width" name="plot_width" value="40" min="3" max="660" step="0.5" aria-label="Plot width, east to west"><i>wide</i></label>
+              <span class="times" aria-hidden="true">×</span>
+              <label class="num"><input type="number" id="inp-plot-depth" name="plot_depth" value="60" min="3" max="660" step="0.5" aria-label="Plot depth, north to south"><i>deep</i></label>
+            </div>
             <span class="unit" role="radiogroup" aria-label="Plot measured in"><label><input type="radio" name="plot_unit" value="ft" checked><span>ft</span></label><label><input type="radio" name="plot_unit" value="m"><span>m</span></label></span>
           </div>
         </div>
@@ -129,14 +133,14 @@
             <div class="rose compass" id="direction-grid" role="radiogroup" aria-labelledby="k-road">
               <svg class="compass__svg" viewBox="0 0 156 156" aria-hidden="true">
                 <circle class="compass__ring" cx="78" cy="78" r="72" />
-                <circle class="compass__inner" cx="78" cy="78" r="50" />
-                <line class="compass__axis" x1="78" y1="20" x2="78" y2="136" />
-                <line class="compass__axis" x1="20" y1="78" x2="136" y2="78" />
+                <circle class="compass__inner" cx="78" cy="78" r="46" />
+                <line class="compass__axis" x1="78" y1="24" x2="78" y2="132" />
+                <line class="compass__axis" x1="24" y1="78" x2="132" y2="78" />
                 <g class="compass__ticks" id="compass-ticks"></g>
                 <g class="compass__needle" id="compass-needle">
-                  <polygon class="compass__ptr" points="78,24 72.5,78 83.5,78" />
-                  <polygon class="compass__tail" points="78,128 74.5,78 81.5,78" />
-                  <circle class="compass__tip" cx="78" cy="24" r="3" />
+                  <polygon class="compass__ptr" points="78,32 73.5,78 82.5,78" />
+                  <polygon class="compass__tail" points="78,122 75,78 81,78" />
+                  <circle class="compass__tip" cx="78" cy="32" r="2.2" />
                 </g>
                 <circle class="compass__cap" cx="78" cy="78" r="19" />
               </svg>
@@ -173,16 +177,16 @@
 
         <div class="row">
           <span class="row__k">Layout</span>
-          <div class="row__v row__v--pair">
-            <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer bedroom">−</button><input type="number" name="bedrooms" id="inp-bedrooms" value="4" min="1" max="8" aria-label="Bedrooms"><button type="button" class="step" data-step="1" aria-label="One more bedroom">+</button><i>bedrooms</i></label>
-            <label class="num num--step"><button type="button" class="step" data-step="-1" aria-label="One fewer bathroom">−</button><input type="number" name="bathrooms" id="inp-bathrooms" value="4" min="1" max="8" aria-label="Bathrooms"><button type="button" class="step" data-step="1" aria-label="One more bathroom">+</button><i>bathrooms</i></label>
+          <div class="row__v row__v--counters">
+            <label class="num num--step counter-card"><button type="button" class="step" data-step="-1" aria-label="One fewer bedroom">−</button><span class="counter-card__val"><input type="number" name="bedrooms" id="inp-bedrooms" value="4" min="1" max="8" aria-label="Bedrooms"><i>bedrooms</i></span><button type="button" class="step" data-step="1" aria-label="One more bedroom">+</button></label>
+            <label class="num num--step counter-card"><button type="button" class="step" data-step="-1" aria-label="One fewer bathroom">−</button><span class="counter-card__val"><input type="number" name="bathrooms" id="inp-bathrooms" value="4" min="1" max="8" aria-label="Bathrooms"><i>bathrooms</i></span><button type="button" class="step" data-step="1" aria-label="One more bathroom">+</button></label>
           </div>
         </div>
 
         <div class="row">
           <span class="row__k">Spaces</span>
           <div class="row__v">
-            <div class="toggles">
+            <div class="toggles toggles--grid">
               <label class="amenity-chip is-checked"><input type="checkbox" name="amenity_pooja" value="1" checked><span>Pooja</span></label>
               <label class="amenity-chip is-checked"><input type="checkbox" name="amenity_dining" value="1" checked><span>Dining</span></label>
               <label class="amenity-chip"><input type="checkbox" name="amenity_study" value="1"><span>Study</span></label>
@@ -199,31 +203,42 @@
           <h2 class="spec__h" id="g-out">Lawn &amp; Pool</h2>
           <div class="lawn-emblem" id="lawn-emblem" data-level="0" aria-hidden="true">
             <svg viewBox="0 0 32 32">
-              <rect class="le__frame" x="5" y="5" width="22" height="22" rx="2" />
-              <rect class="le__plot" x="8.5" y="8.5" width="15" height="9" />
-              <rect class="le__grass" id="lawn-emblem-bar" x="8.5" y="19.5" width="15" height="4" />
+              <rect class="le__frame" x="5" y="4" width="22" height="24" rx="1" />
+              <rect class="le__plot" id="lawn-emblem-house" x="8" y="7" width="16" height="18" />
+              <rect class="le__grass" id="lawn-emblem-bar" x="8" y="25" width="16" height="0" />
             </svg>
             <span class="le__word" id="lawn-emblem-word">0% · Paved</span>
           </div>
         </div>
         <div class="row row--stack">
           <div class="lawn-bar" id="lawn-bar" data-level="0">
+            <div class="lawn-split" id="lawn-split" aria-hidden="true">
+              <div class="lawn-split__meta">
+                <span class="lawn-split__lbl" id="lawn-split-house-lbl">Built &amp; Setbacks · 100%</span>
+                <span class="lawn-split__lbl is-green" id="lawn-split-green-lbl">No lawn</span>
+              </div>
+              <div class="lawn-split__bar">
+                <span class="lawn-split__house" id="lawn-split-house" style="width:100%"></span>
+                <span class="lawn-split__green" id="lawn-split-green" style="width:0%"></span>
+              </div>
+            </div>
             <div class="lawn-pills" id="lawn-pills" role="group" aria-label="Lawn percentage presets">
               <button type="button" class="qpill is-on" data-lawn="0">0%</button>
-              <button type="button" class="qpill" data-lawn="5">5%</button>
               <button type="button" class="qpill" data-lawn="10">10%</button>
               <button type="button" class="qpill" data-lawn="20">20%</button>
               <button type="button" class="qpill" data-lawn="30">30%</button>
+              <button type="button" class="qpill" data-lawn="40">40%</button>
+              <button type="button" class="qpill" data-lawn="50">50%</button>
             </div>
             <div class="lawn-meter">
               <div class="lawn-meter__rail" aria-hidden="true">
                 <span class="lawn-meter__track"></span>
                 <span class="lawn-meter__fill" id="lawn-fill"></span>
+                <span class="lawn-meter__stops"><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="lawn-meter__half"><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="lawn-meter__gem" id="lawn-gem"></span>
               </div>
-              <input type="range" class="stance lawn-meter__input" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-label="Lawn percentage of plot" aria-describedby="lawn-words">
-              <div class="lawn-meter__ticks" aria-hidden="true">
-                <span>0%</span><span>10%</span><span>20%</span><span>30%</span><span>40%</span><span>50%</span>
-              </div>
+              <input type="range" class="stance lawn-meter__input" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-label="Lawn percentage of plot (5% steps)" aria-describedby="lawn-words">
             </div>
           </div>
           <span class="row__note" id="lawn-words" aria-live="polite">0% — No lawn (clean paved setbacks and walks around the house)</span>
@@ -597,6 +612,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r114" type="module"></script>
+<script src="studio.js?v=r115" type="module"></script>
 </body>
 </html>
