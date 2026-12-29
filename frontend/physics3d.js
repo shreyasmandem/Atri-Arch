@@ -55,37 +55,49 @@ function contactShadowTexture() {
  * Prevents furniture from clipping through room walls or overlapping neighbors
  * while sliding cleanly along surfaces.
  */
-export function solveFurniturePhysics(roomBox, items, movingUid, targetX, targetY) {
+export function solveFurniturePhysics(roomBox, items, movingUid, targetX, targetY, opts = {}) {
   if (!roomBox) return { x: targetX, y: targetY, collided: false };
   const self = items.find((i) => i.uid === movingUid);
   if (!self) return { x: targetX, y: targetY, collided: false };
 
-  const rot = (((Number(self.rotation_deg) || 0) % 360) + 360) % 360;
-  const swap = rot === 90 || rot === 270;
-  const hw = (swap ? self.depth : self.width) * 0.5;
-  const hd = (swap ? self.width : self.depth) * 0.5;
-  const wallPad = 0.04;
+  const halfExtents = (it) => {
+    const rot = (((Number(it.rotation_deg ?? it.rotation) || 0) % 360) + 360) % 360;
+    const swap = rot === 90 || rot === 270;
+    const w = Number(it.width ?? it.w) || 0.6;
+    const d = Number(it.depth ?? it.d) || 0.6;
+    let hw = (swap ? d : w) * 0.5;
+    let hd = (swap ? w : d) * 0.5;
+    const iid = String(it.item_id || "");
+    if (iid === "dining_round") {
+      hw += 0.52;
+      hd += 0.52;
+    } else if (iid.startsWith("dining")) {
+      if (swap) hw += 0.54;
+      else hd += 0.54;
+    }
+    return { hw, hd };
+  };
+
+  const { hw, hd } = halfExtents(self);
+  const wallPad = Number.isFinite(opts.wallPad) ? opts.wallPad : 0.13;
 
   let x = targetX;
   let y = targetY;
   let collided = false;
 
-  // Ignore floor rugs / ceiling fixtures for horizontal solid collisions
-  const isSolid = (it) => !/^(rug|carpet|chandelier|pendant|ceiling|wall_art|mirror|curtain|blind)/.test(String(it.item_id || ""));
+  // Ignore floor rugs / ceiling fixtures / wall-mounted decor for horizontal floor collisions
+  const isSolid = (it) => !/^(rug|carpet|chandelier|pendant|ceiling|wall_art|mirror|curtain|blind|ac_|tv_wall|wall_shelf)/.test(String(it.item_id || ""));
 
   if (isSolid(self)) {
-    // Iterative impulse separation against solid room neighbours (4 solver passes)
-    for (let pass = 0; pass < 4; pass++) {
+    // Iterative impulse separation against solid room neighbours (5 solver passes)
+    for (let pass = 0; pass < 5; pass++) {
       for (const other of items) {
         if (other.uid === movingUid || !isSolid(other)) continue;
-        const oRot = (((Number(other.rotation_deg) || 0) % 360) + 360) % 360;
-        const oSwap = oRot === 90 || oRot === 270;
-        const ohw = (oSwap ? other.depth : other.width) * 0.5;
-        const ohd = (oSwap ? other.width : other.depth) * 0.5;
+        const { hw: ohw, hd: ohd } = halfExtents(other);
         const dx = x - other.x;
         const dy = y - other.y;
-        const penX = (hw + ohw + 0.03) - Math.abs(dx);
-        const penY = (hd + ohd + 0.03) - Math.abs(dy);
+        const penX = (hw + ohw + 0.025) - Math.abs(dx);
+        const penY = (hd + ohd + 0.025) - Math.abs(dy);
         if (penX > 0 && penY > 0) {
           collided = true;
           if (penX < penY) {
@@ -95,7 +107,7 @@ export function solveFurniturePhysics(roomBox, items, movingUid, targetX, target
           }
         }
       }
-      // Clamp firmly inside solid room walls
+      // Clamp firmly inside clear interior walls
       const minX = roomBox.min_x + hw + wallPad;
       const maxX = roomBox.max_x - hw - wallPad;
       const minY = roomBox.min_y + hd + wallPad;
@@ -110,11 +122,11 @@ export function solveFurniturePhysics(roomBox, items, movingUid, targetX, target
       }
     }
   } else {
-    x = Math.max(roomBox.min_x + 0.2, Math.min(roomBox.max_x - 0.2, x));
-    y = Math.max(roomBox.min_y + 0.2, Math.min(roomBox.max_y - 0.2, y));
+    x = Math.max(roomBox.min_x + 0.18, Math.min(roomBox.max_x - 0.18, x));
+    y = Math.max(roomBox.min_y + 0.18, Math.min(roomBox.max_y - 0.18, y));
   }
 
-  return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100, collided };
+  return { x: Math.round(x * 1000) / 1000, y: Math.round(y * 1000) / 1000, collided };
 }
 
 export class AtriPhysics {

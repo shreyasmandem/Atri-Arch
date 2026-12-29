@@ -147,10 +147,10 @@ CATALOGUE: dict[RoomType, list[FurnitureItem]] = {
         _i("counter_run", "Base counter run", 3.0, 0.6, 0.9, Placement.COUNTER_RUN,
            front_clearance=1.05, cost=0, essential=True,
            notes="Priced in the modular kitchen package, not per item."),
-        _i("tall_unit", "Tall unit / larder", 0.6, 0.6, 2.1, Placement.CORNER,
-           front_clearance=0.9, cost=42_000),
         _i("fridge", "Refrigerator", 0.7, 0.7, 1.8, Placement.AGAINST_WALL,
            front_clearance=0.9, cost=38_000, essential=True),
+        _i("tall_unit", "Tall unit / larder", 0.6, 0.6, 2.1, Placement.CORNER,
+           front_clearance=0.9, cost=42_000),
     ],
     RoomType.STUDY: [
         _i("desk_l", "Work desk", 1.5, 0.7, 0.75, Placement.AGAINST_WALL,

@@ -1862,7 +1862,19 @@ def _mat_for(b: Builder, base_key: str, tag: str | None, custom_hex: str | None 
     return base_key
 
 
-def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str | None = None, ceil_h: float = 2.85) -> None:
+def _furniture(
+    b: Builder,
+    item: Any,
+    base: float,
+    node: str,
+    *,
+    room_tag: str | None = None,
+    ceil_h: float = 2.85,
+    inner_box: BoundingBox | None = None,
+    door_boxes: tuple[BoundingBox, ...] | list[BoundingBox] = (),
+    win_openings: tuple[tuple[Vec2, Vec2, Any, float, float], ...] | list[tuple[Vec2, Vec2, Any, float, float]] = (),
+    other_fps: tuple[BoundingBox, ...] | list[BoundingBox] = (),
+) -> None:
     """One catalogue item as a recognisable 3D piece, in the item's local frame."""
     if isinstance(item, dict):
         iid = str(item["item_id"])
@@ -1891,6 +1903,107 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
         x = cx + lx * math.cos(rot) - lz * math.sin(rot)
         z = cz - (lx * math.sin(rot) + lz * math.cos(rot))
         return x, z
+
+    def _box_hits(a: BoundingBox, o: BoundingBox, tol: float = 0.01) -> bool:
+        return not (
+            a.max_x <= o.min_x + tol
+            or o.max_x <= a.min_x + tol
+            or a.max_y <= o.min_y + tol
+            or o.max_y <= a.min_y + tol
+        )
+
+    def _chair_clear(wx: float, wz: float, half_sz: float) -> bool:
+        py = -wz
+        cb = BoundingBox(wx - half_sz, py - half_sz, wx + half_sz, py + half_sz)
+        if inner_box is not None:
+            if (
+                cb.min_x < inner_box.min_x - 0.015
+                or cb.max_x > inner_box.max_x + 0.015
+                or cb.min_y < inner_box.min_y - 0.015
+                or cb.max_y > inner_box.max_y + 0.015
+            ):
+                return False
+        if any(_box_hits(cb, dz, tol=0.01) for dz in door_boxes):
+            return False
+        if any(_box_hits(cb, ofp, tol=0.01) for ofp in other_fps):
+            return False
+        return True
+
+    def _counter_window_spans(y_cutoff: float = 2.22) -> list[tuple[float, float]]:
+        """Project room windows sitting behind the counter's back edge (v=0) into local u in [-w/2, w/2]."""
+        if not win_openings:
+            return []
+        bx0, bz0 = to_world(-w / 2, 0.0, 0.0)
+        bx1, bz1 = to_world(w / 2, 0.0, 0.0)
+        p0 = Vec2(bx0, -bz0)
+        p1 = Vec2(bx1, -bz1)
+        seg = p1 - p0
+        slen = seg.length
+        if slen < 0.2:
+            return []
+        uvec = seg.normalised()
+        nvec = Vec2(-uvec.y, uvec.x)
+        spans: list[tuple[float, float]] = []
+        for wa, wb, _f, sill, head in win_openings:
+            if sill >= y_cutoff or head <= 0.92:
+                continue
+            da = abs((wa - p0).dot(nvec))
+            db = abs((wb - p0).dot(nvec))
+            if max(da, db) > 0.42:
+                continue
+            ta = (wa - p0).dot(uvec) - w / 2
+            tb = (wb - p0).dot(uvec) - w / 2
+            lo, hi = max(-w / 2, min(ta, tb) - 0.06), min(w / 2, max(ta, tb) + 0.06)
+            if hi - lo > 0.08:
+                spans.append((lo, hi))
+        if not spans:
+            return []
+        spans.sort()
+        merged = [spans[0]]
+        for lo, hi in spans[1:]:
+            if lo <= merged[-1][1] + 0.05:
+                merged[-1] = (merged[-1][0], max(merged[-1][1], hi))
+            else:
+                merged.append((lo, hi))
+        return merged
+
+    def _back_window_min_sill(y_cutoff: float = 2.60) -> float | None:
+        """Lowest sill height of any glazed opening directly behind this item's back edge (v=0)."""
+        if not win_openings:
+            return None
+        bx0, bz0 = to_world(-w / 2, 0.0, 0.0)
+        bx1, bz1 = to_world(w / 2, 0.0, 0.0)
+        p0 = Vec2(bx0, -bz0)
+        p1 = Vec2(bx1, -bz1)
+        seg = p1 - p0
+        if seg.length < 0.15:
+            return None
+        uvec = seg.normalised()
+        nvec = Vec2(-uvec.y, uvec.x)
+        min_sill: float | None = None
+        for wa, wb, _f, sill, head in win_openings:
+            if sill >= y_cutoff or head <= 0.40:
+                continue
+            da = abs((wa - p0).dot(nvec))
+            db = abs((wb - p0).dot(nvec))
+            if max(da, db) > 0.45:
+                continue
+            ta = (wa - p0).dot(uvec) - w / 2
+            tb = (wb - p0).dot(uvec) - w / 2
+            lo, hi = max(-w / 2, min(ta, tb) - 0.04), min(w / 2, max(ta, tb) + 0.04)
+            if hi - lo > 0.06:
+                min_sill = sill if min_sill is None else min(min_sill, sill)
+        return min_sill
+    def _solid_counter_spans(win_spans: list[tuple[float, float]]) -> list[tuple[float, float]]:
+        cur = -w / 2
+        out_s: list[tuple[float, float]] = []
+        for lo, hi in win_spans:
+            if lo - cur >= 0.26:
+                out_s.append((cur, lo))
+            cur = max(cur, hi)
+        if w / 2 - cur >= 0.26:
+            out_s.append((cur, w / 2))
+        return out_s
 
     def part(mk: str, u: float, v: float, y0: float, sw: float, sd: float, sh: float) -> None:
         """A box at (u across, v front-to-back from the back edge) in the item's frame."""
@@ -1938,10 +2051,11 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             part("ceramic", u, 0.14, 0.56, w / 2 - 0.14, 0.36, 0.13)
         part("accent", 0, d * 0.62, 0.56, w - 0.04, d * 0.3, 0.035)
     elif iid.startswith("bed"):
-        if stamp("bed_luxury", w, max(h, 1.24), d):
+        win_sill = _back_window_min_sill(1.40)
+        bed_h = min(max(h, 1.24), max(0.76, win_sill - 0.04)) if (win_sill is not None and win_sill >= 0.78) else max(h, 1.24)
+        if stamp("bed_luxury", w, bed_h, d):
             return
         # Fallback procedural bed if Blender asset missing
-        hb_h = max(h, 1.18)
         part("joinery", 0, 0.04, 0.0, w - 0.08, d - 0.08, 0.14)
         part("joinery", 0, 0.02, 0.14, w + 0.02, d - 0.02, 0.18)
         part("linen", 0, 0.08, 0.32, w - 0.06, d - 0.10, 0.23)
@@ -2002,10 +2116,11 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
         if stamp("dining_round", rad * 2, 0.92, rad * 2):
             for k in range(4):
                 ang = k * math.pi / 2 + math.pi / 4
-                r_ch = rad + 0.30
-                x, z = cx + math.cos(ang) * r_ch, cz - math.sin(ang) * r_ch
-                # Point chair front (+Y) inward toward table centre (-cos(ang), -sin(ang))
-                _stamp(b, node, "dining_chair", (x, base, z), (0.48, 0.84, 0.48), math.atan2(math.cos(ang), -math.sin(ang)), _mat_slot)
+                for r_try in (rad + 0.30, rad + 0.23):
+                    x, z = cx + math.cos(ang) * r_try, cz - math.sin(ang) * r_try
+                    if _chair_clear(x, z, 0.22):
+                        _stamp(b, node, "dining_chair", (x, base, z), (0.46, 0.84, 0.46), math.atan2(math.cos(ang), -math.sin(ang)), _mat_slot)
+                        break
             return
         cyl("counter", 0, d / 2, 0.72, rad, 0.045, 22)
         cyl("joinery", 0, d / 2, 0.0, 0.18, 0.72, 14)
@@ -2014,13 +2129,17 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             seats = max(2, min(4, int(w / 0.58)))
             for k in range(seats):
                 u = -w / 2 + w * (k + 0.5) / seats
-                stamp("dining_chair", 0.48, 0.84, 0.48, u=u, v=-0.32, drot=0.0)
-                stamp("dining_chair", 0.48, 0.84, 0.48, u=u, v=d + 0.32, drot=math.pi)
+                for v_pair, drot in (((-0.30, -0.22), 0.0), ((d + 0.30, d + 0.22), math.pi)):
+                    for v_try in v_pair:
+                        wx, wz = to_world(u, v_try, 0.0)
+                        if _chair_clear(wx, wz, 0.22):
+                            stamp("dining_chair", 0.46, 0.84, 0.46, u=u, v=v_try, drot=drot)
+                            break
             return
         part("counter" if w >= 1.4 else "joinery", 0, 0, 0.72, w, d, 0.05)
     elif iid == "tv_unit_modern" or iid.startswith(("tv_unit", "family_tv", "media", "screen_wall")):
         panel_h = max(h, 2.05) if iid == "screen_wall" else min(2.05, max(1.85, ceil_h - 0.55))
-        if stamp("tv_console", w, panel_h, max(d, 0.44)):
+        if stamp("tv_console", w, panel_h, d):
             return
         part("joinery", 0, 0.04, 0.22, w, d - 0.04, 0.34)
         part("screen", 0, 0.06, 0.92, min(1.5, w * 0.68), 0.04, 0.85)
@@ -2088,29 +2207,51 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
     elif iid == "counter_l":
         # Bespoke modular L-kitchen: plinth, dado marble backsplash, under-cabinet LED glow,
         # recessed sink + Blender gooseneck brass faucet, 4-burner hob & angled chimney hood
+        win_spans = _counter_window_spans()
+        solid_spans = _solid_counter_spans(win_spans) if win_spans else [(-w / 2, w / 2)]
         part("metal", 0, 0.04, 0.0, w - 0.04, 0.56, 0.09)
         part("joinery", 0, 0, 0.09, w, 0.60, 0.77)
-        part("counter", 0, 0, 0.86, w + 0.02, 0.64, 0.045)
-        part("counter", 0, 0, 0.905, w, 0.028, 0.60)
-        part("light", 0, 0.06, 1.47, w - 0.12, 0.03, 0.02)
-        part("joinery", 0, 0, 1.50, w, 0.36, 0.72)
+        part("counter", 0, 0, 0.86, w, 0.62, 0.045)
+        for s0, s1 in solid_spans:
+            sw_s = s1 - s0
+            su_c = (s0 + s1) / 2
+            part("counter", su_c, 0, 0.905, sw_s, 0.028, 0.60)
+            if sw_s >= 0.36:
+                part("light", su_c, 0.06, 1.47, sw_s - 0.10, 0.03, 0.02)
+                part("joinery", su_c, 0, 1.50, sw_s, 0.36, 0.72)
         cn = max(3, int(w / 0.58))
         for k in range(cn):
             cu = -w / 2 + (k + 0.5) * (w / cn)
             part("brass", cu, 0.60, 0.80, (w / cn) - 0.08, 0.015, 0.016)
         part("metal", w / 2 - 0.30, 0.60, 0.0, 0.54, d - 0.64, 0.09)
         part("joinery", w / 2 - 0.31, 0.60, 0.09, 0.62, d - 0.60, 0.77)
-        part("counter", w / 2 - 0.31, 0.60, 0.86, 0.64, d - 0.58, 0.045)
-        part("metal", -w / 4, 0.14, 0.90, 0.62, 0.44, 0.02)
-        if not stamp("faucet_gooseneck", 0.22, 0.36, 0.24, u=-w / 4, v=0.14, y0=0.905):
-            cyl("brass", -w / 4, 0.10, 0.92, 0.018, 0.30, 8)
-            part("brass", -w / 4, 0.10, 1.20, 0.03, 0.16, 0.028)
-        part("appliance", w / 5, 0.12, 0.905, 0.58, 0.44, 0.018)
-        for bx in (-0.14, 0.14):
-            for bz in (0.24, 0.42):
-                cyl("brass", w / 5 + bx, bz, 0.924, 0.065, 0.014, 12)
-        part("appliance", w / 5, 0.02, 1.62, 0.68, 0.44, 0.08)
-        part("appliance", w / 5, 0.02, 1.70, 0.24, 0.24, 0.56)
+        part("counter", w / 2 - 0.31, 0.60, 0.86, 0.62, d - 0.60, 0.045)
+        # Put sink beneath the window when present, otherwise at -w/4; hob + chimney strictly on a solid wall span!
+        if win_spans:
+            sink_u = max(-w / 2 + 0.35, min(w / 2 - 0.35, (win_spans[0][0] + win_spans[0][1]) / 2))
+        else:
+            sink_u = -w / 4
+        part("metal", sink_u, 0.14, 0.90, min(0.62, w * 0.34), 0.44, 0.02)
+        if not stamp("faucet_gooseneck", 0.22, 0.36, 0.24, u=sink_u, v=0.14, y0=0.905):
+            cyl("brass", sink_u, 0.10, 0.92, 0.018, 0.30, 8)
+            part("brass", sink_u, 0.10, 1.20, 0.03, 0.16, 0.028)
+        hob_span = max(solid_spans, key=lambda sp: sp[1] - sp[0], default=None)
+        if hob_span is not None and (hob_span[1] - hob_span[0]) >= 0.64:
+            hob_u = (hob_span[0] + hob_span[1]) / 2 if win_spans else w / 5
+            hob_u = max(hob_span[0] + 0.33, min(hob_span[1] - 0.33, hob_u))
+            part("appliance", hob_u, 0.12, 0.905, 0.58, 0.44, 0.018)
+            for bx in (-0.14, 0.14):
+                for bz in (0.24, 0.42):
+                    cyl("brass", hob_u + bx, bz, 0.924, 0.065, 0.014, 12)
+            part("appliance", hob_u, 0.02, 1.62, min(0.66, hob_span[1] - hob_span[0] - 0.02), 0.44, 0.08)
+            part("appliance", hob_u, 0.02, 1.70, 0.24, 0.24, 0.56)
+        else:
+            # All-window wall: put induction hob on side opposite sink, omit wall chimney so window stays clear
+            hob_u = max(-w / 2 + 0.35, min(w / 2 - 0.35, w / 4 if sink_u <= 0 else -w / 4))
+            part("appliance", hob_u, 0.12, 0.905, 0.54, 0.42, 0.018)
+            for bx in (-0.12, 0.12):
+                for bz in (0.24, 0.40):
+                    cyl("brass", hob_u + bx, bz, 0.924, 0.06, 0.014, 12)
         # Lived-in countertop props (backyard-pov KITCHEN/PROPS): oak chopping board, espresso unit & spice jars
         part("joinery", 0.02, 0.16, 0.905, 0.34, 0.24, 0.024)
         part("metal", w / 2 - 0.34, 0.72, 0.905, 0.24, 0.28, 0.30)
@@ -2118,38 +2259,62 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
         for sj in (-0.11, 0.0, 0.11):
             cyl("ceramic", -w / 2 + 0.28 + sj, 0.12, 0.905, 0.036, 0.13, 10)
     elif iid.startswith("counter_run"):
-        # Linear modular kitchen with marble dado backsplash, LED under-glow, sink+Blender faucet & hob+chimney
+        # Linear modular kitchen: window-aware upper cabinetry & chimney so kitchen windows NEVER get covered!
+        win_spans = _counter_window_spans()
+        solid_spans = _solid_counter_spans(win_spans) if win_spans else [(-w / 2, w / 2)]
         part("metal", 0, 0.04, 0.0, w - 0.04, d - 0.06, 0.09)
         part("joinery", 0, 0, 0.09, w, d - 0.02, 0.77)
-        part("counter", 0, 0, 0.86, w + 0.02, d + 0.02, 0.045)
-        part("counter", 0, 0, 0.905, w, 0.028, 0.60)
-        part("light", 0, 0.06, 1.47, w - 0.12, 0.03, 0.02)
-        part("joinery", 0, 0, 1.50, w, 0.36, 0.72)
+        part("counter", 0, 0, 0.86, w, d, 0.045)
+        for s0, s1 in solid_spans:
+            sw_s = s1 - s0
+            su_c = (s0 + s1) / 2
+            part("counter", su_c, 0, 0.905, sw_s, 0.028, 0.60)
+            if sw_s >= 0.36:
+                part("light", su_c, 0.06, 1.47, sw_s - 0.10, 0.03, 0.02)
+                part("joinery", su_c, 0, 1.50, sw_s, 0.36, 0.72)
         cn = max(3, int(w / 0.60))
         for k in range(cn):
             cu = -w / 2 + (k + 0.5) * (w / cn)
             part("brass", cu, d - 0.015, 0.80, (w / cn) - 0.08, 0.015, 0.016)
-        part("metal", -w / 4, 0.15, 0.90, 0.62, 0.44, 0.02)
-        if not stamp("faucet_gooseneck", 0.22, 0.36, 0.24, u=-w / 4, v=0.15, y0=0.905):
-            cyl("brass", -w / 4, 0.11, 0.92, 0.018, 0.30, 8)
-            part("brass", -w / 4, 0.11, 1.20, 0.03, 0.16, 0.028)
-        part("appliance", w / 4, 0.12, 0.905, 0.58, 0.44, 0.018)
-        for bx in (-0.14, 0.14):
-            for bz in (0.24, 0.42):
-                cyl("brass", w / 4 + bx, bz, 0.924, 0.065, 0.014, 12)
-        part("appliance", w / 4, 0.02, 1.62, 0.66, 0.44, 0.08)
-        part("appliance", w / 4, 0.02, 1.70, 0.24, 0.24, 0.56)
+        if win_spans:
+            sink_u = max(-w / 2 + 0.34, min(w / 2 - 0.34, (win_spans[0][0] + win_spans[0][1]) / 2))
+        else:
+            sink_u = -w / 4
+        part("metal", sink_u, 0.15, 0.90, min(0.60, w * 0.34), 0.44, 0.02)
+        if not stamp("faucet_gooseneck", 0.22, 0.36, 0.24, u=sink_u, v=0.15, y0=0.905):
+            cyl("brass", sink_u, 0.11, 0.92, 0.018, 0.30, 8)
+            part("brass", sink_u, 0.11, 1.20, 0.03, 0.16, 0.028)
+        hob_span = max(solid_spans, key=lambda sp: sp[1] - sp[0], default=None)
+        if hob_span is not None and (hob_span[1] - hob_span[0]) >= 0.64:
+            hob_u = (hob_span[0] + hob_span[1]) / 2 if win_spans else w / 4
+            hob_u = max(hob_span[0] + 0.33, min(hob_span[1] - 0.33, hob_u))
+            part("appliance", hob_u, 0.12, 0.905, 0.58, 0.44, 0.018)
+            for bx in (-0.14, 0.14):
+                for bz in (0.24, 0.42):
+                    cyl("brass", hob_u + bx, bz, 0.924, 0.065, 0.014, 12)
+            part("appliance", hob_u, 0.02, 1.62, min(0.66, hob_span[1] - hob_span[0] - 0.02), 0.44, 0.08)
+            part("appliance", hob_u, 0.02, 1.70, 0.24, 0.24, 0.56)
+        else:
+            hob_u = max(-w / 2 + 0.34, min(w / 2 - 0.34, w / 4 if sink_u <= 0 else -w / 4))
+            part("appliance", hob_u, 0.12, 0.905, 0.54, 0.42, 0.018)
+            for bx in (-0.12, 0.12):
+                for bz in (0.24, 0.40):
+                    cyl("brass", hob_u + bx, bz, 0.924, 0.06, 0.014, 12)
     elif iid == "bar_counter":
-        # Sculptural waterfall stone island + warm under-counter LED strip + Blender brass barstools
+        # Sculptural waterfall stone island + warm under-counter LED strip + collision-checked barstools
         part("joinery", 0, 0.02, 0.0, w - 0.08, d * 0.72, 0.94)
-        part("counter", 0, 0, 0.94, w + 0.04, d, 0.06)
-        part("counter", -w / 2, 0, 0.0, 0.06, d, 0.94)
-        part("counter", w / 2, 0, 0.0, 0.06, d, 0.94)
+        part("counter", 0, 0, 0.94, w, d, 0.06)
+        part("counter", -w / 2 + 0.03, 0, 0.0, 0.06, d, 0.94)
+        part("counter", w / 2 - 0.03, 0, 0.0, 0.06, d, 0.94)
         part("light", 0, d * 0.72, 0.88, w - 0.16, 0.03, 0.03)
         for su in (-w * 0.26, 0.0, w * 0.26):
-            if not stamp("bar_stool", 0.42, 0.92, 0.42, u=su, v=d + 0.22, drot=math.pi):
-                cyl("metal", su, d + 0.18, 0.0, 0.028, 0.68, 8)
-                cyl("uph", su, d + 0.18, 0.68, 0.19, 0.08, 14)
+            for v_try in (d + 0.22, d + 0.16):
+                wx, wz = to_world(su, v_try, 0.0)
+                if _chair_clear(wx, wz, 0.19):
+                    if not stamp("bar_stool", 0.38, 0.92, 0.38, u=su, v=v_try, drot=math.pi):
+                        cyl("metal", su, v_try, 0.0, 0.028, 0.68, 8)
+                        cyl("uph", su, v_try, 0.68, 0.18, 0.08, 14)
+                    break
     elif iid.startswith("fridge"):
         if stamp("fridge_modern", w, h, d):
             return
@@ -2187,7 +2352,7 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             cyl("ceramic", w * 0.22, d * 0.52, 0.76, 0.065, 0.26, 12)
             cyl("leaf", w * 0.22, d * 0.52, 1.02, 0.13, 0.20, 10)
     elif iid.startswith("task_chair"):
-        if stamp("task_chair", max(w, 0.54), max(h, 0.96), max(d, 0.54)):
+        if stamp("task_chair", w, max(h, 0.96), d):
             return
         part("uph", 0, 0.05, 0.42, 0.48, 0.45, 0.08)
         part("uph", 0, 0, 0.5, 0.45, 0.06, 0.5)
@@ -2204,17 +2369,17 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             part("rug", 0, 0, 0.022, w, d, 0.012)
     elif iid in ("plant_tall", "plant_small"):
         ph = max(h, 1.48) if iid == "plant_tall" else max(h, 0.62)
-        pw = max(w, 0.58 if iid == "plant_tall" else 0.38)
+        pw = min(w, d)
         if stamp("plant_fiddle", pw, ph, pw):
             return
         pot_r = min(w, d) * 0.36
         cyl("ceramic", 0, d / 2, 0.04, pot_r, 0.35, 14)
     elif iid == "floor_lamp":
-        if stamp("floor_lamp_arc", max(w, 0.55), max(h, 1.85), max(d, 0.72)):
+        if stamp("floor_lamp_arc", w, max(h, 1.78), d):
             return
-        cyl("metal", 0, d / 2, 0.0, 0.14, 0.03, 12)
-        cyl("metal", 0, d / 2, 0.03, 0.018, h - 0.36, 8)
-        cyl("light", 0, d / 2, h - 0.34, 0.17, 0.28, 14)
+        cyl("metal", 0, d / 2, 0.0, min(w, d) * 0.36, 0.03, 12)
+        cyl("metal", 0, d / 2, 0.03, 0.018, max(0.8, h - 0.36), 8)
+        cyl("light", 0, d / 2, max(0.85, h - 0.34), min(w, d) * 0.42, 0.28, 14)
     elif iid in ("chandelier", "pendant_light"):
         y_top = max(base + 2.0, base + ceil_h - 0.05)
         drop = 0.62 if iid == "chandelier" else 0.72
@@ -2266,17 +2431,22 @@ def _furniture(b: Builder, item: Any, base: float, node: str, *, room_tag: str |
             return
         part("ceramic", 0, 0.0, 0.0, w * 0.78, 0.16, 0.86)
     elif iid.startswith(("basin", "utility_sink")):
-        if stamp("vanity_basin", w, 1.92, d):
+        win_sill = _back_window_min_sill(2.20)
+        van_h = min(1.92, max(1.55, win_sill - 0.04)) if (win_sill is not None and win_sill >= 1.55) else 1.92
+        if stamp("vanity_basin", w, van_h, d):
             return
         part("joinery", 0, 0, 0.36, w, d - 0.02, 0.46)
     elif iid.startswith("shower"):
-        # Raised stone tray + rain shower column + glass screen + lit niche
+        # Raised stone tray + rain shower column + glass screen + lit niche (trimmed beneath high ventilators!)
+        win_sill = _back_window_min_sill(2.40)
+        screen_top = min(2.13, max(1.70, win_sill - 0.05)) if (win_sill is not None and win_sill >= 1.65) else 2.13
+        glass_h = screen_top - 0.05
         part("counter", 0, 0, 0.0, w, d, 0.05)
-        part("glass", 0, d - 0.02, 0.05, w, 0.018, 2.08)
-        part("metal", 0, d - 0.02, 2.13, w, 0.034, 0.034)
+        part("glass", 0, d - 0.02, 0.05, w, 0.018, glass_h)
+        part("metal", 0, d - 0.02, screen_top, w, 0.034, 0.034)
         part("brass", w * 0.34, d - 0.01, 0.96, 0.022, 0.045, 0.30)
-        cyl("brass", 0, 0.06, 0.95, 0.018, 1.12, 8)
-        cyl("brass", 0, 0.22, 2.05, 0.12, 0.024, 14)
+        cyl("brass", 0, 0.06, 0.95, 0.018, max(0.70, screen_top - 1.03), 8)
+        cyl("brass", 0, 0.22, screen_top - 0.08, 0.12, 0.024, 14)
         part("light", -w * 0.32, 0.015, 1.18, 0.34, 0.025, 0.24)
     elif iid.startswith(("washer", "air_purifier")):
         part("appliance", 0, 0, 0.0, w, d, h)
@@ -2305,10 +2475,19 @@ def _room_architectural_details(
     items: list[dict[str, Any]],
     accents: dict[str, str],
 ) -> None:
-    """Build 3D architectural interior details for one room:
+    """Build 3D architectural interior details for one room with full collision awareness:
     accent wall relief (fluted slats / wainscoting) + framed wall art,
-    window curtains / blinds, false ceiling + cove glow + light fixtures,
-    and styled area rug / corner indoor plants."""
+    window curtains / blinds, skirting & crown, collision-free floor lamp / AC /
+    switchplate / bathroom mirror, false ceiling + lighting, area rug & corner plants."""
+    from aip.engines.interior.engine import (
+        _door_obstacles,
+        effective_item_height,
+        inner_room_box,
+        occupied_envelope,
+        window_openings_for_room,
+    )
+    from aip.engines.interior.studio import CEILING_HUNG, FLOOR_LAYING, WALL_MOUNTED
+
     tag = b.p.room_tags.get(room.id)
     if not tag:
         return
@@ -2317,10 +2496,97 @@ def _room_architectural_details(
     node_light = f"level_{level.index}/lights"
     h_room = level.floor_to_floor - SLAB
     box = room.bbox
+    inner = inner_room_box(plan, room, clearance=0.015)
     cx, cy = box.centre.x, box.centre.y
     w_rm, d_rm = box.width, box.height
+    door_boxes = [o.box for o in _door_obstacles(plan, room)]
 
-    # 1. Accent wall 3D treatment (fluted timber slats / wainscoting) + automatic Wall Art
+    def _hit(a: BoundingBox, o: BoundingBox, tol: float = 0.01) -> bool:
+        return not (
+            a.max_x <= o.min_x + tol
+            or o.max_x <= a.min_x + tol
+            or a.max_y <= o.min_y + tol
+            or o.max_y <= a.min_y + tol
+        )
+
+    def _item_box(it: dict[str, Any]) -> BoundingBox:
+        rot_deg = float(it.get("rotation") or 0.0)
+        swapped = abs(math.sin(math.radians(rot_deg))) > 0.5
+        iw, idp = float(it.get("w") or 0.6), float(it.get("d") or 0.6)
+        rw, rd = (idp, iw) if swapped else (iw, idp)
+        ix, iy = float(it.get("x") or 0.0), float(it.get("y") or 0.0)
+        fp = BoundingBox(ix - rw / 2, iy - rd / 2, ix + rw / 2, iy + rd / 2)
+        return occupied_envelope(str(it.get("item_id") or ""), fp, rot_deg)
+
+    solid_items: list[tuple[dict[str, Any], BoundingBox, float]] = []
+    for it in items:
+        iid = str(it.get("item_id") or "")
+        if iid in CEILING_HUNG or iid in FLOOR_LAYING:
+            continue
+        fp = _item_box(it)
+        eff_h = effective_item_height(iid, float(it.get("h") or 0.8))
+        solid_items.append((it, fp, eff_h))
+
+    extra_floor_obstacles: list[BoundingBox] = []
+
+    def _wall_room_span(wall) -> tuple[float, float, Vec2, Vec2, float]:
+        dvec = wall.end - wall.start
+        wlen = dvec.length
+        unit = dvec.normalised()
+        yaw = _yaw(unit)
+        n = Vec2(-unit.y, unit.x)
+        ts = [(p - wall.start).dot(unit) for p in room.polygon]
+        u0, u1 = max(0.0, min(ts)), min(wlen, max(ts))
+        mid_w = wall.start + unit * ((u0 + u1) / 2)
+        if (room.centre - mid_w).dot(n) < 0:
+            n = n * -1
+        # Inset slightly from perpendicular room walls so moldings/curtains/art stay cleanly inside
+        return u0 + 0.08, u1 - 0.08, unit, n, yaw
+
+    def _subtract_intervals(u_lo: float, u_hi: float, blocked: list[tuple[float, float]], min_len: float = 0.20) -> list[tuple[float, float]]:
+        if u_hi <= u_lo:
+            return []
+        b_sorted = sorted((max(u_lo, a), min(u_hi, b_)) for a, b_ in blocked if b_ > u_lo and a < u_hi)
+        cur = u_lo
+        spans: list[tuple[float, float]] = []
+        for a, b_ in b_sorted:
+            if a - cur >= min_len:
+                spans.append((cur, a))
+            cur = max(cur, b_)
+        if u_hi - cur >= min_len:
+            spans.append((cur, u_hi))
+        return spans
+
+    def _wall_opening_blocks(wall, pad: float = 0.08) -> list[tuple[float, float]]:
+        wlen = (wall.end - wall.start).length
+        return [
+            (op.position * wlen - op.width / 2 - pad, op.position * wlen + op.width / 2 + pad)
+            for op in wall.openings
+        ]
+
+    def _wall_furniture_blocks(wall, unit: Vec2, n: Vec2, min_height: float, pad: float = 0.08) -> list[tuple[float, float]]:
+        blocks: list[tuple[float, float]] = []
+        reach = wall.thickness / 2 + 0.50
+        for _it, fp, eff_h in solid_items:
+            if eff_h < min_height:
+                continue
+            corners = [
+                Vec2(fp.min_x, fp.min_y),
+                Vec2(fp.max_x, fp.min_y),
+                Vec2(fp.max_x, fp.max_y),
+                Vec2(fp.min_x, fp.max_y),
+            ]
+            ndists = [(c - wall.start).dot(n) for c in corners]
+            if min(ndists) > reach or max(ndists) < -0.10:
+                continue
+            us = [(c - wall.start).dot(unit) for c in corners]
+            blocks.append((min(us) - pad, max(us) + pad))
+        return blocks
+
+    # Track accent art span so AC/switchplate never overlap placed art or picture light
+    art_wall_span: tuple[str, float, float] | None = None
+
+    # 1. Accent wall 3D treatment (fluted timber slats / wainscoting) + collision-free Wall Art
     wt = spec.get("wall_treatment", "plaster")
     art_style = spec.get("wall_art", "none")
     has_art_item = any(x.get("item_id") == "wall_art" for x in items)
@@ -2328,64 +2594,76 @@ def _room_architectural_details(
         for wall in level.walls:
             if accents.get(wall.id) != room.id or wall.length < 1.2:
                 continue
-            dvec = wall.end - wall.start
-            unit = dvec.normalised()
-            yaw = _yaw(unit)
-            n = Vec2(-unit.y, unit.x)
-            mid_w = wall.start + unit * (wall.length / 2)
-            if (room.centre - mid_w).dot(n) < 0:
-                n = n * -1
+            u_lo, u_hi, unit, n, yaw = _wall_room_span(wall)
+            if u_hi - u_lo < 1.0:
+                continue
+            open_blocks = _wall_opening_blocks(wall, pad=0.06)
+            clear_wall_spans = _subtract_intervals(u_lo, u_hi, open_blocks, min_len=0.35)
             face_off = wall.thickness / 2 + 0.025
             if wt == "fluted_wood":
-                slat_n = min(38, max(6, int((wall.length - 0.3) / 0.11)))
-                for k in range(slat_n):
-                    t_along = 0.15 + (k + 0.5) * ((wall.length - 0.3) / slat_n)
-                    pt = wall.start + unit * t_along + n * face_off
-                    b.box(node_int, f"int_joinery_{tag}", (pt.x, base + h_room / 2, -pt.y), (0.032, h_room - 0.16, 0.028), yaw)
+                for s0, s1 in clear_wall_spans:
+                    slat_n = min(32, max(3, int((s1 - s0 - 0.08) / 0.11)))
+                    for k in range(slat_n):
+                        t_along = s0 + 0.04 + (k + 0.5) * ((s1 - s0 - 0.08) / slat_n)
+                        pt = wall.start + unit * t_along + n * face_off
+                        b.box(node_int, f"int_joinery_{tag}", (pt.x, base + h_room / 2, -pt.y), (0.032, h_room - 0.16, 0.028), yaw)
             elif wt == "wainscoting":
-                # Dado rail at 1.05 m + base skirting
-                pt_m = mid_w + n * face_off
-                b.box(node_int, f"int_accent_{tag}", (pt_m.x, base + 1.05, -pt_m.y), (wall.length - 0.2, 0.055, 0.03), yaw)
-                b.box(node_int, f"int_accent_{tag}", (pt_m.x, base + 0.08, -pt_m.y), (wall.length - 0.2, 0.12, 0.025), yaw)
-                panels = max(2, min(5, int((wall.length - 0.4) / 0.9)))
-                pw = (wall.length - 0.4) / panels
-                for k in range(panels):
-                    u_c = 0.2 + (k + 0.5) * pw
-                    p_c = wall.start + unit * u_c + n * (face_off + 0.006)
-                    b.box(node_int, f"int_ceiling_{tag}", (p_c.x, base + 0.58, -p_c.y), (pw - 0.16, 0.64, 0.015), yaw)
-            # Framed wall art on the accent wall (unless disabled or user placed explicit wall_art)
-            if art_style != "none" and not has_art_item and wall.length >= 1.8:
-                art_off = face_off + (0.03 if wt == "fluted_wood" else 0.015)
-                if art_style == "gallery" and wall.length >= 2.6:
-                    for du in (-0.68, 0.0, 0.68):
-                        pt = mid_w + unit * du + n * art_off
-                        b.box(node_int, f"int_joinery_{tag}", (pt.x, base + 1.56, -pt.y), (0.54, 0.72, 0.03), yaw)
-                        b.box(node_int, f"int_art_{tag}", (pt.x + n.x * 0.012, base + 1.56, -(pt.y + n.y * 0.012)), (0.44, 0.62, 0.02), yaw)
-                elif art_style == "botanical" and wall.length >= 2.1:
-                    for du in (-0.42, 0.42):
-                        pt = mid_w + unit * du + n * art_off
-                        b.box(node_int, f"int_joinery_{tag}", (pt.x, base + 1.56, -pt.y), (0.64, 0.84, 0.03), yaw)
-                        b.box(node_int, f"int_art_{tag}", (pt.x + n.x * 0.012, base + 1.56, -(pt.y + n.y * 0.012)), (0.54, 0.74, 0.02), yaw)
-                else:
-                    aw = min(1.35, wall.length * 0.42)
-                    pt = mid_w + n * art_off
-                    b.box(node_int, f"int_joinery_{tag}", (pt.x, base + 1.56, -pt.y), (aw, 0.88, 0.032), yaw)
-                    b.box(node_int, f"int_linen_{tag}", (pt.x + n.x * 0.010, base + 1.56, -(pt.y + n.y * 0.010)), (aw - 0.09, 0.79, 0.02), yaw)
-                    b.box(node_int, f"int_art_{tag}", (pt.x + n.x * 0.016, base + 1.56, -(pt.y + n.y * 0.016)), (aw - 0.22, 0.66, 0.02), yaw)
-                    # Brass gallery picture light bar washing down over canvas
-                    lp = mid_w + n * (art_off + 0.055)
-                    b.box(node_light, f"int_metal_{tag}", (lp.x, base + 2.06, -lp.y), (min(0.62, aw * 0.50), 0.024, 0.06), yaw)
-                    b.box(node_light, f"int_light_{tag}", (lp.x, base + 2.045, -lp.y), (min(0.56, aw * 0.44), 0.018, 0.03), yaw)
-                # Flanking architectural brass wall sconces when wall is wide enough
-                if wall.length >= 2.8 and spec.get("fixture", "pendant") in ("sconces", "chandelier", "pendant"):
-                    span_s = min(1.22, wall.length * 0.34)
-                    for side_sc in (-1, 1):
-                        sp = mid_w + unit * (side_sc * span_s) + n * (face_off + 0.032)
-                        b.box(node_light, f"int_metal_{tag}", (sp.x, base + 1.62, -sp.y), (0.07, 0.26, 0.035), yaw)
-                        b.cylinder(node_light, f"int_light_{tag}", (sp.x + n.x * 0.03, base + 1.48, -(sp.y + n.y * 0.03)), 0.036, 0.28, 10)
+                for s0, s1 in clear_wall_spans:
+                    slen = s1 - s0
+                    pt_m = wall.start + unit * ((s0 + s1) / 2) + n * face_off
+                    b.box(node_int, f"int_accent_{tag}", (pt_m.x, base + 1.05, -pt_m.y), (slen, 0.055, 0.03), yaw)
+                    b.box(node_int, f"int_accent_{tag}", (pt_m.x, base + 0.08, -pt_m.y), (slen, 0.12, 0.025), yaw)
+                    panels = max(1, min(5, int((slen - 0.16) / 0.85)))
+                    pw = (slen - 0.12) / panels
+                    for k in range(panels):
+                        u_c = s0 + 0.06 + (k + 0.5) * pw
+                        p_c = wall.start + unit * u_c + n * (face_off + 0.006)
+                        b.box(node_int, f"int_ceiling_{tag}", (p_c.x, base + 0.58, -p_c.y), (max(0.18, pw - 0.14), 0.64, 0.015), yaw)
+            # Framed wall art ONLY on a span clear of openings AND tall furniture (h >= 1.28 m: wardrobes, TVs, bookshelves, dressers)
+            if art_style != "none" and not has_art_item:
+                tall_blocks = _wall_furniture_blocks(wall, unit, n, min_height=1.28, pad=0.10)
+                art_spans = _subtract_intervals(u_lo, u_hi, open_blocks + tall_blocks, min_len=1.05)
+                if art_spans:
+                    s0, s1 = max(art_spans, key=lambda sp: sp[1] - sp[0])
+                    span_w = s1 - s0
+                    mid_u = (s0 + s1) / 2
+                    mid_pt = wall.start + unit * mid_u
+                    art_off = face_off + (0.03 if wt == "fluted_wood" else 0.015)
+                    used_half = 0.0
+                    if art_style == "gallery" and span_w >= 2.15:
+                        for du in (-0.64, 0.0, 0.64):
+                            pt = mid_pt + unit * du + n * art_off
+                            b.box(node_int, f"int_joinery_{tag}", (pt.x, base + 1.60, -pt.y), (0.50, 0.68, 0.03), yaw)
+                            b.box(node_int, f"int_art_{tag}", (pt.x + n.x * 0.012, base + 1.60, -(pt.y + n.y * 0.012)), (0.40, 0.58, 0.02), yaw)
+                        used_half = 0.92
+                    elif art_style == "botanical" and span_w >= 1.65:
+                        for du in (-0.38, 0.38):
+                            pt = mid_pt + unit * du + n * art_off
+                            b.box(node_int, f"int_joinery_{tag}", (pt.x, base + 1.60, -pt.y), (0.58, 0.78, 0.03), yaw)
+                            b.box(node_int, f"int_art_{tag}", (pt.x + n.x * 0.012, base + 1.60, -(pt.y + n.y * 0.012)), (0.48, 0.68, 0.02), yaw)
+                        used_half = 0.72
+                    else:
+                        aw = min(1.30, span_w - 0.24)
+                        pt = mid_pt + n * art_off
+                        b.box(node_int, f"int_joinery_{tag}", (pt.x, base + 1.60, -pt.y), (aw, 0.82, 0.032), yaw)
+                        b.box(node_int, f"int_linen_{tag}", (pt.x + n.x * 0.010, base + 1.60, -(pt.y + n.y * 0.010)), (aw - 0.09, 0.73, 0.02), yaw)
+                        b.box(node_int, f"int_art_{tag}", (pt.x + n.x * 0.016, base + 1.60, -(pt.y + n.y * 0.016)), (aw - 0.22, 0.60, 0.02), yaw)
+                        lp = mid_pt + n * (art_off + 0.055)
+                        b.box(node_light, f"int_metal_{tag}", (lp.x, base + 2.08, -lp.y), (min(0.60, aw * 0.50), 0.024, 0.06), yaw)
+                        b.box(node_light, f"int_light_{tag}", (lp.x, base + 2.065, -lp.y), (min(0.54, aw * 0.44), 0.018, 0.03), yaw)
+                        used_half = aw / 2 + 0.06
+                    # Flanking brass wall sconces ONLY when clear span comfortably accommodates them!
+                    if span_w >= used_half * 2 + 0.72 and spec.get("fixture", "pendant") in ("sconces", "chandelier", "pendant"):
+                        span_s = min(used_half + 0.28, span_w / 2 - 0.16)
+                        for side_sc in (-1, 1):
+                            sp = mid_pt + unit * (side_sc * span_s) + n * (face_off + 0.032)
+                            b.box(node_light, f"int_metal_{tag}", (sp.x, base + 1.64, -sp.y), (0.07, 0.26, 0.035), yaw)
+                            b.cylinder(node_light, f"int_light_{tag}", (sp.x + n.x * 0.03, base + 1.50, -(sp.y + n.y * 0.03)), 0.036, 0.28, 10)
+                        used_half = span_s + 0.12
+                    art_wall_span = (wall.id, mid_u - used_half - 0.15, mid_u + used_half + 0.15)
             break
 
-    # 2. Window treatments (drapes / blinds / roman shades) on room windows
+    # 2. Window treatments (drapes / blinds / roman shades) — clamped inside room corners & clear of furniture!
     curtain_kind = spec.get("curtains", "none")
     if curtain_kind != "none" and not room.type.is_wet and not room.type.is_outdoor:
         for wall in level.walls:
@@ -2394,126 +2672,177 @@ def _room_architectural_details(
             dvec = wall.end - wall.start
             if dvec.length < 0.4:
                 continue
-            unit = dvec.normalised()
-            yaw = _yaw(unit)
-            n = Vec2(-unit.y, unit.x)
-            mid_w = wall.start + unit * (dvec.length / 2)
-            if (room.centre - mid_w).dot(n) < 0:
-                n = n * -1
-            in_off = wall.thickness / 2 + 0.075
+            u_lo, u_hi, unit, n, yaw = _wall_room_span(wall)
+            if u_hi - u_lo < 0.4:
+                continue
+            in_off = wall.thickness / 2 + 0.070
+            furn_blocks_near_wall = _wall_furniture_blocks(wall, unit, n, min_height=0.35, pad=0.05)
             for op in wall.openings:
                 if not op.kind.is_glazed:
                     continue
-                wp = wall.point_at(op.position)
+                cu = op.position * dvec.length
+                if cu < u_lo - 0.15 or cu > u_hi + 0.15:
+                    continue
                 ww = op.width
-                head = min(op.head_height, h_room - 0.1)
-                sill = min(op.sill_height, head - 0.2)
-                rod_y = min(h_room - 0.14, head + 0.12)
+                head = min(op.head_height, h_room - 0.10)
+                sill = min(op.sill_height, head - 0.20)
+                rod_y = min(h_room - 0.14, head + 0.10)
                 if curtain_kind in ("sheer_linen", "blackout_velvet"):
-                    # Double-layer architectural drapery: brass track + finials + sheer inner veil + pleated outer drapes!
-                    rp = wp + n * in_off
-                    b.box(node_int, f"int_metal_{tag}", (rp.x, base + rod_y, -rp.y), (ww + 0.56, 0.026, 0.028), yaw)
-                    for side_f in (-1, 1):
-                        fp = wp + unit * (side_f * (ww / 2 + 0.29)) + n * in_off
-                        b.blob(node_int, f"int_metal_{tag}", (fp.x, base + rod_y, -fp.y), 0.034, 1.0)
-                    panel_w = max(0.28, ww * (0.28 if curtain_kind == "blackout_velvet" else 0.24))
-                    panel_d = 0.07 if curtain_kind == "blackout_velvet" else 0.045
-                    drop_h = rod_y - 0.04
-                    folds = 4
+                    # Strictly clamp curtain rod & finials inside room's perpendicular inner walls!
+                    rod_lo = max(u_lo + 0.04, cu - ww / 2 - 0.24)
+                    rod_hi = min(u_hi - 0.04, cu + ww / 2 + 0.24)
+                    if rod_hi - rod_lo < 0.40:
+                        continue
+                    rod_w = rod_hi - rod_lo
+                    rod_mid_u = (rod_lo + rod_hi) / 2
+                    rp = wall.start + unit * rod_mid_u + n * in_off
+                    b.box(node_int, f"int_metal_{tag}", (rp.x, base + rod_y, -rp.y), (rod_w, 0.024, 0.026), yaw)
+                    for fu in (rod_lo, rod_hi):
+                        fp = wall.start + unit * fu + n * in_off
+                        b.blob(node_int, f"int_metal_{tag}", (fp.x, base + rod_y, -fp.y), 0.028, 1.0)
+                    # Check if furniture sits beneath the window; if so, use clean sill-length drapes!
+                    has_under_furn = any(fb_hi > rod_lo and fb_lo < rod_hi for fb_lo, fb_hi in furn_blocks_near_wall)
+                    y_bot = max(0.04, sill - 0.04) if (has_under_furn and sill >= 0.45) else 0.04
+                    drop_h = max(0.35, rod_y - y_bot)
+                    panel_w = min(rod_w * 0.26, max(0.18, ww * (0.24 if curtain_kind == "blackout_velvet" else 0.20)))
+                    panel_d = 0.055 if curtain_kind == "blackout_velvet" else 0.040
+                    folds = 3
                     fold_w = panel_w / folds
-                    # Soft linen sheer veil peeking slightly behind outer blackout panels
                     if curtain_kind == "blackout_velvet" and ww >= 0.9:
-                        sp_v = wp + n * (in_off - 0.038)
-                        b.box(node_int, f"int_linen_{tag}", (sp_v.x, base + 0.04 + drop_h / 2, -sp_v.y), (ww * 0.92, drop_h, 0.014), yaw)
-                    for side_s in (-1, 1):
-                        base_u = side_s * (ww / 2 + 0.07 - panel_w * 0.34)
+                        sp_v = wall.start + unit * rod_mid_u + n * (in_off - 0.032)
+                        b.box(node_int, f"int_linen_{tag}", (sp_v.x, base + y_bot + drop_h / 2, -sp_v.y), (max(0.3, rod_w - 0.08), drop_h, 0.014), yaw)
+                    for base_u in (rod_lo + panel_w / 2 + 0.02, rod_hi - panel_w / 2 - 0.02):
                         for fk in range(folds):
                             du = (fk - (folds - 1) / 2) * fold_w
-                            ripple = 0.016 if fk % 2 == 0 else -0.013
-                            pp = wp + unit * (base_u + du) + n * (in_off + ripple)
-                            b.box(node_int, f"int_curtain_{tag}", (pp.x, base + 0.03 + drop_h / 2, -pp.y), (fold_w * 0.88, drop_h, panel_d), yaw)
+                            ripple = 0.014 if fk % 2 == 0 else -0.011
+                            pp = wall.start + unit * (base_u + du) + n * (in_off + ripple)
+                            b.box(node_int, f"int_curtain_{tag}", (pp.x, base + y_bot + drop_h / 2, -pp.y), (fold_w * 0.86, drop_h, panel_d), yaw)
                 elif curtain_kind == "wooden_blinds":
                     wh = max(0.3, head - sill)
                     slats = max(4, min(10, int(wh / 0.12)))
-                    bp = wp + n * (wall.thickness / 2 + 0.03)
-                    for k in range(slats):
-                        sy = sill + (k + 0.5) * (wh / slats)
-                        b.box(node_int, f"int_joinery_{tag}", (bp.x, base + sy, -bp.y), (ww - 0.06, 0.035, 0.03), yaw)
+                    bw = min(ww - 0.06, u_hi - u_lo - 0.04)
+                    if bw >= 0.25:
+                        bp = wall.start + unit * max(u_lo + bw / 2, min(u_hi - bw / 2, cu)) + n * (wall.thickness / 2 + 0.028)
+                        for k in range(slats):
+                            sy = sill + (k + 0.5) * (wh / slats)
+                            b.box(node_int, f"int_joinery_{tag}", (bp.x, base + sy, -bp.y), (bw, 0.035, 0.028), yaw)
                 elif curtain_kind == "roman_shades":
-                    wh = max(0.3, head - sill) * 0.38
-                    bp = wp + n * (wall.thickness / 2 + 0.045)
-                    b.box(node_int, f"int_curtain_{tag}", (bp.x, base + head - wh / 2, -bp.y), (ww + 0.04, wh, 0.04), yaw)
+                    wh = max(0.3, head - sill) * 0.36
+                    bw = min(ww + 0.04, u_hi - u_lo - 0.04)
+                    if bw >= 0.25:
+                        bp = wall.start + unit * max(u_lo + bw / 2, min(u_hi - bw / 2, cu)) + n * (wall.thickness / 2 + 0.04)
+                        b.box(node_int, f"int_curtain_{tag}", (bp.x, base + head - wh / 2, -bp.y), (bw, wh, 0.036), yaw)
 
-        # Crisp 9 cm timber baseboard skirting + upper ceiling shadow-gap crown moulding
-        # (grounds walls cleanly against floors & ceilings in eye-level walkthroughs!)
+    # 2b. Skirting, Crown Moulding, Floor Lamp, Split AC & Wall Switchplate (independent of curtains!)
+    if not room.type.is_wet and not room.type.is_outdoor:
         for wall in level.walls:
-            if room.id not in wall.rooms or wall.length < 0.8 or wall.openings:
+            if room.id not in wall.rooms or wall.length < 0.8:
                 continue
-            dvec = wall.end - wall.start
-            unit = dvec.normalised()
-            yaw = _yaw(unit)
-            n = Vec2(-unit.y, unit.x)
-            mid_w = wall.start + unit * (wall.length / 2)
-            if (room.centre - mid_w).dot(n) < 0:
-                n = n * -1
-            sk = mid_w + n * (wall.thickness / 2 + 0.01)
-            b.box(node_int, f"int_joinery_{tag}", (sk.x, base + 0.045, -sk.y), (wall.length - 0.08, 0.09, 0.018), yaw)
-            b.box(node_int, f"int_accent_{tag}", (sk.x, base + h_room - 0.055, -sk.y), (wall.length - 0.08, 0.065, 0.022), yaw)
+            u_lo, u_hi, unit, n, yaw = _wall_room_span(wall)
+            if u_hi - u_lo < 0.5:
+                continue
+            clear_sk = _subtract_intervals(u_lo, u_hi, _wall_opening_blocks(wall, pad=0.05), min_len=0.30)
+            for s0, s1 in clear_sk:
+                sk = wall.start + unit * ((s0 + s1) / 2) + n * (wall.thickness / 2 + 0.009)
+                b.box(node_int, f"int_joinery_{tag}", (sk.x, base + 0.045, -sk.y), (s1 - s0, 0.09, 0.016), yaw)
+            cr = wall.start + unit * ((u_lo + u_hi) / 2) + n * (wall.thickness / 2 + 0.010)
+            b.box(node_int, f"int_accent_{tag}", (cr.x, base + h_room - 0.055, -cr.y), (u_hi - u_lo, 0.065, 0.020), yaw)
 
-        # Designer brass & warm-linen sculptural floor lamp in Living / Family / Master corners
+        # Designer brass & warm-linen sculptural floor lamp ONLY in a collision-free inner corner!
         if room.type in (RoomType.LIVING, RoomType.FAMILY, RoomType.MASTER_BEDROOM) and room.area >= 11.0:
-            has_flamp = any("floor_lamp" in str(x.get("item_id", "")) for x in items)
+            has_flamp = any("lamp" in str(x.get("item_id", "")) for x in items)
             if not has_flamp:
-                lx = box.min_x + 0.44 if (room.centre.x >= box.centre.x) else box.max_x - 0.44
-                ly = box.max_y - 0.44
-                b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.015, -ly), 0.16, 0.028, 14)
-                b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.72, -ly), 0.016, 1.42, 10)
-                b.cylinder(node_light, f"int_light_{tag}", (lx, base + 1.54, -ly), 0.21, 0.34, 16)
-
-        # backyard-pov SHELL lived-in realism: high wall-mounted Split AC unit + wall switchplates
-        if room.type in (RoomType.LIVING, RoomType.FAMILY, RoomType.MASTER_BEDROOM, RoomType.BEDROOM, RoomType.GUEST_BEDROOM, RoomType.STUDY) and room.area >= 9.0:
-            ac_placed = False
-            sw_placed = False
-            for wall in level.walls:
-                if room.id not in wall.rooms or wall.length < 1.4:
-                    continue
-                dvec = wall.end - wall.start
-                unit = dvec.normalised()
-                yaw = _yaw(unit)
-                n = Vec2(-unit.y, unit.x)
-                mid_w = wall.start + unit * (wall.length / 2)
-                if (room.centre - mid_w).dot(n) < 0:
-                    n = n * -1
-                if not ac_placed and not wall.openings and wall.length >= 2.2:
-                    ac_p = mid_w + unit * (wall.length * 0.22) + n * (wall.thickness / 2 + 0.105)
-                    b.box(node_int, f"int_ceiling_{tag}", (ac_p.x, base + h_room - 0.34, -ac_p.y), (0.94, 0.27, 0.21), yaw)
-                    b.box(node_int, f"int_metal_{tag}", (ac_p.x + n.x * 0.105, base + h_room - 0.42, -(ac_p.y + n.y * 0.105)), (0.82, 0.045, 0.015), yaw)
-                    ac_placed = True
-                elif not sw_placed and wall.openings:
-                    # Slim brushed wall switchplate at 1.18 m height beside doorway
-                    sw_p = wall.start + unit * min(wall.length - 0.25, 0.32) + n * (wall.thickness / 2 + 0.008)
-                    b.box(node_int, f"int_ceiling_{tag}", (sw_p.x, base + 1.18, -sw_p.y), (0.12, 0.085, 0.012), yaw)
-                    b.box(node_int, f"int_metal_{tag}", (sw_p.x + n.x * 0.006, base + 1.18, -(sw_p.y + n.y * 0.006)), (0.08, 0.04, 0.008), yaw)
-                    sw_placed = True
-                if ac_placed and sw_placed:
+                lamp_corners = [
+                    (inner.min_x + 0.28, inner.max_y - 0.28),
+                    (inner.max_x - 0.28, inner.max_y - 0.28),
+                    (inner.min_x + 0.28, inner.min_y + 0.28),
+                    (inner.max_x - 0.28, inner.min_y + 0.28),
+                ]
+                for lx, ly in lamp_corners:
+                    lfp = BoundingBox(lx - 0.24, ly - 0.24, lx + 0.24, ly + 0.24)
+                    if any(_hit(lfp, fp, tol=-0.03) for _it, fp, _h in solid_items):
+                        continue
+                    if any(_hit(lfp, dz, tol=-0.02) for dz in door_boxes):
+                        continue
+                    # Grounded base + continuous stem (0.04 -> 1.42 m) + linen shade (1.36 -> 1.70 m)
+                    b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.012, -ly), 0.15, 0.028, 14)
+                    b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.040, -ly), 0.015, 1.38, 10)
+                    b.cylinder(node_light, f"int_light_{tag}", (lx, base + 1.36, -ly), 0.19, 0.34, 16)
+                    extra_floor_obstacles.append(BoundingBox(lx - 0.30, ly - 0.30, lx + 0.30, ly + 0.30))
                     break
 
-    # Bathroom backlit LED vanity mirror + folded linen towels (backyard-pov PROPS)
-    if room.type.is_wet and room.area >= 2.2:
+        # Split AC (skip if user already has ac_split; strictly clear of openings, tall cabinetry & art!)
+        has_ac_item = any(x.get("item_id") == "ac_split" for x in items)
+        if not has_ac_item and room.type in (RoomType.LIVING, RoomType.FAMILY, RoomType.MASTER_BEDROOM, RoomType.BEDROOM, RoomType.GUEST_BEDROOM, RoomType.STUDY) and room.area >= 9.0:
+            for wall in level.walls:
+                if room.id not in wall.rooms or wall.length < 1.8:
+                    continue
+                u_lo, u_hi, unit, n, yaw = _wall_room_span(wall)
+                blocks = _wall_opening_blocks(wall, pad=0.12) + _wall_furniture_blocks(wall, unit, n, min_height=h_room - 0.70, pad=0.12)
+                if art_wall_span and art_wall_span[0] == wall.id:
+                    blocks.append((art_wall_span[1], art_wall_span[2]))
+                ac_spans = _subtract_intervals(u_lo, u_hi, blocks, min_len=1.10)
+                if not ac_spans:
+                    continue
+                s0, s1 = max(ac_spans, key=lambda sp: sp[1] - sp[0])
+                ac_u = (s0 + s1) / 2
+                ac_p = wall.start + unit * ac_u + n * (wall.thickness / 2 + 0.105)
+                b.box(node_int, f"int_ceiling_{tag}", (ac_p.x, base + h_room - 0.34, -ac_p.y), (0.92, 0.26, 0.20), yaw)
+                b.box(node_int, f"int_metal_{tag}", (ac_p.x + n.x * 0.10, base + h_room - 0.42, -(ac_p.y + n.y * 0.10)), (0.80, 0.042, 0.014), yaw)
+                break
+
+        # Slim brushed wall switchplate at 1.18 m strictly beside a door jamb on a solid wall strip!
+        sw_placed = False
         for wall in level.walls:
-            if room.id not in wall.rooms or wall.openings or wall.length < 1.1:
+            if sw_placed or room.id not in wall.rooms or wall.length < 1.2:
                 continue
-            dvec = wall.end - wall.start
-            unit = dvec.normalised()
-            yaw = _yaw(unit)
-            n = Vec2(-unit.y, unit.x)
-            mid_w = wall.start + unit * (wall.length / 2)
-            if (room.centre - mid_w).dot(n) < 0:
-                n = n * -1
-            mp = mid_w + n * (wall.thickness / 2 + 0.025)
-            mw = min(0.95, wall.length * 0.55)
-            b.box(node_light, f"int_light_{tag}", (mp.x - n.x * 0.01, base + 1.48, -(mp.y - n.y * 0.01)), (mw + 0.06, 0.86, 0.015), yaw)
-            b.box(node_int, "glass", (mp.x + n.x * 0.008, base + 1.48, -(mp.y + n.y * 0.008)), (mw, 0.80, 0.012), yaw)
+            door_ops = [op for op in wall.openings if op.kind.is_door]
+            if not door_ops:
+                continue
+            u_lo, u_hi, unit, n, yaw = _wall_room_span(wall)
+            wlen = (wall.end - wall.start).length
+            blocks = _wall_opening_blocks(wall, pad=0.10) + _wall_furniture_blocks(wall, unit, n, min_height=1.05, pad=0.10)
+            solid_sw = _subtract_intervals(u_lo, u_hi, blocks, min_len=0.22)
+            if not solid_sw:
+                continue
+            # Pick the clear point closest to a door jamb (~18 cm beside frame)
+            best_u = None
+            best_dist = 999.0
+            for dop in door_ops:
+                du = dop.position * wlen
+                for target_u in (du - dop.width / 2 - 0.18, du + dop.width / 2 + 0.18):
+                    for s0, s1 in solid_sw:
+                        cand_u = max(s0 + 0.08, min(s1 - 0.08, target_u))
+                        if s0 + 0.06 <= cand_u <= s1 - 0.06:
+                            dist = abs(cand_u - target_u)
+                            if dist < best_dist:
+                                best_dist = dist
+                                best_u = cand_u
+            if best_u is not None and best_dist <= 0.65:
+                sw_p = wall.start + unit * best_u + n * (wall.thickness / 2 + 0.008)
+                b.box(node_int, f"int_ceiling_{tag}", (sw_p.x, base + 1.18, -sw_p.y), (0.12, 0.085, 0.012), yaw)
+                b.box(node_int, f"int_metal_{tag}", (sw_p.x + n.x * 0.006, base + 1.18, -(sw_p.y + n.y * 0.006)), (0.08, 0.04, 0.008), yaw)
+                sw_placed = True
+
+    # Bathroom backlit LED vanity mirror ONLY when no vanity_basin/basin/mirror asset already provides one!
+    has_bath_mirror = any(
+        str(x.get("item_id", "")) in ("basin", "vanity_basin", "utility_sink", "mirror_full", "mirror_round")
+        for x in items
+    )
+    if room.type.is_wet and not has_bath_mirror and room.area >= 2.2:
+        for wall in level.walls:
+            if room.id not in wall.rooms or wall.length < 1.1:
+                continue
+            u_lo, u_hi, unit, n, yaw = _wall_room_span(wall)
+            blocks = _wall_opening_blocks(wall, pad=0.10) + _wall_furniture_blocks(wall, unit, n, min_height=1.25, pad=0.10)
+            m_spans = _subtract_intervals(u_lo, u_hi, blocks, min_len=0.75)
+            if not m_spans:
+                continue
+            s0, s1 = max(m_spans, key=lambda sp: sp[1] - sp[0])
+            mp = wall.start + unit * ((s0 + s1) / 2) + n * (wall.thickness / 2 + 0.022)
+            mw = min(0.90, (s1 - s0) - 0.14)
+            b.box(node_light, f"int_light_{tag}", (mp.x - n.x * 0.01, base + 1.48, -(mp.y - n.y * 0.01)), (mw + 0.06, 0.84, 0.015), yaw)
+            b.box(node_int, "glass", (mp.x + n.x * 0.008, base + 1.48, -(mp.y + n.y * 0.008)), (mw, 0.78, 0.012), yaw)
             break
 
     # 3. False Ceiling (on toggleable `level_<n>/ceilings`) & Statement Lighting (on `level_<n>/lights`)
@@ -2613,39 +2942,59 @@ def _room_architectural_details(
         has_plant = any("plant" in str(x.get("item_id", "")) for x in items)
         if greenery in ("balanced", "lush") and not has_plant and room.area >= 8.0:
             corners = [
-                (box.min_x + 0.42, box.min_y + 0.42),
-                (box.max_x - 0.42, box.max_y - 0.42),
-                (box.max_x - 0.42, box.min_y + 0.42),
-                (box.min_x + 0.42, box.max_y - 0.42),
+                (inner.min_x + 0.30, inner.min_y + 0.30),
+                (inner.max_x - 0.30, inner.max_y - 0.30),
+                (inner.max_x - 0.30, inner.min_y + 0.30),
+                (inner.min_x + 0.30, inner.max_y - 0.30),
             ]
             want = 2 if (greenery == "lush" and room.area >= 13.0) else 1
             placed_plants = 0
+            r_wins_pl = window_openings_for_room(plan, room)
             for px, py in corners:
                 if placed_plants >= want:
                     break
-                # Check corner (px, py) against full furniture footprints (not just centres!)
-                collides_furn = False
-                for it in items:
-                    ix, iy = float(it.get("x", 0)), float(it.get("y", 0))
-                    iw, idp = float(it.get("w", 0.6)), float(it.get("d", 0.6))
-                    rot = float(it.get("rotation", 0)) % 180
-                    hw, hd = (idp / 2 if rot > 45 else iw / 2) + 0.32, (iw / 2 if rot > 45 else idp / 2) + 0.32
-                    if (ix - hw) <= px <= (ix + hw) and (iy - hd) <= py <= (iy + hd):
-                        collides_furn = True
-                        break
-                if collides_furn:
+                pbox = BoundingBox(px - 0.28, py - 0.28, px + 0.28, py + 0.28)
+                if any(_hit(pbox, fp, tol=-0.03) for _it, fp, _h in solid_items):
+                    continue
+                if any(_hit(pbox, dz, tol=-0.02) for dz in door_boxes):
+                    continue
+                if any(_hit(pbox, eo, tol=-0.03) for eo in extra_floor_obstacles):
+                    continue
+                # Avoid blocking glazed windows with tall corner foliage
+                from aip.engines.interior.engine import blocks_window_opening as _bwo_pl
+                if r_wins_pl and _bwo_pl(pbox, 1.42, r_wins_pl, normal_reach=0.38):
                     continue
                 from aip.engines.experience.blender_assets import stamp_asset as _stamp_pl
 
-                if not _stamp_pl(b, node_int, "plant_fiddle", (px, base + 0.01, -py), (0.58, 1.48, 0.58), placed_plants * 1.9):
-                    b.cylinder(node_int, "ceramic", (px, base + 0.02, -py), 0.17, 0.36, 10)
-                    b.cylinder(node_int, "trunk", (px, base + 0.36, -py), 0.028, 0.58, 6)
-                    b.blob(node_int, "leaf", (px, base + 1.04, -py), 0.30, 1.1)
-                    b.blob(node_int, "leaf2", (px + 0.08, base + 1.22, -py - 0.06), 0.22, 1.0)
+                if not _stamp_pl(b, node_int, "plant_fiddle", (px, base + 0.01, -py), (0.48, 1.42, 0.48), placed_plants * 1.9):
+                    b.cylinder(node_int, "ceramic", (px, base + 0.02, -py), 0.16, 0.34, 10)
+                    b.cylinder(node_int, "trunk", (px, base + 0.34, -py), 0.026, 0.56, 6)
+                    b.blob(node_int, "leaf", (px, base + 1.00, -py), 0.26, 1.1)
+                    b.blob(node_int, "leaf2", (px + 0.07, base + 1.18, -py - 0.05), 0.20, 1.0)
+                extra_floor_obstacles.append(pbox)
                 placed_plants += 1
 
 
 def _interiors(b: Builder, plan: FloorPlan, bases: list[float], studio_state: dict[str, Any] | None = None) -> None:
+    from aip.engines.interior.engine import _door_obstacles, inner_room_box, window_openings_for_room
+    from aip.engines.interior.studio import CEILING_HUNG, FLOOR_LAYING, WALL_MOUNTED
+
+    def _fp_of(it: Any) -> BoundingBox:
+        if isinstance(it, dict):
+            rot_deg = float(it.get("rotation") or 0.0)
+            iw, idp = float(it["w"]), float(it["d"])
+            ix, iy = float(it["x"]), float(it["y"])
+        else:
+            rot_deg = float(it.rotation)
+            iw, idp = float(it.width), float(it.depth)
+            ix, iy = float(it.x), float(it.y)
+        swapped = abs(math.sin(math.radians(rot_deg))) > 0.5
+        rw, rd = (idp, iw) if swapped else (iw, idp)
+        return BoundingBox(ix - rw / 2, iy - rd / 2, ix + rw / 2, iy + rd / 2)
+
+    def _iid_of(it: Any) -> str:
+        return str(it["item_id"]) if isinstance(it, dict) else str(it.item_id)
+
     if b.p.studio_active and studio_state is not None:
         from aip.engines.interior.studio import resolve_room_items
 
@@ -2670,9 +3019,23 @@ def _interiors(b: Builder, plan: FloorPlan, bases: list[float], studio_state: di
                 tag = b.p.room_tags.get(room.id)
                 spec = b.p.interior_specs.get(room.id)
                 items = resolve_room_items(plan, room, studio_state)
-                for item in items:
+                r_inner = inner_room_box(plan, room, clearance=0.015)
+                r_doors = [o.box for o in _door_obstacles(plan, room)]
+                r_wins = window_openings_for_room(plan, room)
+                solid_fps = [
+                    (idx_i, _fp_of(it))
+                    for idx_i, it in enumerate(items)
+                    if _iid_of(it) not in (CEILING_HUNG | FLOOR_LAYING | WALL_MOUNTED)
+                ]
+                for idx_i, item in enumerate(items):
                     try:
-                        _furniture(b, item, bases[lv.index], node, room_tag=tag, ceil_h=ceil_h)
+                        others = [fp for j, fp in solid_fps if j != idx_i]
+                        _furniture(
+                            b, item, bases[lv.index], node,
+                            room_tag=tag, ceil_h=ceil_h,
+                            inner_box=r_inner, door_boxes=r_doors,
+                            win_openings=r_wins, other_fps=others,
+                        )
                     except Exception:  # noqa: BLE001
                         continue
                 if spec:
@@ -2689,15 +3052,31 @@ def _interiors(b: Builder, plan: FloorPlan, bases: list[float], studio_state: di
     except Exception as exc:  # noqa: BLE001 - a model without furniture beats no model
         log_event(logger, "arch3d.interior_failed", plan=plan.id, error=str(exc))
         return
-    room_level = {r.id: lv.index for lv in plan.levels for r in lv.rooms}
+    room_by_id = {r.id: (lv.index, r) for lv in plan.levels for r in lv.rooms}
     for ri in scheme.rooms:
-        li = room_level.get(ri.room_id)
-        if li is None or li >= len(bases):
+        entry = room_by_id.get(ri.room_id)
+        if entry is None:
+            continue
+        li, room = entry
+        if li >= len(bases):
             continue
         node = f"level_{li}/furniture"
-        for item in ri.furniture:
+        r_inner = inner_room_box(plan, room, clearance=0.015)
+        r_doors = [o.box for o in _door_obstacles(plan, room)]
+        r_wins = window_openings_for_room(plan, room)
+        solid_fps = [
+            (idx_i, _fp_of(it))
+            for idx_i, it in enumerate(ri.furniture)
+            if _iid_of(it) not in (CEILING_HUNG | FLOOR_LAYING | WALL_MOUNTED)
+        ]
+        for idx_i, item in enumerate(ri.furniture):
             try:
-                _furniture(b, item, bases[li], node)
+                others = [fp for j, fp in solid_fps if j != idx_i]
+                _furniture(
+                    b, item, bases[li], node,
+                    inner_box=r_inner, door_boxes=r_doors,
+                    win_openings=r_wins, other_fps=others,
+                )
             except Exception:  # noqa: BLE001 - one odd item must not lose the room
                 continue
 

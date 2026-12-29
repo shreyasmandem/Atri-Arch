@@ -2506,7 +2506,7 @@ async function renderInterior() {
   if (!id) return;
   const initialScope = S.interiorInitialRoom || null;
   S.interiorInitialRoom = null;
-  const { mountInteriorStudio } = await import("./interior-studio.js?v=in12");
+  const { mountInteriorStudio } = await import("./interior-studio.js?v=in13");
   if (S.view !== "interior" || S.activeId !== id) return;
   const pal = (S.palette ||= {});
   S.inStudio = await mountInteriorStudio(p, {

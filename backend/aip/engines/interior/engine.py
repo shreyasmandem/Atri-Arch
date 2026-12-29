@@ -132,13 +132,163 @@ def _overlaps(a: BoundingBox, b: BoundingBox, tolerance: float = 0.02) -> bool:
     )
 
 
-def _inside(box: BoundingBox, room: BoundingBox, tolerance: float = 0.02) -> bool:
+def _inside(box: BoundingBox, room: BoundingBox, tolerance: float = 0.005) -> bool:
     return (
         box.min_x >= room.min_x - tolerance
         and box.max_x <= room.max_x + tolerance
         and box.min_y >= room.min_y - tolerance
         and box.max_y <= room.max_y + tolerance
     )
+
+
+def inner_room_box(plan: FloorPlan, room: Room, clearance: float = 0.015) -> BoundingBox:
+    """Clear interior bounding box inset by each wall's true extruded half-thickness + clearance.
+
+    `room.bbox` sits on wall centerlines while 3D walls extrude `wall.thickness / 2`
+    inward (0.115 m for 230 mm exterior walls, 0.058–0.075 m for interior partitions).
+    Placing furniture inside `inner_room_box` guarantees zero wall-thickness clipping.
+    """
+    box = room.bbox
+    level = plan.level_at(room.level)
+    ins = {"south": 0.06, "north": 0.06, "west": 0.06, "east": 0.06}
+    if level is not None:
+        for w in level.walls:
+            if room.id not in w.rooms:
+                continue
+            half_t = max(0.05, float(w.thickness) / 2.0)
+            if abs(w.start.y - w.end.y) < 0.08:
+                wy = (w.start.y + w.end.y) / 2.0
+                if abs(wy - box.min_y) < 0.16:
+                    ins["south"] = max(ins["south"], half_t)
+                elif abs(wy - box.max_y) < 0.16:
+                    ins["north"] = max(ins["north"], half_t)
+            elif abs(w.start.x - w.end.x) < 0.08:
+                wx = (w.start.x + w.end.x) / 2.0
+                if abs(wx - box.min_x) < 0.16:
+                    ins["west"] = max(ins["west"], half_t)
+                elif abs(wx - box.max_x) < 0.16:
+                    ins["east"] = max(ins["east"], half_t)
+
+    min_x = box.min_x + ins["west"] + clearance
+    max_x = box.max_x - ins["east"] - clearance
+    min_y = box.min_y + ins["south"] + clearance
+    max_y = box.max_y - ins["north"] - clearance
+    if max_x - min_x < 0.45:
+        mid_x = (box.min_x + box.max_x) / 2.0
+        half_w = max(0.22, (box.width - 0.12) / 2.0)
+        min_x, max_x = mid_x - half_w, mid_x + half_w
+    if max_y - min_y < 0.45:
+        mid_y = (box.min_y + box.max_y) / 2.0
+        half_h = max(0.22, (box.height - 0.12) / 2.0)
+        min_y, max_y = mid_y - half_h, mid_y + half_h
+    return BoundingBox(min_x, min_y, max_x, max_y)
+
+
+def effective_item_height(item_id: str, catalog_height: float) -> float:
+    """True 3D rendered height of `item_id` (matching `arch3d._furniture`)."""
+    iid = str(item_id or "")
+    h = float(catalog_height or 0.8)
+    if iid in ("counter_run", "counter_l"):
+        # Base counter is 0.91 m; upper cabinets & chimney auto-clip away from windows.
+        return 0.91
+    if iid == "tv_unit_modern" or iid.startswith(("tv_unit", "family_tv", "media", "screen_wall")):
+        return max(h, 2.05)
+    if iid.startswith("bed"):
+        return max(h, 1.24)
+    if iid.startswith(("basin", "utility_sink")) or iid == "vanity_basin":
+        return max(h, 1.92)
+    if iid.startswith("shower"):
+        return max(h, 2.15)
+    if iid.startswith("mandir") and iid != "mandir_wall":
+        return max(h, 2.02)
+    if iid.startswith(("dresser", "dressing", "mirror_console")):
+        return max(h, 1.85)
+    if iid == "floor_lamp":
+        return max(h, 1.82)
+    if iid == "plant_tall":
+        return max(h, 1.48)
+    return h
+
+
+def occupied_envelope(item_id: str, fp: BoundingBox, rotation: float) -> BoundingBox:
+    """2D floor envelope including attached dining chairs & bar stools stamped in 3D."""
+    iid = str(item_id or "")
+    rot = round(float(rotation or 0.0)) % 360
+    if iid == "dining_round":
+        # 4 chairs stamped at diagonal r + 0.30 with half-size 0.24 -> +0.56 m clear envelope
+        pad = 0.56
+        return BoundingBox(fp.min_x - pad, fp.min_y - pad, fp.max_x + pad, fp.max_y + pad)
+    if iid.startswith("dining"):
+        # Chairs sit along both long sides at v = -0.32 and v = d + 0.32 (half-size 0.24 -> +0.58 m)
+        pad = 0.58
+        if rot in (90, 270):
+            return BoundingBox(fp.min_x - pad, fp.min_y, fp.max_x + pad, fp.max_y)
+        return BoundingBox(fp.min_x, fp.min_y - pad, fp.max_x, fp.max_y + pad)
+    if iid == "bar_counter":
+        # 3 bar stools sit on the front facing side at v = d + 0.22 (half-size 0.21 -> +0.45 m)
+        pad = 0.45
+        if rot == 0:
+            return BoundingBox(fp.min_x, fp.min_y, fp.max_x, fp.max_y + pad)
+        if rot == 90:
+            return BoundingBox(fp.min_x - pad, fp.min_y, fp.max_x, fp.max_y)
+        if rot == 180:
+            return BoundingBox(fp.min_x, fp.min_y - pad, fp.max_x, fp.max_y)
+        return BoundingBox(fp.min_x, fp.min_y, fp.max_x + pad, fp.max_y)
+    return fp
+
+
+def window_openings_for_room(
+    plan: FloorPlan, room: Room
+) -> list[tuple[Vec2, Vec2, Direction, float, float]]:
+    """Glazed openings on this room's walls as (start, end, facing, sill_height, head_height)."""
+    from aip.engines.architecture.layout import _wall_direction
+
+    level = plan.level_at(room.level)
+    if level is None:
+        return []
+    out: list[tuple[Vec2, Vec2, Direction, float, float]] = []
+    for wall in level.walls:
+        if room.id not in wall.rooms:
+            continue
+        facing = _wall_direction(plan, wall)
+        for opening in wall.openings:
+            if not opening.kind.is_glazed:
+                continue
+            centre = wall.point_at(opening.position)
+            half = wall.direction_vector * (opening.width / 2)
+            out.append((
+                centre - half,
+                centre + half,
+                facing,
+                float(opening.sill_height),
+                float(opening.head_height),
+            ))
+    return out
+
+
+def blocks_window_opening(
+    fp: BoundingBox,
+    eff_height: float,
+    win_openings: list[tuple[Vec2, Vec2, Direction, float, float]],
+    *,
+    normal_reach: float = 0.36,
+    tangent_pad: float = 0.04,
+) -> bool:
+    """True when an item of `eff_height` placed at `fp` physically occludes any glazed opening."""
+    for a, b, _facing, sill, _head in win_openings:
+        if eff_height <= sill + 0.06:
+            continue
+        if abs(a.y - b.y) <= abs(a.x - b.x):  # horizontal wall (south/north)
+            lo_x, hi_x = min(a.x, b.x) - tangent_pad, max(a.x, b.x) + tangent_pad
+            wy = (a.y + b.y) / 2.0
+            if fp.max_x > lo_x and fp.min_x < hi_x and fp.min_y < wy + normal_reach and fp.max_y > wy - normal_reach:
+                return True
+        else:  # vertical wall (west/east)
+            lo_y, hi_y = min(a.y, b.y) - tangent_pad, max(a.y, b.y) + tangent_pad
+            wx = (a.x + b.x) / 2.0
+            if fp.max_y > lo_y and fp.min_y < hi_y and fp.min_x < wx + normal_reach and fp.max_x > wx - normal_reach:
+                return True
+    return False
 
 
 def _door_obstacles(plan: FloorPlan, room: Room) -> list[_Obstacle]:
@@ -196,28 +346,12 @@ def _door_obstacles(plan: FloorPlan, room: Room) -> list[_Obstacle]:
 
 def _window_segments(plan: FloorPlan, room: Room) -> list[tuple[Vec2, Vec2, Direction]]:
     """Window extents on this room's walls, with the direction each faces."""
-    from aip.engines.architecture.layout import _wall_direction
-
-    level = plan.level_at(room.level)
-    if level is None:
-        return []
-    out: list[tuple[Vec2, Vec2, Direction]] = []
-    for wall in level.walls:
-        if room.id not in wall.rooms:
-            continue
-        facing = _wall_direction(plan, wall)
-        for opening in wall.openings:
-            if not opening.kind.is_glazed:
-                continue
-            centre = wall.point_at(opening.position)
-            half = wall.direction_vector * (opening.width / 2)
-            out.append((centre - half, centre + half, facing))
-    return out
+    return [(a, b, f) for a, b, f, _s, _h in window_openings_for_room(plan, room)]
 
 
-def _wall_runs(room: Room) -> list[tuple[str, Vec2, Vec2, Vec2]]:
-    """The room's four wall faces as (name, start, end, inward normal)."""
-    box = room.bbox
+def _wall_runs(room: Room, box: BoundingBox | None = None) -> list[tuple[str, Vec2, Vec2, Vec2]]:
+    """The room's four clear interior wall faces as (name, start, end, inward normal)."""
+    box = box or room.bbox
     return [
         ("south", Vec2(box.min_x, box.min_y), Vec2(box.max_x, box.min_y), Vec2(0, 1)),
         ("east", Vec2(box.max_x, box.min_y), Vec2(box.max_x, box.max_y), Vec2(-1, 0)),
@@ -272,14 +406,15 @@ def _place_room(
     room: Room,
     brief: ClientBrief,
 ) -> tuple[list[PlacedFurniture], list[dict[str, Any]], float, list[str]]:
-    """Solve the furniture layout for one room."""
-    box = room.bbox
+    """Solve the furniture layout for one room strictly inside clear interior walls."""
+    box = inner_room_box(plan, room, clearance=0.015)
     catalogue = items_for(room.type)
     if not catalogue:
         return [], [], 0.0, []
 
     obstacles = _door_obstacles(plan, room)
-    windows = _window_segments(plan, room)
+    win_openings = window_openings_for_room(plan, room)
+    windows = [(a, b, f) for a, b, f, _s, _h in win_openings]
     placed: list[PlacedFurniture] = []
     unplaced: list[dict[str, Any]] = []
     notes: list[str] = []
@@ -287,36 +422,33 @@ def _place_room(
     def collides(candidate: BoundingBox, clearance: BoundingBox) -> bool:
         """Hard rejection only.
 
-        A position is illegal if the item body leaves the room, overlaps another
-        item, or blocks a door. Clearance overlapping another item's *body* is
-        deliberately not fatal - a nightstand legitimately sits inside the bed's
-        side clearance, and rejecting that produced bedrooms with no bed. Such
-        overlaps are penalised during scoring instead.
+        A position is illegal if the item body (including attached chairs/stools)
+        leaves the clear interior wall box, overlaps another item's occupied
+        envelope (with a 2 cm air gap), or overlaps any door swing / arch apron.
         """
-        if not _inside(candidate, box):
+        if not _inside(candidate, box, tolerance=0.004):
             return True
         for existing in placed:
-            if _overlaps(candidate, existing.footprint):
+            ex_env = occupied_envelope(existing.item_id, existing.footprint, existing.rotation)
+            if _overlaps(candidate, ex_env, tolerance=-0.02):
                 return True
-        return any(_overlaps(candidate, obstacle.box) for obstacle in obstacles)
+        return any(_overlaps(candidate, obstacle.box, tolerance=-0.01) for obstacle in obstacles)
 
     for item in catalogue:
-        result = _try_place(item, room, box, windows, placed, collides, brief, obstacles)
+        result = _try_place(item, room, box, windows, placed, collides, brief, obstacles, win_openings)
 
         if result is None and item.essential:
             # Second pass for essentials only. A designer facing a narrow room
             # pushes the bed into a corner and accepts one tight side rather
-            # than leaving the room without a bed. Reproducing that judgement
-            # matters: a "no layout possible" verdict on a perfectly ordinary
-            # 2.65 m bedroom is wrong and destroys trust in the whole output.
+            # than leaving the room without a bed.
             from dataclasses import replace
 
             relaxed = replace(
                 item,
                 side_clearance=item.side_clearance * 0.35,
-                front_clearance=max(0.55, item.front_clearance * 0.8),
+                front_clearance=max(0.48, item.front_clearance * 0.72),
             )
-            result = _try_place(relaxed, room, box, windows, placed, collides, brief, obstacles)
+            result = _try_place(relaxed, room, box, windows, placed, collides, brief, obstacles, win_openings)
             if result is not None:
                 result.notes = (
                     (result.notes + " ") if result.notes else ""
@@ -369,9 +501,11 @@ def _try_place(
     collides,
     brief: ClientBrief,
     obstacles: list[_Obstacle] | tuple[_Obstacle, ...] = (),
+    win_openings: list[tuple[Vec2, Vec2, Direction, float, float]] = (),
 ) -> PlacedFurniture | None:
     """Find the best legal position for one item, or None."""
     best: tuple[float, PlacedFurniture] | None = None
+    eff_h = effective_item_height(item.id, item.height)
 
     if item.placement is Placement.BESIDE:
         parent = next((p for p in placed if p.item_id == item.parent), None)
@@ -383,8 +517,8 @@ def _try_place(
         pf = parent.footprint
         if "chair" in item.id:
             # Place task chair directly in front of the desk, facing the desk.
-            x = parent.x + fx * (pf.width / 2 if abs(fx) > 0.5 else pf.height / 2) + fx * (item.depth / 2 + 0.06)
-            y = parent.y + fy * (pf.height / 2 if abs(fy) > 0.5 else pf.width / 2) + fy * (item.depth / 2 + 0.06)
+            x = parent.x + fx * (pf.width / 2 if abs(fx) > 0.5 else pf.height / 2) + fx * (item.depth / 2 + 0.08)
+            y = parent.y + fy * (pf.height / 2 if abs(fy) > 0.5 else pf.width / 2) + fy * (item.depth / 2 + 0.08)
             c_rot = (pr + 180.0) % 360.0
             swapped = abs(math.sin(math.radians(c_rot))) > 0.5
             cw = item.depth if swapped else item.width
@@ -403,8 +537,16 @@ def _try_place(
         iw = item.depth if swapped else item.width
         id_ = item.width if swapped else item.depth
         for sign in (1, -1):
-            x = parent.x + sign * sx * (pf.width / 2 + iw / 2 + 0.05) - fx * ((pf.height / 2 - id_ / 2) if abs(fy) > 0.5 else 0.0)
-            y = parent.y + sign * sy * (pf.height / 2 + id_ / 2 + 0.05) - fy * ((pf.width / 2 - iw / 2) if abs(fx) > 0.5 else 0.0)
+            x = (
+                parent.x
+                + sign * sx * (pf.width / 2 + iw / 2 + 0.06)
+                - fx * (pf.width / 2 - iw / 2)
+            )
+            y = (
+                parent.y
+                + sign * sy * (pf.height / 2 + id_ / 2 + 0.06)
+                - fy * (pf.height / 2 - id_ / 2)
+            )
             candidate = BoundingBox(x - iw / 2, y - id_ / 2, x + iw / 2, y + id_ / 2)
             clearance = _clearance_zone(candidate, Vec2(fx, fy), item.front_clearance, 0.0)
             if not collides(candidate, clearance):
@@ -424,41 +566,54 @@ def _try_place(
                 sf = sofa.footprint
                 sw = item.depth if sr in (90, 270) else item.width
                 sd = item.width if sr in (90, 270) else item.depth
-                for gap in (0.45, 0.35):
+                for gap in (0.45, 0.38, 0.30):
                     cx = sofa.x + fx * ((sf.width if abs(fx) > 0.5 else sf.height) / 2 + (sw if abs(fx) > 0.5 else sd) / 2 + gap)
                     cy = sofa.y + fy * ((sf.height if abs(fy) > 0.5 else sf.width) / 2 + (sd if abs(fy) > 0.5 else sw) / 2 + gap)
                     cand = BoundingBox(cx - sw / 2, cy - sd / 2, cx + sw / 2, cy + sd / 2)
-                    if _inside(cand, box) and not collides(cand, cand):
+                    if _inside(cand, box, tolerance=0.004) and not collides(cand, cand):
                         return PlacedFurniture(
                             item_id=item.id, name=item.name, x=round(cx, 3), y=round(cy, 3),
                             rotation=float(sr), width=item.width, depth=item.depth, height=item.height,
                             cost=item.cost, notes=item.notes,
                         )
         # Search a grid rather than only the exact centroid; for oversized dining tables
-        # in compact dining rooms, also try a 4-seater step-down before leaving the room empty.
+        # in compact dining rooms, step down gracefully so ALL chairs clear walls & doors!
         size_trials = [(item.width, item.depth, item.name)]
-        if "dining" in item.id and item.width >= 1.6:
-            size_trials.append((1.35, 0.85, "4-seater dining table"))
+        if item.id == "dining_round":
+            if item.width > 1.0:
+                size_trials.append((0.98, 0.98, "4-seater round dining table"))
+        elif "dining" in item.id:
+            if item.width >= 1.95:
+                size_trials.append((1.75, 0.90, "6-seater dining table"))
+            if item.width >= 1.55:
+                size_trials.append((1.35, 0.85, "4-seater dining table"))
+            if item.width >= 1.25:
+                size_trials.append((1.15, 0.78, "Compact 4-seater dining table"))
         for tw, td, tname in size_trials:
             for rotation in (0.0, 90.0):
                 w = td if rotation == 90 else tw
                 d = tw if rotation == 90 else td
-                steps = 15
+                steps = 17
                 for ix in range(steps):
                     for iy in range(steps):
                         cx = box.min_x + box.width * (ix + 0.5) / steps
                         cy = box.min_y + box.height * (iy + 0.5) / steps
                         candidate = BoundingBox(cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2)
+                        env = occupied_envelope(item.id, candidate, rotation)
                         clearance = BoundingBox(
-                            candidate.min_x - item.side_clearance,
-                            candidate.min_y - item.front_clearance,
-                            candidate.max_x + item.side_clearance,
-                            candidate.max_y + item.front_clearance,
+                            min(env.min_x, candidate.min_x - item.side_clearance),
+                            min(env.min_y, candidate.min_y - item.front_clearance),
+                            max(env.max_x, candidate.max_x + item.side_clearance),
+                            max(env.max_y, candidate.max_y + item.front_clearance),
                         )
-                        if not _inside(clearance, box) or collides(candidate, candidate):
+                        if not _inside(env, box, tolerance=0.004):
                             continue
+                        if collides(env, env):
+                            continue
+                        # Prefer keeping walking clearance inside box too
+                        clr_pen = 0.0 if _inside(clearance, box, tolerance=0.08) else 0.45
                         offset = Vec2(cx, cy).distance_to(box.centre)
-                        score = 1.0 - offset / max(box.width, box.height)
+                        score = 1.0 - offset / max(box.width, box.height) - clr_pen
                         if best is None or score > best[0]:
                             best = (
                                 score,
@@ -473,177 +628,163 @@ def _try_place(
                 break
         return best[1] if best else None
 
-    # AGAINST_WALL, CORNER, COUNTER_RUN and FLOATING all slide along wall faces.
-    # Each wall is tried in two orientations: the natural one with the item's
-    # back to the wall, and a quarter turn with its long side to the wall. The
-    # turned option is worse and is scored down, but in a narrow room it is
-    # often the only arrangement that fits - and it is what a designer would do
-    # rather than declaring the room unfurnishable.
-    # Back-to-wall fixtures & equipment (wardrobes, beds, TV units, kitchen counters,
-    # WCs, basins, desks, mandirs, sofas) MUST NEVER be rotated sideways into the room!
+    # AGAINST_WALL, CORNER, COUNTER_RUN and FLOATING all slide along clear interior wall faces.
+    # Back-to-wall fixtures & equipment MUST NEVER be rotated sideways into the room!
     allow_turned = item.placement is Placement.FLOATING
-    for name, start, end, normal in _wall_runs(room):
-        length = (end - start).length
-        unit = (end - start).normalised()
-        along_x = abs(unit.x) > 0.5
-        base_rotation = _rotation_for(normal)
+    wall_runs = _wall_runs(room, box)
 
-        for turned in ((False, True) if allow_turned else (False,)):
-            face = item.depth if turned else item.width
-            depth = item.width if turned else item.depth
-            if length < face + 0.1:
-                continue
-            rotation = (base_rotation + 90) % 360 if turned else base_rotation
-            w = face if along_x else depth
-            d = depth if along_x else face
-            turn_penalty = 0.45 if turned else 0.0
+    def _search_walls(
+        w_try: float,
+        d_try: float,
+        *,
+        forbid_window: bool,
+        front_clr_cap: float | None = None,
+        side_clr_scale: float = 1.0,
+        note_suffix: str = "",
+    ) -> tuple[float, PlacedFurniture] | None:
+        local_best: tuple[float, PlacedFurniture] | None = None
+        for name, start, end, normal in wall_runs:
+            length = (end - start).length
+            unit = (end - start).normalised()
+            along_x = abs(unit.x) > 0.5
+            base_rotation = _rotation_for(normal)
 
-            steps = max(6, int(length / 0.12))
-            for step in range(steps + 1):
-                centre_along = start + unit * ((step / steps) * length)
-                # Offset from the wall by half the extent *along the normal*:
-                # `d` for a wall running along X, `w` for one running along Y.
-                # Using `d` unconditionally makes items on east and west walls
-                # straddle the wall and be rejected as outside the room.
-                offset = (d if along_x else w) / 2
-                centre = centre_along + normal * offset
-                candidate = BoundingBox(
-                    centre.x - w / 2, centre.y - d / 2, centre.x + w / 2, centre.y + d / 2
-                )
-                clearance = _clearance_zone(
-                    candidate, normal, item.front_clearance, item.side_clearance
-                )
-                if not _inside(candidate, box) or not _inside(clearance, box):
+            for turned in ((False, True) if allow_turned else (False,)):
+                face = d_try if turned else w_try
+                depth = w_try if turned else d_try
+                if length < face + 0.04:
                     continue
-                if collides(candidate, candidate):
-                    continue
+                rotation = (base_rotation + 90) % 360 if turned else base_rotation
+                w = face if along_x else depth
+                d = depth if along_x else face
+                turn_penalty = 0.45 if turned else 0.0
 
-                score = _score_position(
-                    item, room, candidate, name, normal, windows, placed, box, brief, obstacles
-                ) - turn_penalty
-                # Clearance landing on another item's body is workable for nightstands,
-                # but sanitary fixtures (WC, basin, shower) must NEVER crowd each other!
-                for existing in placed:
-                    if _overlaps(clearance, existing.footprint):
-                        score -= 2.0 if (item.id in {"wc", "basin", "shower"} or existing.item_id in {"wc", "basin", "shower"}) else 0.3
-                if item.id in {"wc", "basin"}:
-                    # Enforce >= 0.22 m elbow clearance between WC and adjacent vanity/wall.
-                    wc_pad = BoundingBox(candidate.min_x - 0.20, candidate.min_y - 0.20, candidate.max_x + 0.20, candidate.max_y + 0.20)
-                    for existing in placed:
-                        if existing.item_id in {"wc", "basin", "shower"} and _overlaps(wc_pad, existing.footprint):
-                            score -= 1.8
-
-                if best is None or score > best[0]:
-                    best = (
-                        score,
-                        PlacedFurniture(
-                            item_id=item.id, name=item.name,
-                            x=round(centre.x, 3), y=round(centre.y, 3), rotation=rotation,
-                            width=item.width, depth=item.depth, height=item.height,
-                            cost=item.cost, against_wall=name,
-                            facing=_facing_label(normal),
-                            notes=(item.notes + (" Turned to fit the wall run." if turned else "")).strip(),
-                        ),
+                steps = max(8, int(length / 0.10))
+                for step in range(steps + 1):
+                    centre_along = start + unit * ((step / steps) * length)
+                    offset = (d if along_x else w) / 2
+                    centre = centre_along + normal * offset
+                    candidate = BoundingBox(
+                        centre.x - w / 2, centre.y - d / 2, centre.x + w / 2, centre.y + d / 2
                     )
+                    env = occupied_envelope(item.id, candidate, rotation)
+                    fc = min(item.front_clearance, front_clr_cap) if front_clr_cap is not None else item.front_clearance
+                    sc_val = item.side_clearance * side_clr_scale
+                    clearance = _clearance_zone(candidate, normal, fc, sc_val)
+                    if not _inside(env, box, tolerance=0.004) or not _inside(clearance, box, tolerance=0.02):
+                        continue
+                    if collides(env, env):
+                        continue
+                    if forbid_window and win_openings and blocks_window_opening(candidate, eff_h, win_openings):
+                        continue
 
-    # Compact kitchens often cannot fit a full 3.0 m straight run between doors/windows.
-    # Step the modular counter width down gracefully so every kitchen gets a real counter,
-    # sink, hob, backsplash, and chimney instead of an empty wall.
+                    score = _score_position(
+                        item, room, candidate, name, normal, windows, placed, box, brief, obstacles, win_openings
+                    ) - turn_penalty
+                    for existing in placed:
+                        if _overlaps(clearance, existing.footprint):
+                            score -= 2.2 if (item.id in {"wc", "basin", "shower"} or existing.item_id in {"wc", "basin", "shower"}) else 0.3
+                    if item.id in {"wc", "basin"}:
+                        wc_pad = BoundingBox(candidate.min_x - 0.18, candidate.min_y - 0.18, candidate.max_x + 0.18, candidate.max_y + 0.18)
+                        for existing in placed:
+                            if existing.item_id in {"wc", "basin", "shower"} and _overlaps(wc_pad, existing.footprint):
+                                score -= 1.8
+
+                    if local_best is None or score > local_best[0]:
+                        scale_cost = round(item.cost * (w_try / max(item.width, 0.5)), 0) if abs(w_try - item.width) > 0.05 else item.cost
+                        local_best = (
+                            score,
+                            PlacedFurniture(
+                                item_id=item.id, name=item.name,
+                                x=round(centre.x, 3), y=round(centre.y, 3), rotation=rotation,
+                                width=w_try, depth=d_try, height=item.height,
+                                cost=scale_cost, against_wall=name,
+                                facing=_facing_label(normal),
+                                notes=(item.notes + (" Turned to fit the wall run." if turned else "") + note_suffix).strip(),
+                            ),
+                        )
+        return local_best
+
+    # Pass 1: Full clearances on a SOLID wall (strictly avoiding glazed windows!)
+    best = _search_walls(item.width, item.depth, forbid_window=True)
+
+    # Pass 1b: Relax clearances gently on a SOLID wall BEFORE ever stepping down or touching a window!
+    # (e.g. a 2.82 m living room fits a TV on the 6 m solid wall at 2.3 m viewing distance rather
+    # than blocking the north window just because ideal front_clearance was 2.5 m!)
+    if best is None:
+        if any(k in item.id for k in ("tv", "media", "screen")):
+            best = _search_walls(item.width, item.depth, forbid_window=True, front_clr_cap=1.65, side_clr_scale=0.35)
+        elif item.id.startswith("bed"):
+            best = _search_walls(item.width, item.depth, forbid_window=True, front_clr_cap=0.52, side_clr_scale=0.15)
+        elif item.id in ("fridge", "tall_unit", "shower", "basin", "vanity_basin", "wc") or "wardrobe" in item.id:
+            best = _search_walls(item.width, item.depth, forbid_window=True, front_clr_cap=0.50, side_clr_scale=0.15)
+        elif item.essential:
+            best = _search_walls(item.width, item.depth, forbid_window=True, front_clr_cap=max(0.45, item.front_clearance * 0.68), side_clr_scale=0.25)
+
+    # Pass 2: Step-down widths on SOLID walls before ever considering blocking a window!
     if best is None and item.placement is Placement.COUNTER_RUN:
         for alt_w in (2.4, 2.0, 1.65, 1.35):
             if alt_w >= item.width:
                 continue
-            for name, start, end, normal in _wall_runs(room):
-                length = (end - start).length
-                if length < alt_w + 0.08:
-                    continue
-                unit = (end - start).normalised()
-                along_x = abs(unit.x) > 0.5
-                rotation = _rotation_for(normal)
-                w = alt_w if along_x else item.depth
-                d = item.depth if along_x else alt_w
-                steps = max(6, int(length / 0.12))
-                for step in range(steps + 1):
-                    centre_along = start + unit * ((step / steps) * length)
-                    offset = (d if along_x else w) / 2
-                    centre = centre_along + normal * offset
-                    candidate = BoundingBox(
-                        centre.x - w / 2, centre.y - d / 2, centre.x + w / 2, centre.y + d / 2
-                    )
-                    clearance = _clearance_zone(
-                        candidate, normal, min(item.front_clearance, 0.75), 0.0
-                    )
-                    if not _inside(candidate, box) or not _inside(clearance, box):
-                        continue
-                    if collides(candidate, candidate):
-                        continue
-                    score = _score_position(
-                        item, room, candidate, name, normal, windows, placed, box, brief
-                    )
-                    for existing in placed:
-                        if _overlaps(clearance, existing.footprint):
-                            score -= 0.3
-                    if best is None or score > best[0]:
-                        best = (
-                            score,
-                            PlacedFurniture(
-                                item_id=item.id, name=item.name,
-                                x=round(centre.x, 3), y=round(centre.y, 3), rotation=rotation,
-                                width=alt_w, depth=item.depth, height=item.height,
-                                cost=round(item.cost * (alt_w / max(item.width, 0.5)), 0),
-                                against_wall=name,
-                                facing=_facing_label(normal),
-                                notes=(item.notes + f" Sized to {alt_w:.1f} m for this kitchen wall.").strip(),
-                            ),
-                        )
+            best = _search_walls(alt_w, item.depth, forbid_window=True, front_clr_cap=0.72, side_clr_scale=0.2, note_suffix=f" Sized to {alt_w:.1f} m for this kitchen wall.")
             if best is not None:
                 break
 
-    # Tall wardrobes should step down to a clean solid wall (1.8 m / 1.5 m)
-    # rather than blocking a bedroom window or crowding the foot of the bed.
-    if "wardrobe" in item.id and (best is None or best[0] < -1.0):
-        for alt_w in (1.8, 1.5):
+    if best is None and "wardrobe" in item.id:
+        for alt_w in (1.8, 1.5, 1.2):
             if alt_w >= item.width:
                 continue
-            for name, start, end, normal in _wall_runs(room):
-                length = (end - start).length
-                if length < alt_w + 0.08:
+            best = _search_walls(alt_w, item.depth, forbid_window=True, front_clr_cap=0.52, side_clr_scale=0.2, note_suffix=f" Sized to {alt_w:.1f} m for solid wall.")
+            if best is not None:
+                break
+
+    if best is None and any(k in item.id for k in ("tv", "media", "screen")):
+        for alt_w in (1.5, 1.25):
+            if alt_w >= item.width:
+                continue
+            best = _search_walls(alt_w, item.depth, forbid_window=True, front_clr_cap=1.60, side_clr_scale=0.2, note_suffix=f" Sized to {alt_w:.1f} m for solid wall.")
+            if best is not None:
+                break
+
+    if best is None and item.id in ("bed_king", "bed_queen"):
+        for alt_w, alt_d in (((1.60, 2.00), (1.50, 1.92)) if item.id == "bed_king" else ((1.45, 1.92), (1.35, 1.90))):
+            best = _search_walls(alt_w, alt_d, forbid_window=True, front_clr_cap=0.48, side_clr_scale=0.10, note_suffix=" Compact frame for solid wall.")
+            if best is not None:
+                break
+
+    if best is None and item.id == "shower":
+        for alt_s in (0.85, 0.80):
+            if alt_s >= item.width:
+                continue
+            best = _search_walls(alt_s, alt_s, forbid_window=True, front_clr_cap=0.45, side_clr_scale=0.15)
+            if best is not None:
+                break
+
+    if best is None and item.id == "fridge":
+        for alt_s in (0.62, 0.56):
+            best = _search_walls(alt_s, alt_s, forbid_window=True, front_clr_cap=0.45, side_clr_scale=0.10, note_suffix=" Compact fridge for solid wall.")
+            if best is not None:
+                break
+
+    if best is None and item.id in ("basin", "vanity_basin"):
+        for alt_w in (0.65, 0.55):
+            if alt_w >= item.width:
+                continue
+            best = _search_walls(alt_w, item.depth, forbid_window=True, front_clr_cap=0.45, side_clr_scale=0.15)
+            if best is not None:
+                break
+
+    # Pass 3: ONLY for essential items if literally zero solid-wall pose exists in the room!
+    # (For bathrooms under high 1.80 m ventilators, arch3d trims vanity/shower height below sill.)
+    if best is None and item.essential:
+        best = _search_walls(item.width, item.depth, forbid_window=False)
+        if best is None and item.placement is Placement.COUNTER_RUN:
+            for alt_w in (2.4, 2.0, 1.65, 1.35):
+                if alt_w >= item.width:
                     continue
-                unit = (end - start).normalised()
-                along_x = abs(unit.x) > 0.5
-                rotation = _rotation_for(normal)
-                w = alt_w if along_x else item.depth
-                d = item.depth if along_x else alt_w
-                steps = max(6, int(length / 0.12))
-                for step in range(steps + 1):
-                    centre_along = start + unit * ((step / steps) * length)
-                    offset = (d if along_x else w) / 2
-                    centre = centre_along + normal * offset
-                    candidate = BoundingBox(
-                        centre.x - w / 2, centre.y - d / 2, centre.x + w / 2, centre.y + d / 2
-                    )
-                    clearance = _clearance_zone(candidate, normal, item.front_clearance, item.side_clearance)
-                    if not _inside(candidate, box) or not _inside(clearance, box):
-                        continue
-                    if collides(candidate, candidate):
-                        continue
-                    score = _score_position(item, room, candidate, name, normal, windows, placed, box, brief, obstacles)
-                    for existing in placed:
-                        if _overlaps(clearance, existing.footprint):
-                            score -= 0.3
-                    if best is None or score > best[0]:
-                        best = (
-                            score,
-                            PlacedFurniture(
-                                item_id=item.id, name=item.name,
-                                x=round(centre.x, 3), y=round(centre.y, 3), rotation=rotation,
-                                width=alt_w, depth=item.depth, height=item.height,
-                                cost=round(item.cost * (alt_w / max(item.width, 0.5)), 0),
-                                against_wall=name,
-                                facing=_facing_label(normal),
-                                notes=(item.notes + f" Sized to {alt_w:.1f} m for solid wall.").strip(),
-                            ),
-                        )
+                best = _search_walls(alt_w, item.depth, forbid_window=False, front_clr_cap=0.72, note_suffix=f" Sized to {alt_w:.1f} m for this kitchen wall.")
+                if best is not None:
+                    break
 
     return best[1] if best else None
 
@@ -659,27 +800,31 @@ def _score_position(
     box: BoundingBox,
     brief: ClientBrief,
     obstacles: list[_Obstacle] | tuple[_Obstacle, ...] = (),
+    win_openings: list[tuple[Vec2, Vec2, Direction, float, float]] = (),
 ) -> float:
     """Rank a legal position by how well it serves the item's purpose."""
     score = 1.0
     centre = candidate.centre
+    eff_h = effective_item_height(item.id, item.height)
 
     # Prefer a solid wall behind tall/wall-mounted fixtures, not a window.
-    # Check the FULL candidate footprint (not just centre) so wide wardrobes & TVs
-    # never slide half-way across an exterior window!
-    on_window = any(
-        candidate.min_x < max(a.x, b.x) + 0.08
-        and candidate.max_x > min(a.x, b.x) - 0.08
-        and candidate.min_y < max(a.y, b.y) + 0.42
-        and candidate.max_y > min(a.y, b.y) - 0.42
-        for a, b, _ in windows
+    on_window = (
+        blocks_window_opening(candidate, eff_h, win_openings)
+        if win_openings
+        else any(
+            candidate.min_x < max(a.x, b.x) + 0.30
+            and candidate.max_x > min(a.x, b.x) - 0.30
+            and candidate.min_y < max(a.y, b.y) + 0.30
+            and candidate.max_y > min(a.y, b.y) - 0.30
+            for a, b, _ in windows
+        )
     )
     if "tv" in item.id or "media" in item.id or "screen" in item.id:
-        score += 0.4 if not on_window else -3.8
-    elif any(k in item.id for k in ("wardrobe", "tall_unit", "fridge", "mandir", "mirror", "dresser")):
-        score += 0.2 if not on_window else -3.5
+        score += 0.5 if not on_window else -8.5
+    elif eff_h >= 1.35 or any(k in item.id for k in ("wardrobe", "tall_unit", "fridge", "mandir", "mirror", "dresser", "crockery", "bookshelf", "shower", "basin", "bar_cabinet")):
+        score += 0.3 if not on_window else -8.0
     elif any(k in item.id for k in ("bed", "sofa")):
-        score += 0.0 if not on_window else -1.60
+        score += 0.15 if not on_window else -4.8
 
     # Desks want daylight in front, and north light specifically to avoid glare.
     if "desk" in item.id and windows:
@@ -759,9 +904,12 @@ def _score_position(
         )
         score += max(0.0, 1.0 - corner_distance * 0.6)
 
-    # Kitchen counters want the longest available wall.
+    # Kitchen counters love sitting along the window wall (natural daylight over the sink,
+    # while upper cabinets auto-clip around the window — leaving solid walls free for fridge & tall unit!).
     if item.placement is Placement.COUNTER_RUN:
         score += 0.5 if wall_name in {"south", "north"} and box.width >= box.height else 0.0
+        if win_openings and blocks_window_opening(candidate, 1.40, win_openings):
+            score += 2.40
 
     # Vastu preferences where the client asked for them, applied as a nudge -
     # never at the cost of a layout that would otherwise fail.

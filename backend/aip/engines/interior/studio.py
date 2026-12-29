@@ -795,6 +795,8 @@ def default_theme_for(plan: FloorPlan) -> dict[str, Any]:
 
 def studio_rooms(plan: FloorPlan) -> list[dict[str, Any]]:
     """Every designable room on the plan with clean numbered labels, polygons, and openings."""
+    from aip.engines.interior.engine import inner_room_box
+
     out: list[dict[str, Any]] = []
     for lv in plan.levels:
         kept = [r for r in lv.rooms if r.type not in _SKIP_ROOMS and len(r.polygon) >= 3]
@@ -808,6 +810,7 @@ def studio_rooms(plan: FloorPlan) -> list[dict[str, Any]]:
             seen[base] = seen.get(base, 0) + 1
             label = f"{base} {seen[base]}" if totals[base] > 1 else base
             box = r.bbox
+            ibox = inner_room_box(plan, r, clearance=0.015)
             doors = []
             windows = []
             for w in lv.walls:
@@ -841,6 +844,11 @@ def studio_rooms(plan: FloorPlan) -> list[dict[str, Any]]:
                     "min_x": round(box.min_x, 3), "min_y": round(box.min_y, 3),
                     "max_x": round(box.max_x, 3), "max_y": round(box.max_y, 3),
                     "width": round(box.width, 3), "height": round(box.height, 3),
+                },
+                "inner_bbox": {
+                    "min_x": round(ibox.min_x, 3), "min_y": round(ibox.min_y, 3),
+                    "max_x": round(ibox.max_x, 3), "max_y": round(ibox.max_y, 3),
+                    "width": round(ibox.width, 3), "height": round(ibox.height, 3),
                 },
                 "polygon": [[round(p.x, 3), round(p.y, 3)] for p in r.polygon],
                 "doors": doors,
@@ -1094,9 +1102,11 @@ def default_items_for_room(plan: FloorPlan, room: Room, brief: ClientBrief | Non
 
 
 def clean_room_items(plan: FloorPlan, room: Room, raw_items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Validate and clamp edited furniture items strictly inside the room."""
+    """Validate, wall-inset clamp, and collision-separate edited furniture items strictly inside clear interior walls."""
+    from aip.engines.interior.engine import inner_room_box, occupied_envelope
+
     notes: list[str] = []
-    box = room.bbox
+    box = inner_room_box(plan, room, clearance=0.015)
     doors = _door_zones(plan, room)
     out: list[dict[str, Any]] = []
     for raw in (raw_items or [])[:48]:
@@ -1111,13 +1121,12 @@ def clean_room_items(plan: FloorPlan, room: Room, raw_items: list[dict[str, Any]
         idp = float(raw.get("d") or cat.depth)
         ih = float(raw.get("h") or cat.height)
         size_name = str(raw.get("size") or "")
-        # Clamp reasonable dimensions
-        iw = max(0.18, min(iw, max(box.width, box.height) - 0.05))
-        idp = max(0.04, min(idp, max(box.width, box.height) - 0.05))
+        # Clamp reasonable dimensions inside clear interior bounds
+        iw = max(0.18, min(iw, max(box.width, box.height) - 0.02))
+        idp = max(0.04, min(idp, max(box.width, box.height) - 0.02))
         rw, rd = (idp, iw) if swapped else (iw, idp)
-        if rw > box.width + 0.02 or rd > box.height + 0.02:
-            # Try rotating 90 degrees automatically so the item still fits
-            if idp <= box.width + 0.02 and iw <= box.height + 0.02:
+        if rw > box.width + 0.01 or rd > box.height + 0.01:
+            if idp <= box.width + 0.01 and iw <= box.height + 0.01:
                 rot = (rot + 90.0) % 360
                 rw, rd = rd, rw
                 notes.append(f"Rotated {cat.name.lower()} 90° to fit inside {room.display_name()}.")
@@ -1126,16 +1135,14 @@ def clean_room_items(plan: FloorPlan, room: Room, raw_items: list[dict[str, Any]
                 continue
         x = float(raw.get("x", box.centre.x))
         y = float(raw.get("y", box.centre.y))
-        margin = 0.02
-        cx = min(max(x, box.min_x + rw / 2 + margin), box.max_x - rw / 2 - margin)
-        cy = min(max(y, box.min_y + rd / 2 + margin), box.max_y - rd / 2 - margin)
+        cx = min(max(x, box.min_x + rw / 2), box.max_x - rw / 2)
+        cy = min(max(y, box.min_y + rd / 2), box.max_y - rd / 2)
         if math.hypot(cx - x, cy - y) > 0.06:
             notes.append(f"Kept {cat.name.lower()} inside {room.display_name()} walls.")
         fp = _item_footprint(cx, cy, iw, idp, rot)
         if iid not in WALL_MOUNTED and iid not in CEILING_HUNG and iid not in FLOOR_LAYING:
-            if any(_overlaps(fp, dz, tol=0.08) for dz in doors):
+            if any(_overlaps(fp, dz, tol=0.02) for dz in doors):
                 notes.append(f"{cat.name} sits close to a door swing — consider nudging it.")
-        # Scale cost gently when resized
         scale_ratio = (iw * idp) / max(cat.width * cat.depth, 0.01)
         cost = round(cat.cost * (0.65 + 0.35 * min(1.8, max(0.6, scale_ratio))) / 500) * 500 if cat.cost else 0.0
         out.append({
@@ -1153,6 +1160,36 @@ def clean_room_items(plan: FloorPlan, room: Room, raw_items: list[dict[str, Any]
             "size": size_name,
             "mount": "wall" if iid in WALL_MOUNTED else "ceiling" if iid in CEILING_HUNG else "floor_flat" if iid in FLOOR_LAYING else "floor",
         })
+
+    # Iterative SAT separation pass so edited/resized solid floor items never stack on top of each other
+    non_solid = WALL_MOUNTED | CEILING_HUNG | FLOOR_LAYING
+    for _pass in range(4):
+        moved_any = False
+        for i in range(len(out)):
+            a = out[i]
+            if a["item_id"] in non_solid:
+                continue
+            for j in range(i + 1, len(out)):
+                b = out[j]
+                if b["item_id"] in non_solid:
+                    continue
+                fp_a = occupied_envelope(a["item_id"], _item_footprint(a["x"], a["y"], a["w"], a["d"], a["rotation"]), a["rotation"])
+                fp_b = occupied_envelope(b["item_id"], _item_footprint(b["x"], b["y"], b["w"], b["d"], b["rotation"]), b["rotation"])
+                pen_x = min(fp_a.max_x, fp_b.max_x) - max(fp_a.min_x, fp_b.min_x) + 0.02
+                pen_y = min(fp_a.max_y, fp_b.max_y) - max(fp_a.min_y, fp_b.min_y) + 0.02
+                if pen_x > 0.025 and pen_y > 0.025:
+                    sw_b = b["rotation"] in (90.0, 270.0)
+                    rw_b, rd_b = (b["d"], b["w"]) if sw_b else (b["w"], b["d"])
+                    if pen_x <= pen_y:
+                        sgn = 1.0 if b["x"] >= a["x"] else -1.0
+                        b["x"] = round(min(max(b["x"] + sgn * pen_x, box.min_x + rw_b / 2), box.max_x - rw_b / 2), 3)
+                    else:
+                        sgn = 1.0 if b["y"] >= a["y"] else -1.0
+                        b["y"] = round(min(max(b["y"] + sgn * pen_y, box.min_y + rd_b / 2), box.max_y - rd_b / 2), 3)
+                    moved_any = True
+        if not moved_any:
+            break
+
     return out, notes
 
 
@@ -1167,30 +1204,47 @@ def auto_place_item(
     size_d: float | None = None,
     size_name: str = "",
 ) -> tuple[dict[str, Any] | None, str]:
-    """Find a clean, collision-aware position for a newly added item in `room`."""
-    from aip.engines.interior.engine import _window_segments
+    """Find a strictly collision-free position for a newly added item in `room`.
+
+    Hard-rejects wall-thickness clipping, solid furniture-vs-furniture overlaps
+    (including dining chairs & bar stools), door-swing collisions, and tall items
+    covering glazed windows. Automatically tries standard compact size step-downs
+    before declining when a room is too tight.
+    """
+    from aip.engines.interior.engine import (
+        blocks_window_opening,
+        effective_item_height,
+        inner_room_box,
+        occupied_envelope,
+        window_openings_for_room,
+    )
 
     cat = get_item(item_id)
     if cat is None:
         return None, f"Unknown item '{item_id}'."
-    box = room.bbox
-    iw = size_w or cat.width
-    idp = size_d or cat.depth
+    box = inner_room_box(plan, room, clearance=0.015)
+    base_iw = size_w or cat.width
+    base_idp = size_d or cat.depth
     doors = _door_zones(plan, room)
-    windows = _window_segments(plan, room)
+    win_openings = window_openings_for_room(plan, room)
     occupied = [
-        _item_footprint(e["x"], e["y"], e["w"], e["d"], e["rotation"])
+        occupied_envelope(
+            str(e.get("item_id") or ""),
+            _item_footprint(e["x"], e["y"], e["w"], e["d"], e["rotation"]),
+            float(e.get("rotation") or 0.0),
+        )
         for e in existing
         if e.get("item_id") not in (WALL_MOUNTED | CEILING_HUNG | FLOOR_LAYING)
     ]
+    eff_h = effective_item_height(item_id, cat.height)
 
     # Ceiling / rug items go naturally near the room centre (or under anchor furniture for rugs!)
     if item_id in CEILING_HUNG or item_id in FLOOR_LAYING:
         rot = 0.0
-        if iw > box.width - 0.1 and idp <= box.width - 0.1 and iw <= box.height - 0.1:
+        if base_iw > box.width - 0.1 and base_idp <= box.width - 0.1 and base_iw <= box.height - 0.1:
             rot = 90.0
-        w_fit = min(iw, max(0.5, (box.height if rot == 90 else box.width) - 0.25))
-        d_fit = min(idp, max(0.5, (box.width if rot == 90 else box.height) - 0.25))
+        w_fit = min(base_iw, max(0.5, (box.height if rot == 90 else box.width) - 0.20))
+        d_fit = min(base_idp, max(0.5, (box.width if rot == 90 else box.height) - 0.20))
         cx, cy = box.centre.x, box.centre.y
         if item_id in FLOOR_LAYING:
             anchor = next(
@@ -1203,8 +1257,8 @@ def auto_place_item(
             if anchor is not None:
                 rw = d_fit if rot == 90 else w_fit
                 rd = w_fit if rot == 90 else d_fit
-                cx = max(box.min_x + rw / 2 + 0.05, min(box.max_x - rw / 2 - 0.05, float(anchor["x"])))
-                cy = max(box.min_y + rd / 2 + 0.05, min(box.max_y - rd / 2 - 0.05, float(anchor["y"])))
+                cx = max(box.min_x + rw / 2 + 0.04, min(box.max_x - rw / 2 - 0.04, float(anchor["x"])))
+                cy = max(box.min_y + rd / 2 + 0.04, min(box.max_y - rd / 2 - 0.04, float(anchor["y"])))
         return {
             "uid": f"it_{uuid.uuid4().hex[:8]}",
             "item_id": item_id,
@@ -1221,108 +1275,188 @@ def auto_place_item(
             "mount": "ceiling" if item_id in CEILING_HUNG else "floor_flat",
         }, ""
 
-    # Search candidate positions: wall snaps first for wall/corner items, grid for centre/floating
-    candidates: list[tuple[float, float, float, float]] = []  # (score, x, y, rot)
-    wall_defs = [
-        (0.0, box.min_y + idp / 2 + 0.04, "x"),     # south wall facing north
-        (180.0, box.max_y - idp / 2 - 0.04, "x"),   # north wall facing south
-        (90.0, box.max_x - idp / 2 - 0.04, "y"),    # east wall facing west
-        (270.0, box.min_x + idp / 2 + 0.04, "y"),   # west wall facing east
+    # Task chair placed beside an existing desk whenever present!
+    if "chair" in item_id and item_id.startswith("task_"):
+        desk = next((e for e in existing if "desk" in str(e.get("item_id", ""))), None)
+        if desk is not None:
+            pr = round(float(desk.get("rotation") or 0.0)) % 360
+            fx, fy = (0, 1) if pr == 0 else (-1, 0) if pr == 90 else (0, -1) if pr == 180 else (1, 0)
+            dfp = _item_footprint(desk["x"], desk["y"], desk["w"], desk["d"], pr)
+            c_rot = (pr + 180.0) % 360.0
+            cx = float(desk["x"]) + fx * ((dfp.width if abs(fx) > 0.5 else dfp.height) / 2 + base_idp / 2 + 0.08)
+            cy = float(desk["y"]) + fy * ((dfp.height if abs(fy) > 0.5 else dfp.width) / 2 + base_idp / 2 + 0.08)
+            fp = _item_footprint(cx, cy, base_iw, base_idp, c_rot)
+            if (
+                fp.min_x >= box.min_x - 0.004 and fp.max_x <= box.max_x + 0.004
+                and fp.min_y >= box.min_y - 0.004 and fp.max_y <= box.max_y + 0.004
+                and not any(_overlaps(fp, dz, tol=-0.01) for dz in doors)
+                and not any(_overlaps(fp, occ, tol=-0.02) for occ in occupied)
+                and not blocks_window_opening(fp, eff_h, win_openings)
+            ):
+                return {
+                    "uid": f"it_{uuid.uuid4().hex[:8]}",
+                    "item_id": item_id,
+                    "name": cat.name,
+                    "x": round(cx, 3),
+                    "y": round(cy, 3),
+                    "rotation": c_rot,
+                    "w": round(base_iw, 3),
+                    "d": round(base_idp, 3),
+                    "h": cat.height,
+                    "cost": cat.cost,
+                    "colour": _hex(colour),
+                    "size": size_name,
+                    "mount": "floor",
+                }, ""
+
+    # Build size trial ladder (requested size first, then graceful compact step-downs if unrequested)
+    size_trials: list[tuple[float, float, str]] = [(base_iw, base_idp, size_name)]
+    if size_w is None and size_d is None:
+        if item_id == "dining_8":
+            size_trials.extend([(1.85, 0.90, "6-Seater"), (1.50, 0.85, "Compact 6-Seater"), (1.25, 0.80, "4-Seater")])
+        elif item_id == "dining_6":
+            size_trials.extend([(1.40, 0.85, "4-Seater"), (1.15, 0.78, "Compact 4-Seater")])
+        elif item_id == "dining_round":
+            size_trials.append((0.95, 0.95, "Compact Round"))
+        elif item_id in ("sofa_l", "sectional"):
+            size_trials.extend([(2.15, 1.50, "Compact L"), (1.90, 1.35, "Studio L")])
+        elif item_id in ("wfh_desk", "desk", "study_desk"):
+            size_trials.extend([(1.10, 0.55, "Compact"), (0.95, 0.50, "Slim")])
+        elif item_id in ("bookshelf_x", "bookshelf", "bar_cabinet", "crockery_unit"):
+            size_trials.extend([(0.85, min(base_idp, 0.36), "Compact"), (0.70, min(base_idp, 0.34), "Slim")])
+        elif item_id == "bar_counter":
+            size_trials.extend([(1.40, 0.55, "Compact Bar"), (1.15, 0.50, "Slim Bar")])
+        elif item_id in ("floor_lamp", "plant_tall", "plant_small", "pouffe"):
+            size_trials.append((max(0.32, base_iw * 0.82), max(0.32, base_idp * 0.82), "Compact"))
+        elif "wardrobe" in item_id:
+            size_trials.extend([(1.60, base_idp, "Medium"), (1.30, base_idp, "Compact")])
+
+    # Wall-mounted items also need to check against tall furniture on the same wall
+    tall_occupied = [
+        _item_footprint(e["x"], e["y"], e["w"], e["d"], e["rotation"])
+        for e in existing
+        if e.get("item_id") not in (CEILING_HUNG | FLOOR_LAYING)
+        and effective_item_height(str(e.get("item_id") or ""), float(e.get("h") or 0.8)) >= 1.25
     ]
 
-    def score_pose(cx: float, cy: float, rot: float) -> float | None:
-        fp = _item_footprint(cx, cy, iw, idp, rot)
-        if fp.min_x < box.min_x + 0.02 or fp.max_x > box.max_x - 0.02 or fp.min_y < box.min_y + 0.02 or fp.max_y > box.max_y - 0.02:
-            return None
-        sc = 1.0
-        if item_id not in WALL_MOUNTED:
-            if any(_overlaps(fp, dz, tol=0.05) for dz in doors):
-                sc -= 2.5
-            for occ in occupied:
-                if _overlaps(fp, occ, tol=0.02):
-                    sc -= 4.0
-            # Check front clearance stays inside room
-            if cat.front_clearance > 0.1:
-                pr = round(rot) % 360
-                fx, fy = (0, 1) if pr == 0 else (-1, 0) if pr == 90 else (0, -1) if pr == 180 else (1, 0)
-                fc = cat.front_clearance
-                clr = BoundingBox(
-                    fp.min_x + (fc if fx > 0 else 0.0) - (fc if fx < 0 else 0.0),
-                    fp.min_y + (fc if fy > 0 else 0.0) - (fc if fy < 0 else 0.0),
-                    fp.max_x + (fc if fx > 0 else 0.0) - (fc if fx < 0 else 0.0),
-                    fp.max_y + (fc if fy > 0 else 0.0) - (fc if fy < 0 else 0.0),
-                )
-                if clr.min_x < box.min_x - 0.02 or clr.max_x > box.max_x + 0.02 or clr.min_y < box.min_y - 0.02 or clr.max_y > box.max_y + 0.02:
-                    sc -= 1.6
-        if cat.height >= 1.0 or item_id in WALL_MOUNTED:
-            if any(
-                min(a.x, b.x) - 0.25 <= cx <= max(a.x, b.x) + 0.25
-                and min(a.y, b.y) - 0.25 <= cy <= max(a.y, b.y) + 0.25
-                for a, b, _ in windows
+    for iw, idp, sname in size_trials:
+        candidates: list[tuple[float, float, float, float]] = []
+        wall_defs = [
+            (0.0, box.min_y + idp / 2, "x"),     # south wall facing north
+            (180.0, box.max_y - idp / 2, "x"),   # north wall facing south
+            (90.0, box.max_x - idp / 2, "y"),    # east wall facing west
+            (270.0, box.min_x + idp / 2, "y"),   # west wall facing east
+        ]
+
+        def score_pose(cx: float, cy: float, rot: float) -> float | None:
+            fp = _item_footprint(cx, cy, iw, idp, rot)
+            env = occupied_envelope(item_id, fp, rot)
+            if (
+                env.min_x < box.min_x - 0.004 or env.max_x > box.max_x + 0.004
+                or env.min_y < box.min_y - 0.004 or env.max_y > box.max_y + 0.004
             ):
-                sc -= 1.2
-        if cat.placement is Placement.CORNER:
-            cd = min(Vec2(cx, cy).distance_to(Vec2(px, py)) for px in (box.min_x, box.max_x) for py in (box.min_y, box.max_y))
-            sc += max(0.0, 1.2 - cd * 0.5)
-        elif cat.placement is Placement.CENTRE:
-            sc += max(0.0, 1.2 - Vec2(cx, cy).distance_to(box.centre) * 0.5)
-        else:
-            # Prefer near perimeter for wall items
-            sc += 0.3 * Vec2(cx, cy).distance_to(box.centre) / max(box.width, box.height, 1.0)
-        return sc
+                return None
 
-    for rot, fixed, axis in wall_defs:
-        steps = 9
-        for k in range(steps):
-            t = (k + 0.5) / steps
-            if axis == "x":
-                cx = box.min_x + iw / 2 + 0.05 + t * max(0.0, box.width - iw - 0.1)
-                cy = fixed
+            if item_id in WALL_MOUNTED:
+                # Wall art / mirrors / split ACs must NEVER sit over windows, doors, or tall furniture!
+                if blocks_window_opening(fp, max(eff_h, 1.85), win_openings):
+                    return None
+                if any(_overlaps(fp, dz, tol=0.05) for dz in doors):
+                    return None
+                pad_fp = BoundingBox(fp.min_x - 0.14, fp.min_y - 0.14, fp.max_x + 0.14, fp.max_y + 0.14)
+                if any(_overlaps(pad_fp, tocc, tol=0.01) for tocc in tall_occupied):
+                    return None
+                sc = 1.0
             else:
-                cx = fixed
-                cy = box.min_y + iw / 2 + 0.05 + t * max(0.0, box.height - iw - 0.1)
-            sc = score_pose(cx, cy, rot)
-            if sc is not None:
-                candidates.append((sc, cx, cy, rot))
+                # HARD-REJECT door swings & solid furniture overlaps (including dining chairs!)
+                if any(_overlaps(env, dz, tol=-0.01) for dz in doors):
+                    return None
+                if any(_overlaps(env, occ, tol=-0.02) for occ in occupied):
+                    return None
+                # HARD-REJECT tall furniture blocking windows!
+                if win_openings and blocks_window_opening(fp, eff_h, win_openings):
+                    return None
+                sc = 1.0
+                if cat.front_clearance > 0.1:
+                    pr = round(rot) % 360
+                    fx, fy = (0, 1) if pr == 0 else (-1, 0) if pr == 90 else (0, -1) if pr == 180 else (1, 0)
+                    fc = min(cat.front_clearance, 0.75)
+                    clr = BoundingBox(
+                        fp.min_x + (fc if fx > 0 else 0.0) - (fc if fx < 0 else 0.0),
+                        fp.min_y + (fc if fy > 0 else 0.0) - (fc if fy < 0 else 0.0),
+                        fp.max_x + (fc if fx > 0 else 0.0) - (fc if fx < 0 else 0.0),
+                        fp.max_y + (fc if fy > 0 else 0.0) - (fc if fy < 0 else 0.0),
+                    )
+                    if clr.min_x < box.min_x - 0.04 or clr.max_x > box.max_x + 0.04 or clr.min_y < box.min_y - 0.04 or clr.max_y > box.max_y + 0.04:
+                        sc -= 1.2
 
-    if cat.placement in (Placement.CENTRE, Placement.FLOATING) or not candidates:
-        for rot in (0.0, 90.0):
-            rw, rd = (idp, iw) if rot == 90.0 else (iw, idp)
-            if rw > box.width - 0.06 or rd > box.height - 0.06:
-                continue
-            for ix in range(7):
-                for iy in range(7):
-                    cx = box.min_x + rw / 2 + 0.04 + (ix / 6) * max(0.0, box.width - rw - 0.08)
-                    cy = box.min_y + rd / 2 + 0.04 + (iy / 6) * max(0.0, box.height - rd - 0.08)
-                    sc = score_pose(cx, cy, rot)
-                    if sc is not None:
-                        candidates.append((sc, cx, cy, rot))
+            if cat.placement is Placement.CORNER:
+                cd = min(Vec2(cx, cy).distance_to(Vec2(px, py)) for px in (box.min_x, box.max_x) for py in (box.min_y, box.max_y))
+                sc += max(0.0, 1.2 - cd * 0.5)
+            elif cat.placement is Placement.CENTRE:
+                sc += max(0.0, 1.2 - Vec2(cx, cy).distance_to(box.centre) * 0.5)
+            else:
+                sc += 0.3 * Vec2(cx, cy).distance_to(box.centre) / max(box.width, box.height, 1.0)
+            return sc
 
-    if not candidates:
-        return None, f"{cat.name} is too large to fit inside {room.display_name()}."
-    candidates.sort(key=lambda c: -c[0])
-    best_sc, bx, by, brot = candidates[0]
-    placed = {
-        "uid": f"it_{uuid.uuid4().hex[:8]}",
-        "item_id": item_id,
-        "name": cat.name,
-        "x": round(bx, 3),
-        "y": round(by, 3),
-        "rotation": brot,
-        "w": round(iw, 3),
-        "d": round(idp, 3),
-        "h": cat.height,
-        "cost": cat.cost,
-        "colour": _hex(colour),
-        "size": size_name,
-        "mount": "wall" if item_id in WALL_MOUNTED else "floor",
-    }
-    note = "Tight fit near existing pieces — you can nudge or rotate it." if best_sc < 0 else ""
-    return placed, note
+        for rot, fixed, axis in wall_defs:
+            steps = 15
+            for k in range(steps):
+                t = (k + 0.5) / steps
+                if axis == "x":
+                    if box.width < iw:
+                        continue
+                    cx = box.min_x + iw / 2 + t * max(0.0, box.width - iw)
+                    cy = fixed
+                else:
+                    if box.height < iw:
+                        continue
+                    cx = fixed
+                    cy = box.min_y + iw / 2 + t * max(0.0, box.height - iw)
+                sc = score_pose(cx, cy, rot)
+                if sc is not None:
+                    candidates.append((sc, cx, cy, rot))
+
+        if cat.placement in (Placement.CENTRE, Placement.FLOATING, Placement.CORNER) or (not candidates and item_id not in WALL_MOUNTED):
+            for rot in (0.0, 90.0):
+                rw, rd = (idp, iw) if rot == 90.0 else (iw, idp)
+                if rw > box.width or rd > box.height:
+                    continue
+                for ix in range(11):
+                    for iy in range(11):
+                        cx = box.min_x + rw / 2 + (ix / 10) * max(0.0, box.width - rw)
+                        cy = box.min_y + rd / 2 + (iy / 10) * max(0.0, box.height - rd)
+                        sc = score_pose(cx, cy, rot)
+                        if sc is not None:
+                            candidates.append((sc, cx, cy, rot))
+
+        if candidates:
+            candidates.sort(key=lambda c: -c[0])
+            _best_sc, bx, by, brot = candidates[0]
+            scale_ratio = (iw * idp) / max(cat.width * cat.depth, 0.01)
+            cost = round(cat.cost * (0.65 + 0.35 * min(1.8, max(0.6, scale_ratio))) / 500) * 500 if cat.cost else 0.0
+            placed = {
+                "uid": f"it_{uuid.uuid4().hex[:8]}",
+                "item_id": item_id,
+                "name": cat.name,
+                "x": round(bx, 3),
+                "y": round(by, 3),
+                "rotation": brot,
+                "w": round(iw, 3),
+                "d": round(idp, 3),
+                "h": cat.height,
+                "cost": float(cost),
+                "colour": _hex(colour),
+                "size": sname,
+                "mount": "wall" if item_id in WALL_MOUNTED else "floor",
+            }
+            return placed, ""
+
+    return None, f"{cat.name} needs more clear floor space in {room.display_name()} without blocking doors or windows."
 
 
 def apply_layout_preset(plan: FloorPlan, room: Room, preset: str, brief: ClientBrief | None = None) -> list[dict[str, Any]]:
-    """Build a curated furniture arrangement for a room."""
+    """Build a curated, zero-overlap furniture arrangement for a room."""
     base = default_items_for_room(plan, room, brief)
     if preset == "standard":
         return base
@@ -1353,12 +1487,18 @@ def apply_layout_preset(plan: FloorPlan, room: Room, preset: str, brief: ClientB
             extras_by_preset.extend(["floor_lamp", "plant_small", "bookshelf_x"])
     elif preset == "entertaining":
         if room.type in _SITTING:
-            # Upgrade standard sofa_3 to L-shaped sectional if it fits!
-            items = [x for x in items if x["item_id"] not in ("sofa_3", "sofa_2")]
-            extras_by_preset = ["sofa_l", "accent_chair_x", "bar_cabinet", "rug_dhurrie", "chandelier", "plant_tall"]
+            # Upgrade standard sofa to L-shaped sectional ONLY if it fits cleanly; otherwise keep original sofa!
+            without_sofa = [x for x in items if x["item_id"] not in ("sofa_3", "sofa_2")]
+            l_sofa, _ = auto_place_item(plan, room, without_sofa, "sofa_l")
+            if l_sofa is not None:
+                items = [*without_sofa, l_sofa]
+            extras_by_preset = ["accent_chair_x", "bar_cabinet", "rug_dhurrie", "chandelier", "plant_tall"]
         elif room.type is RoomType.DINING:
-            items = [x for x in items if x["item_id"] != "dining_6"]
-            extras_by_preset = ["dining_8", "bar_cabinet", "chandelier", "plant_tall"]
+            without_din = [x for x in items if not x["item_id"].startswith("dining")]
+            d8, _ = auto_place_item(plan, room, without_din, "dining_8")
+            if d8 is not None:
+                items = [*without_din, d8]
+            extras_by_preset = ["bar_cabinet", "chandelier", "plant_tall"]
         elif room.type is RoomType.KITCHEN:
             extras_by_preset = ["bar_counter", "pendant_light"]
         else:
@@ -1582,14 +1722,38 @@ def apply_studio_patch(plan: FloorPlan, patch: dict[str, Any], brief: ClientBrie
 
         if isinstance(patch.get("add_item"), dict):
             req_add = patch["add_item"]
+            req_iid = str(req_add.get("item_id") or "")
             cur_items = resolve_room_items(plan, room, st, brief)
             placed, add_note = auto_place_item(
-                plan, room, cur_items, str(req_add.get("item_id") or ""),
+                plan, room, cur_items, req_iid,
                 colour=req_add.get("colour"),
                 size_w=float(req_add["w"]) if req_add.get("w") else None,
                 size_d=float(req_add["d"]) if req_add.get("d") else None,
                 size_name=str(req_add.get("size") or ""),
             )
+            # If user explicitly adds a primary anchor (e.g. L-sofa, king bed, 8-seater dining)
+            # that cannot coexist with an existing primary piece of the same category, upgrade cleanly!
+            if placed is None:
+                swap_groups = (
+                    ({"sofa_l", "sectional", "sofa_3", "sofa_formal"}, ("sofa_3", "sofa_2", "sofa_l", "sectional", "sofa_formal")),
+                    ({"bed_king", "bed_queen", "bed_single", "bed_palang", "bed_bunk"}, ("bed_king", "bed_queen", "bed_single", "bed_palang", "bed_bunk")),
+                    ({"dining_8", "dining_6", "dining_4", "dining_round"}, ("dining_8", "dining_6", "dining_4", "dining_round")),
+                )
+                for triggers, removable in swap_groups:
+                    if req_iid in triggers and any(x["item_id"] in removable for x in cur_items):
+                        trimmed = [x for x in cur_items if x["item_id"] not in removable]
+                        placed2, add_note2 = auto_place_item(
+                            plan, room, trimmed, req_iid,
+                            colour=req_add.get("colour"),
+                            size_w=float(req_add["w"]) if req_add.get("w") else None,
+                            size_d=float(req_add["d"]) if req_add.get("d") else None,
+                            size_name=str(req_add.get("size") or ""),
+                        )
+                        if placed2 is not None:
+                            cur_items = trimmed
+                            placed = placed2
+                            add_note = f"Replaced existing piece so {placed['name']} fits cleanly."
+                        break
             if placed is not None:
                 cur_items.append(placed)
                 rcfg["items"] = cur_items
@@ -1598,6 +1762,8 @@ def apply_studio_patch(plan: FloorPlan, patch: dict[str, Any], brief: ClientBrie
                 notes.append(add_note)
 
         if isinstance(patch.get("update_item"), dict):
+            from aip.engines.interior.engine import inner_room_box
+
             upd = patch["update_item"]
             uid = str(upd.get("uid") or "")
             cur_items = resolve_room_items(plan, room, st, brief)
@@ -1615,30 +1781,29 @@ def apply_studio_patch(plan: FloorPlan, patch: dict[str, Any], brief: ClientBrie
                     found["rotation"] = float(upd["rotation"])
                 if "rotate_by" in upd:
                     found["rotation"] = (float(found["rotation"]) + float(upd["rotate_by"])) % 360
-                if "snap" in upd:
-                    box = room.bbox
-                    snap = str(upd["snap"])
-                    sw = abs(math.sin(math.radians(found["rotation"]))) > 0.5
-                    rw, rd = (found["d"], found["w"]) if sw else (found["w"], found["d"])
-                    if snap == "north":
-                        found["y"] = box.max_y - rd / 2 - 0.04
-                        found["rotation"] = 180.0
-                    elif snap == "south":
-                        found["y"] = box.min_y + rd / 2 + 0.04
-                        found["rotation"] = 0.0
-                    elif snap == "east":
-                        found["x"] = box.max_x - rw / 2 - 0.04
-                        found["rotation"] = 90.0
-                    elif snap == "west":
-                        found["x"] = box.min_x + rw / 2 + 0.04
-                        found["rotation"] = 270.0
-                    elif snap == "centre":
-                        found["x"] = box.centre.x
-                        found["y"] = box.centre.y
                 if "w" in upd and upd["w"]:
                     found["w"] = float(upd["w"])
                 if "d" in upd and upd["d"]:
                     found["d"] = float(upd["d"])
+                if "snap" in upd:
+                    box = inner_room_box(plan, room, clearance=0.015)
+                    snap = str(upd["snap"])
+                    # Set target rotation FIRST, then compute rotated extents so back sits flush inside clear inner wall!
+                    if snap == "north":
+                        found["rotation"] = 180.0
+                        found["y"] = box.max_y - found["d"] / 2
+                    elif snap == "south":
+                        found["rotation"] = 0.0
+                        found["y"] = box.min_y + found["d"] / 2
+                    elif snap == "east":
+                        found["rotation"] = 90.0
+                        found["x"] = box.max_x - found["d"] / 2
+                    elif snap == "west":
+                        found["rotation"] = 270.0
+                        found["x"] = box.min_x + found["d"] / 2
+                    elif snap == "centre":
+                        found["x"] = box.centre.x
+                        found["y"] = box.centre.y
                 if "size" in upd:
                     found["size"] = str(upd["size"] or "")
                 if "colour" in upd:

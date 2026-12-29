@@ -262,3 +262,92 @@ def test_interior_studio_rest_endpoints() -> None:
         r_glb = client.get(f"/api/v1/plans/{plan.id}/model.glb?interior_mode=true&irev=2")
         assert r_glb.status_code == 200
         assert r_glb.content[:4] == b"glTF"
+
+
+def test_zero_interior_overlaps_walls_doors_chairs_and_presets() -> None:
+    """Guard against regressions in wall-thickness clipping, pairwise furniture/chair
+    overlaps, door-swing blocks, nightstand headboard alignment, and wall snapping."""
+    import math
+    from aip.domain.geometry import BoundingBox
+    from aip.engines.interior.engine import _door_obstacles, inner_room_box, occupied_envelope
+    from aip.engines.interior.studio import CEILING_HUNG, FLOOR_LAYING, WALL_MOUNTED
+
+    plan = _sample_plan()
+    by_id = {r.id: r for r in plan.all_rooms}
+
+    def _fp(it: dict) -> BoundingBox:
+        rot = float(it.get("rotation") or 0.0)
+        sw = abs(math.sin(math.radians(rot))) > 0.5
+        w, d = float(it["w"]), float(it["d"])
+        rw, rd = (d, w) if sw else (w, d)
+        return BoundingBox(it["x"] - rw / 2, it["y"] - rd / 2, it["x"] + rw / 2, it["y"] + rd / 2)
+
+    def _area(a: BoundingBox, b: BoundingBox) -> float:
+        dx = min(a.max_x, b.max_x) - max(a.min_x, b.min_x)
+        dy = min(a.max_y, b.max_y) - max(a.min_y, b.min_y)
+        return max(0.0, dx) * max(0.0, dy)
+
+    def _assert_clean(room_id: str, items: list[dict]) -> None:
+        rm = by_id[room_id]
+        if rm.type.is_outdoor:
+            return
+        wall_face = inner_room_box(plan, rm, clearance=0.0)
+        doors = [o.box for o in _door_obstacles(plan, rm)]
+        floor_solid = [
+            (it, _fp(it), occupied_envelope(it["item_id"], _fp(it), it["rotation"]))
+            for it in items
+            if it["item_id"] not in (CEILING_HUNG | FLOOR_LAYING | WALL_MOUNTED)
+        ]
+        for it, fp, env in floor_solid:
+            assert fp.min_x >= wall_face.min_x - 0.015, f"{rm.display_name()} {it['item_id']} clips west wall"
+            assert fp.max_x <= wall_face.max_x + 0.015, f"{rm.display_name()} {it['item_id']} clips east wall"
+            assert fp.min_y >= wall_face.min_y - 0.015, f"{rm.display_name()} {it['item_id']} clips south wall"
+            assert fp.max_y <= wall_face.max_y + 0.015, f"{rm.display_name()} {it['item_id']} clips north wall"
+            for dz in doors:
+                assert _area(env, dz) <= 0.01, f"{rm.display_name()} {it['item_id']} overlaps door swing"
+        for i in range(len(floor_solid)):
+            for j in range(i + 1, len(floor_solid)):
+                assert _area(floor_solid[i][2], floor_solid[j][2]) <= 0.005, (
+                    f"{rm.display_name()} {floor_solid[i][0]['item_id']} overlaps {floor_solid[j][0]['item_id']}"
+                )
+        beds = [(it, fp) for it, fp, _ in floor_solid if it["item_id"].startswith("bed")]
+        nstands = [(it, fp) for it, fp, _ in floor_solid if it["item_id"] == "nightstand"]
+        for b_it, b_fp in beds:
+            brot = round(float(b_it["rotation"])) % 360
+            for _, n_fp in nstands:
+                drift = (
+                    abs(n_fp.min_y - b_fp.min_y) if brot == 0
+                    else abs(n_fp.max_x - b_fp.max_x) if brot == 90
+                    else abs(n_fp.max_y - b_fp.max_y) if brot == 180
+                    else abs(n_fp.min_x - b_fp.min_x)
+                )
+                assert drift <= 0.15, f"{rm.display_name()} nightstand drifted {drift:.2f}m from bed headboard"
+
+    # 1. Check default rooms
+    snap0 = build_studio_snapshot(plan)
+    for rm in snap0["rooms"]:
+        _assert_clean(rm["room_id"], rm["items"])
+
+    # 2. Check all presets on habitable rooms
+    for preset in ("minimal", "cozy", "wfh", "entertaining", "standard"):
+        for rm in snap0["rooms"]:
+            if rm["is_wet"] or rm["is_outdoor"]:
+                continue
+            apply_studio_patch(plan, {"scope": rm["room_id"], "layout_preset": preset})
+        s_now = build_studio_snapshot(plan)
+        for rm in s_now["rooms"]:
+            _assert_clean(rm["room_id"], rm["items"])
+
+    # 3. Check snapping an item to all 4 walls stays strictly inside clear inner walls
+    living = next(r for r in snap0["rooms"] if r["type"] == "living")
+    rid = living["room_id"]
+    first_solid = next(x for x in living["items"] if x["item_id"] not in (CEILING_HUNG | FLOOR_LAYING | WALL_MOUNTED))
+    for wall_dir in ("north", "east", "south", "west"):
+        apply_studio_patch(plan, {"scope": rid, "update_item": {"uid": first_solid["uid"], "snap": wall_dir}})
+        s_snap = build_studio_snapshot(plan)
+        l_snap = next(r for r in s_snap["rooms"] if r["room_id"] == rid)
+        moved = next(x for x in l_snap["items"] if x["uid"] == first_solid["uid"])
+        wf = inner_room_box(plan, by_id[rid], clearance=0.0)
+        mfp = _fp(moved)
+        assert mfp.min_x >= wf.min_x - 0.015 and mfp.max_x <= wf.max_x + 0.015
+        assert mfp.min_y >= wf.min_y - 0.015 and mfp.max_y <= wf.max_y + 0.015

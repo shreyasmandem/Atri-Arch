@@ -187,7 +187,7 @@ def floor_plan_svg(
 
     if show_furniture:
         for room in level.rooms:
-            _draw_furniture_hint(canvas, room, style)
+            _draw_furniture_hint(canvas, plan, room, style)
 
     for room in level.rooms:
         _label_room(canvas, room, style)
@@ -315,48 +315,43 @@ def _label_room(canvas: _Canvas, room: Room, style: DrawingStyle) -> None:
     )
 
 
-def _draw_furniture_hint(canvas: _Canvas, room: Room, style: DrawingStyle) -> None:
-    """Indicative furniture blocks.
-
-    Not a furniture layout - the interior engine does that properly. These are
-    the schematic blocks an architect sketches to show a room works, and their
-    real job here is to make the drawing legible as a *home* rather than as a
-    partition diagram.
-    """
+def _draw_furniture_hint(canvas: _Canvas, plan: FloorPlan, room: Room, style: DrawingStyle) -> None:
+    """Draw collision-free architectural furniture linework directly from the solved
+    interior layout (matching 3D interiors and respecting inner walls & door swings)."""
     box = room.bbox
-    if box.width < 1.6 or box.height < 1.6:
+    if box.width < 1.1 or box.height < 1.1 or room.type.is_outdoor or room.type in {RoomType.SHAFT, RoomType.STAIRCASE}:
         return
-    centre = room.centre
-    faint = 0.35
+    try:
+        from aip.domain.brief import ClientBrief
+        from aip.engines.interior.studio import CEILING_HUNG, FLOOR_LAYING, WALL_MOUNTED, get_studio_state, resolve_room_items
 
-    def block(cx: float, cy: float, w: float, h: float) -> None:
+        st = get_studio_state(plan)
+        items = resolve_room_items(plan, room, st, ClientBrief())
+    except Exception:  # noqa: BLE001
+        items = []
+
+    faint = 0.42
+    for it in items:
+        iid = str(it.get("item_id") or "")
+        if iid in (CEILING_HUNG | FLOOR_LAYING | WALL_MOUNTED):
+            continue
+        cx, cy = float(it["x"]), float(it["y"])
+        w, d = float(it["w"]), float(it["d"])
+        rot = float(it.get("rotation") or 0.0)
+        sw = abs(math.sin(math.radians(rot))) > 0.5
+        rw, rd = (d, w) if sw else (w, d)
         canvas.polygon(
-            [Vec2(cx - w / 2, cy - h / 2), Vec2(cx + w / 2, cy - h / 2),
-             Vec2(cx + w / 2, cy + h / 2), Vec2(cx - w / 2, cy + h / 2)],
-            fill="none", stroke=style.text_muted, width=0.7, opacity=faint,
+            [
+                Vec2(cx - rw / 2, cy - rd / 2),
+                Vec2(cx + rw / 2, cy - rd / 2),
+                Vec2(cx + rw / 2, cy + rd / 2),
+                Vec2(cx - rw / 2, cy + rd / 2),
+            ],
+            fill="none",
+            stroke=style.text_muted,
+            width=0.7,
+            opacity=faint,
         )
-
-    if room.type in {RoomType.MASTER_BEDROOM, RoomType.BEDROOM, RoomType.GUEST_BEDROOM,
-                     RoomType.CHILDREN_BEDROOM}:
-        bed_w, bed_h = (1.8, 2.0) if room.type is RoomType.MASTER_BEDROOM else (1.5, 2.0)
-        if box.width >= box.height:
-            block(box.min_x + bed_w / 2 + 0.4, centre.y, bed_w, bed_h)
-        else:
-            block(centre.x, box.max_y - bed_h / 2 - 0.4, bed_w, bed_h)
-    elif room.type in {RoomType.LIVING, RoomType.DRAWING, RoomType.FAMILY}:
-        block(centre.x, centre.y - box.height * 0.2, min(2.4, box.width - 0.8), 0.85)
-        block(centre.x, centre.y + box.height * 0.12, min(1.2, box.width - 1.2), 0.6)
-    elif room.type is RoomType.DINING:
-        size = min(1.6, box.width - 0.8, box.height - 0.8)
-        block(centre.x, centre.y, size, size * 0.75)
-    elif room.type is RoomType.KITCHEN:
-        depth = 0.6
-        if box.width >= box.height:
-            block(centre.x, box.min_y + depth / 2 + 0.06, box.width - 0.3, depth)
-        else:
-            block(box.min_x + depth / 2 + 0.06, centre.y, depth, box.height - 0.3)
-    elif room.type in {RoomType.BATHROOM, RoomType.TOILET, RoomType.POWDER}:
-        block(box.min_x + 0.45, box.min_y + 0.4, 0.5, 0.7)
 
 
 def _draw_stair(canvas: _Canvas, stair, style: DrawingStyle) -> None:
