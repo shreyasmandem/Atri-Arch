@@ -2506,18 +2506,17 @@ function renderCost() {
   if (!c) { s.append(el("p", "empty-note", "No estimate for this scheme.")); return; }
 
   // Interactive 4-tier Indian construction specification switcher (re-prices live via /plans/cost)
-  const tierBar = el("div", "quick-pills");
-  tierBar.style.cssText = "margin-bottom:18px;align-items:center";
-  const tLbl = el("span", null, "Finish tier:");
-  tLbl.style.cssText = "font-size:11px;letter-spacing:0.12em;text-transform:uppercase;color:var(--chalk-3);margin-right:6px";
+  const tierBar = el("div", "cost-tiers");
+  const tLbl = el("span", "cost-tiers__label", "Specification");
   tierBar.append(tLbl);
+  const tierStrip = el("div", "cost-tiers__strip");
   for (const [key, label] of [
     ["economy", "Economy"],
     ["standard", "Standard"],
     ["premium", "Premium"],
     ["luxury", "Luxury"],
   ]) {
-    const btn = el("button", `qpill${(c.finish_tier || "standard") === key ? " is-on" : ""}`, label);
+    const btn = el("button", `cost-tier${(c.finish_tier || "standard") === key ? " is-on" : ""}`, label);
     btn.type = "button";
     btn.addEventListener("click", async () => {
       if ((cur().cost?.finish_tier || "standard") === key) return;
@@ -2547,8 +2546,9 @@ function renderCost() {
         btn.disabled = false;
       }
     });
-    tierBar.append(btn);
+    tierStrip.append(btn);
   }
+  tierBar.append(tierStrip);
   s.append(tierBar);
 
   const perSqft = c.rate_per_m2 ? Math.round(c.rate_per_m2 / 10.7639) : 0;
@@ -4161,17 +4161,20 @@ async function renderAir() {
   const st = (S.airState ||= { level: 0, wind: null, doors: true, mode: "breeze" });
   if (!levels.some((lv) => lv.index === st.level)) st.level = levels[0]?.index ?? 0;
 
-  // Six readings of the building's systems: airflow, thermal comfort, and MEP
-  // service lines (water supply/drainage, electrical current, lighting, all MEP).
+  // Clean 2-group top mode bar (Climate | MEP Services) — never wraps or crowds
   const modes = el("div", "air-modes"); modes.setAttribute("role", "tablist"); modes.setAttribute("aria-label", "Air & Services");
-  for (const [m, name] of [
+  const modeItems = [
     ["breeze", "Breeze"],
     ["heat", "Temperature"],
-    ["water", "Water Line"],
-    ["power", "Current Line"],
-    ["lighting", "Light Line"],
-    ["mep", "All Services"],
-  ]) {
+    null,
+    ["water", "Water"],
+    ["power", "Current"],
+    ["lighting", "Light"],
+    ["mep", "All MEP"],
+  ];
+  for (const item of modeItems) {
+    if (!item) { modes.append(el("span", "air-modes__sep")); continue; }
+    const [m, name] = item;
     const b = el("button", null, name); b.type = "button"; b.setAttribute("role", "tab");
     b.setAttribute("aria-selected", String(st.mode === m));
     b.addEventListener("click", () => { if (st.mode !== m) { st.mode = m; renderAir(); } });
@@ -4187,7 +4190,8 @@ async function renderAir() {
 
   if (["water", "power", "lighting", "mep"].includes(st.mode)) {
     st.mepDim ||= "3d";
-    const bar = el("div", "pane__bar");
+    const bar = el("div", "pane__bar pane__bar--clean");
+    const rightCtl = el("div", "pane__bar-right");
     const dimSwitch = el("div", "sheet-groups"); dimSwitch.setAttribute("role", "tablist");
     for (const [d, lbl] of [["3d", "3D X-Ray"], ["2d", "2D Schematic"]]) {
       const b = el("button", null, lbl); b.type = "button"; b.setAttribute("role", "tab");
@@ -4195,8 +4199,9 @@ async function renderAir() {
       b.addEventListener("click", () => { if (st.mepDim !== d) { st.mepDim = d; renderAir(); } });
       dimSwitch.append(b);
     }
-    if (st.mepDim === "2d") bar.append(modes, floors, dimSwitch);
-    else bar.append(modes, dimSwitch);
+    if (st.mepDim === "2d") rightCtl.append(floors, dimSwitch);
+    else rightCtl.append(dimSwitch);
+    bar.append(modes, rightCtl);
     const body = el("div", "air-mep");
     p.append(bar, body);
     const { MepView } = await import("./mep.js?v=mep1");
@@ -4212,58 +4217,75 @@ async function renderAir() {
   }
 
   if (st.mode === "heat") {
-    const bar = el("div", "pane__bar");
-    bar.append(modes, floors);
+    const bar = el("div", "pane__bar pane__bar--clean");
+    const rightCtl = el("div", "pane__bar-right");
+    rightCtl.append(floors);
+    bar.append(modes, rightCtl);
     const body = el("div", "air-heat");
     p.append(bar, body);
-    const { ThermalView } = await import("./thermal.js?v=t5");
+    const { ThermalView } = await import("./thermal.js?v=t7");
     if (S.view !== "air" || S.activeId !== id) return;
     const th = (S.airHeat ||= { season: "summer", windows: "open", fans: true, cool_roof: false, chajja: 0.6 });
     S.air = new ThermalView(body, { api: API, planId: id, level: st.level, state: th });
     return;
   }
 
-  const bar = el("div", "pane__bar");
-  const rose = el("div", "air-rose"); rose.setAttribute("role", "radiogroup"); rose.setAttribute("aria-label", "Wind from");
-  rose.append(el("span", "air-rose__label", "Wind from"));
-  const tools = el("div", "pane__tools");
-  const doors = el("button", "ghost-btn", st.doors ? "Doors open" : "Doors shut"); doors.type = "button";
+  // Breeze view: clean 1-row top bar + floating matte bottom HUD inside stage
+  const bar = el("div", "pane__bar pane__bar--clean");
+  const rightCtl = el("div", "pane__bar-right");
+  rightCtl.append(floors);
+  bar.append(modes, rightCtl);
+
+  const stage = el("div", "model-stage air-stage");
+  const badge = el("div", "air-city-badge", "Solving natural airflow…");
+  const rank = el("div", "air-rank"); rank.hidden = true;
+
+  // Floating bottom HUD bar inside stage
+  const hud = el("div", "air-hud");
+  const rose = el("div", "air-rose"); rose.setAttribute("role", "radiogroup"); rose.setAttribute("aria-label", "Wind direction");
+  const hudMeta = el("div", "air-hud__meta");
+  const tools = el("div", "air-hud__tools");
+  const doors = el("button", "air-hud__btn", st.doors ? "Doors open" : "Doors shut"); doors.type = "button";
   doors.setAttribute("aria-pressed", String(st.doors));
   doors.addEventListener("click", () => { st.doors = !st.doors; renderAir(); });
-  const best = el("button", "ghost-btn", "Best wind"); best.type = "button";
-  best.title = "Solve the floor for all eight winds and rank them";
-  const play = el("button", "ghost-btn", "Pause"); play.type = "button";
+  const best = el("button", "air-hud__btn", "Best wind"); best.type = "button";
+  best.title = "Solve all eight wind bearings and rank ventilation performance";
+  const play = el("button", "air-hud__btn", "Pause"); play.type = "button";
   tools.append(doors, best, play);
-  bar.append(modes, floors, rose, tools);
-  const stage = el("div", "model-stage air-stage");
-  const cap = el("p", "model-cap", "Solving the breeze…");
-  const rank = el("div", "air-rank"); rank.hidden = true;
-  p.append(bar, stage, rank);
+  hud.append(rose, hudMeta, tools);
 
-  const { AirflowView } = await import("./airflow.js?v=af2");
+  p.append(bar, stage);
+
+  const { AirflowView } = await import("./airflow.js?v=af3");
   if (S.view !== "air" || S.activeId !== id) return;
   const view = (S.air = new AirflowView(stage));
-  stage.append(cap);
+  stage.append(badge, rank, hud);
   play.addEventListener("click", () => { view.setPlaying(!view.playing); play.textContent = view.playing ? "Pause" : "Play"; });
 
-  const fail = (e) => { cap.textContent = `The airflow could not be solved (${e.message}).`; };
+  const fail = (e) => { badge.textContent = `Airflow solve failed (${e.message})`; };
   const load = async (wind, ranking = false) => {
     const q = new URLSearchParams({ doors_open: String(st.doors) });
     if (wind) q.set("wind", wind);
     if (ranking) q.set("rank", "true");
-    cap.textContent = ranking ? "Trying all eight winds…" : "Solving the breeze…";
+    badge.textContent = ranking ? "Ranking all 8 wind bearings…" : "Solving natural airflow…";
     const r = await fetch(`${API}/plans/${id}/airflow/${st.level}?${q}`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     const d = await r.json();
     if (S.air !== view) return null;
     view.setData(d);
     st.wind = d.wind.label;
-    rose.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.wind === d.wind.label)));
+    const snap8 = (lbl) => (WINDS.includes(lbl) ? lbl : ({ NNE: "NE", ENE: "NE", ESE: "SE", SSE: "SE", SSW: "SW", WSW: "SW", WNW: "NW", NNW: "NW" }[lbl] || lbl));
+    const activeW = snap8(d.wind.label);
+    rose.querySelectorAll("button").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.wind === activeW)));
     const s = d.summary;
-    const modeNote = st.doors ? "with interior doors open" : "with interior doors shut";
-    cap.textContent = `${floorName(st.level)} · Wind ${d.wind.speed} m/s from ${d.wind.label} (${modeNote})  ·  ${s.cross_ventilated} of ${s.habitable} rooms cross-ventilated`
-      + (s.poor.length ? `  ·  stuffy: ${s.poor.join(", ")}` : "  ·  all rooms ventilated on this floor")
-      + `  ·  ${s.solve_ms} ms`;
+    const cityTxt = d.city ? `${d.city.toUpperCase()} · ` : "";
+    const spd10 = d.wind.speed_10m ? ` (${d.wind.speed_10m} m/s at 10m)` : "";
+    badge.textContent = `${cityTxt}${floorName(st.level).toUpperCase()} · ${d.wind.label} ${d.wind.speed} m/s${spd10} · MEAN ${s.mean_ach ?? "—"} ACH`;
+    hudMeta.innerHTML = "";
+    hudMeta.append(
+      el("span", null, `${s.cross_ventilated}/${s.habitable} cross-vent`),
+      el("span", s.poor.length ? "is-warn" : "is-ok", s.poor.length ? `Stuffy: ${s.poor.join(", ")}` : "All ventilated"),
+    );
     return d;
   };
   for (const w of WINDS) {
@@ -4278,7 +4300,12 @@ async function renderAir() {
       if (!d) return;
       const top = Math.max(...d.ranking.map((x) => x.score), 1e-6);
       rank.hidden = false; rank.innerHTML = "";
-      rank.append(el("span", "air-rank__title", "How well each wind serves this floor"));
+      const rHead = el("div", "air-rank__head");
+      rHead.append(el("span", "air-rank__title", "Wind Orientation Rank"));
+      const rClose = el("button", "air-rank__close", "×"); rClose.type = "button"; rClose.setAttribute("aria-label", "Close wind rank");
+      rClose.addEventListener("click", () => { rank.hidden = true; });
+      rHead.append(rClose);
+      rank.append(rHead);
       for (const x of [...d.ranking].sort((a, b) => b.score - a.score)) {
         const row = el("button", "air-rank__row"); row.type = "button";
         const barEl = el("span", "air-rank__bar"); barEl.style.setProperty("--f", (x.score / top).toFixed(3));

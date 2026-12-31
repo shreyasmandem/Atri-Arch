@@ -1,19 +1,14 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   ThermalView: how hot each room gets through the day, and why.
+   ThermalView: Calibrated 38-city Indian thermal, solar & psychrometric
+   dashboard (ISO 13790 3-node RC + RidgeCV residual correction).
 
-   The backend runs every room hour by hour through a design day of the
-   nearest city's climate (thermal.py): the sun on each wall and the roof,
-   the glass, the breeze the wind solve found, people and cooking, and the
-   brick and concrete that store the day's heat into the evening. This draws:
-
-   - the floor as a heat map at the chosen hour, scrubbed or played through
-     the day, with the sun's bearing and the outdoor temperature beside it;
-   - each room's 24 hours against the outdoor air and India's adaptive
-     comfort band (IMAC), as air temperature or as it feels with the breeze
-     and fans;
-   - what heats the chosen room at its hottest hour, the AC it would need,
-     and the fixes the model measured (a cool roof, deeper chajjas, opening
-     the windows at night instead), each applied with a click.
+   Clean, uncluttered architectural layout:
+   - Compact single-row parameter ribbon (Season, Windows, Shade, Fans, Cool roof)
+   - 4-tile precision KPI strip (Weather/ECBC/WB/HI, Peak Indoor, IMAC Comfort, AC S/L)
+   - Balanced 2-column workspace:
+       Left  -> Interactive Floor Thermal Map (IR Camera / Room Map + 24h scrubber)
+       Right -> Tabbed Room Inspector (24h Curve | Inside Room IR) + Heat Balance & Fixes
+   - Clean 12-month Annual Climate strip & sortable Floor Room Schedule below.
    ═══════════════════════════════════════════════════════════════════════ */
 
 const SVGNS = "http://www.w3.org/2000/svg";
@@ -22,9 +17,10 @@ const s = (t, a = {}) => { const n = document.createElementNS(SVGNS, t); for (co
 const hr = (x) => `${String(x).padStart(2, "0")}:00`;
 const ampm = (x) => (x === 0 ? "12 am" : x < 12 ? `${x} am` : x === 12 ? "12 pm" : `${x - 12} pm`);
 
-// Cool to hot: monsoon blue through comfortable sage and sand to brick.
-const STOPS = [[18, [74, 112, 150]], [24, [96, 146, 138]], [28, [150, 168, 120]], [31, [214, 190, 120]],
-  [34, [222, 142, 74]], [37, [196, 85, 63]], [41, [140, 42, 38]]];
+const STOPS = [
+  [18, [74, 112, 150]], [24, [96, 146, 138]], [28, [150, 168, 120]],
+  [31, [214, 190, 120]], [34, [222, 142, 74]], [37, [196, 85, 63]], [41, [140, 42, 38]],
+];
 export function heat(t) {
   if (t <= STOPS[0][0]) return `rgb(${STOPS[0][1]})`;
   for (let k = 1; k < STOPS.length; k++) {
@@ -38,13 +34,23 @@ export function heat(t) {
   return `rgb(${STOPS[STOPS.length - 1][1]})`;
 }
 
-const PARTS = [["roof", "Roof slab"], ["walls", "Outside walls"], ["windows", "Sun through glass"], ["people", "People, lights, cooking"], ["air", "Outdoor air in"]];
-const SEASONS = [["summer", "Hottest month"], ["monsoon", "Wettest month"], ["winter", "Coolest month"]];
-const LOOKS = [["camera", "Thermal camera"], ["rooms", "Room colours"]];
+const PARTS = [
+  ["roof", "Roof slab"],
+  ["walls", "Exterior walls"],
+  ["windows", "Solar glass"],
+  ["people", "People & cooking"],
+  ["air", "Ventilation air"],
+  ["ground", "Ground slab"],
+];
+const SEASONS = [["summer", "Summer"], ["monsoon", "Monsoon"], ["winter", "Winter"]];
+const WINDOWS = [["open", "Open"], ["night", "Night"], ["shut", "Shut"]];
+const CHAJJA = [[0.3, "0.3m"], [0.6, "0.6m"], [0.9, "0.9m"]];
+const LOOKS = [["camera", "IR"], ["rooms", "Rooms"]];
 
-// A thermal camera's "ironbow": cold black-violet through magenta and orange to white-hot.
-const IRON = [[0, [6, 4, 24]], [0.16, [40, 8, 104]], [0.34, [128, 16, 140]], [0.52, [208, 52, 72]],
-  [0.68, [244, 116, 24]], [0.84, [252, 196, 40]], [1, [255, 252, 228]]];
+const IRON = [
+  [0, [6, 4, 24]], [0.16, [40, 8, 104]], [0.34, [128, 16, 140]], [0.52, [208, 52, 72]],
+  [0.68, [244, 116, 24]], [0.84, [252, 196, 40]], [1, [255, 252, 228]],
+];
 function iron(f) {
   f = Math.max(0, Math.min(1, f));
   for (let k = 1; k < IRON.length; k++) {
@@ -70,15 +76,15 @@ const inPoly = (x, y, poly) => {
   }
   return c;
 };
-const WINDOWS = [["open", "Open all day"], ["night", "Open at night"], ["shut", "Shut"]];
-const CHAJJA = [[0.3, "Slim"], [0.6, "Standard"], [0.9, "Deep"]];
 
 export class ThermalView {
-  /** host: the pane body; opts: { api, planId, level, levels, floorName, state, onLevel } */
   constructor(host, opts) {
     this.host = host; this.o = opts;
     this.st = opts.state;
-    this.st.hour ??= 15; this.st.feel ??= false; this.st.look ??= "camera";
+    this.st.hour ??= 15;
+    this.st.feel ??= false;
+    this.st.look ??= "camera";
+    this.st.rightTab ??= "curve";
     this.st.years ||= {};
     this.data = null; this.timer = 0; this.req = 0;
     this.root = h("div", "th");
@@ -91,20 +97,29 @@ export class ThermalView {
 
   chips(label, items, value, on) {
     const g = h("div", "th-seg"); g.setAttribute("role", "radiogroup"); g.setAttribute("aria-label", label);
-    g.append(h("span", "th-seg__label", label));
+    if (label) g.append(h("span", "th-seg__label", label));
+    const strip = h("div", "th-seg__strip");
     for (const [v, name] of items) {
       const b = h("button", null, name); b.type = "button"; b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(v === value));
-      b.addEventListener("click", () => { on(v); g.querySelectorAll("button").forEach((x, i) => x.setAttribute("aria-checked", String(items[i][0] === v))); });
-      g.append(b);
+      b.addEventListener("click", () => {
+        on(v);
+        strip.querySelectorAll("button").forEach((x, i) => x.setAttribute("aria-checked", String(items[i][0] === v)));
+      });
+      strip.append(b);
     }
+    g.append(strip);
     return g;
   }
 
   toggle(label, key) {
     const b = h("button", "th-tog", label); b.type = "button";
     b.setAttribute("aria-pressed", String(!!this.st[key]));
-    b.addEventListener("click", () => { this.st[key] = !this.st[key]; b.setAttribute("aria-pressed", String(this.st[key])); this.load(); });
+    b.addEventListener("click", () => {
+      this.st[key] = !this.st[key];
+      b.setAttribute("aria-pressed", String(this.st[key]));
+      this.load();
+    });
     return b;
   }
 
@@ -114,49 +129,92 @@ export class ThermalView {
     ctl.append(
       this.seasonChips = this.chips("Season", SEASONS, st.month ? null : st.season, (v) => { st.season = v; st.month = null; this.load(); }),
       this.chips("Windows", WINDOWS, st.windows, (v) => { st.windows = v; this.load(); }),
-      this.chips("Sunshades", CHAJJA, st.chajja, (v) => { st.chajja = v; this.load(); }),
+      this.chips("Shade", CHAJJA, st.chajja, (v) => { st.chajja = v; this.load(); }),
     );
     const togs = h("div", "th-togs");
-    togs.append(this.toggle("Ceiling fans", "fans"), this.toggle("Cool roof", "cool_roof"));
+    togs.append(this.toggle("Fans", "fans"), this.toggle("Cool roof", "cool_roof"));
     ctl.append(togs);
 
-    // The city's year: each month's average range, with how hot the house gets.
-    this.yearBox = h("div", "th-year");
     this.head = h("div", "th-head");
+
     const grid = h("div", "th-grid");
-    const left = h("div", "th-left");
+    const left = h("div", "th-card th-left");
+    const leftHead = h("div", "th-card__top");
+    leftHead.append(h("span", "th-card__k", "Thermal Map"));
+    const leftTools = h("div", "th-card__tools");
+    leftTools.append(this.chips("", LOOKS, st.look, (v) => { st.look = v; this.paintPlan(); this.paintHour(); }));
+    const feel = h("button", "th-tog th-tog--feel", "Feels"); feel.type = "button";
+    feel.setAttribute("aria-pressed", String(st.feel));
+    feel.title = "Air temperature, or perceived temperature with ceiling fans and breeze";
+    feel.addEventListener("click", () => {
+      st.feel = !st.feel;
+      feel.setAttribute("aria-pressed", String(st.feel));
+      this.paintHour();
+      this.paintRoom();
+    });
+    leftTools.append(feel);
+    leftHead.append(leftTools);
+
     this.planBox = h("div", "th-plan");
     this.planBox.setAttribute("role", "img");
-    // The day: a scrubber and a play button.
+
     const day = h("div", "th-day");
-    this.playBtn = h("button", "th-play", "Play the day"); this.playBtn.type = "button";
+    this.playBtn = h("button", "th-play", "Play"); this.playBtn.type = "button";
     this.playBtn.addEventListener("click", () => this.play());
-    this.slider = h("input", "th-slider"); this.slider.type = "range"; this.slider.min = "0"; this.slider.max = "23"; this.slider.step = "1";
+    this.slider = h("input", "th-slider"); this.slider.type = "range";
+    this.slider.min = "0"; this.slider.max = "23"; this.slider.step = "1";
     this.slider.value = String(st.hour); this.slider.setAttribute("aria-label", "Hour of the day");
     this.slider.addEventListener("input", () => { st.hour = +this.slider.value; this.stop(); this.paintHour(); });
     this.clock = h("output", "th-clock");
     day.append(this.playBtn, this.slider, this.clock);
-    const key = h("div", "th-key");
-    this.keyLo = h("span", null, "Cooler"); this.keyHi = h("span", null, "Hotter");
-    this.keyRamp = h("i", "th-key__ramp");
-    key.append(this.chips("View", LOOKS, st.look, (v) => { st.look = v; this.paintPlan(); this.paintHour(); }), this.keyLo, this.keyRamp, this.keyHi);
-    const feel = h("button", "th-tog th-tog--feel", "Show as it feels"); feel.type = "button";
-    feel.setAttribute("aria-pressed", String(st.feel));
-    feel.title = "Air temperature, or how it feels with the breeze and fans";
-    feel.addEventListener("click", () => { st.feel = !st.feel; feel.setAttribute("aria-pressed", String(st.feel)); this.paintHour(); this.paintRoom(); });
-    key.append(feel);
-    left.append(this.planBox, day, key);
 
+    const key = h("div", "th-key");
+    this.keyLo = h("span", null, "Cooler");
+    this.keyHi = h("span", null, "Hotter");
+    this.keyRamp = h("i", "th-key__ramp");
+    key.append(this.keyLo, this.keyRamp, this.keyHi);
+    left.append(leftHead, this.planBox, day, key);
+
+    // Right column: 2 crisp cards instead of 4 tall stacked blocks
     const right = h("div", "th-right");
-    this.zoomBox = h("div", "th-card th-zoom");
-    this.chartBox = h("div", "th-card th-chart");
-    this.roomBox = h("div", "th-card th-room");
-    this.fixBox = h("div", "th-card th-fixes");
-    right.append(this.zoomBox, this.chartBox, this.roomBox, this.fixBox);
+
+    // Card 1: Tabbed Room Inspector (24h Curve | Inside IR)
+    this.inspCard = h("div", "th-card th-inspector");
+    const inspTop = h("div", "th-card__top");
+    this.inspTitle = h("div", "th-inspector__title");
+    const inspTabs = this.chips("", [["curve", "24h Curve"], ["ir", "Inside IR"]], st.rightTab, (v) => {
+      st.rightTab = v;
+      this.syncRightTab();
+    });
+    inspTop.append(this.inspTitle, inspTabs);
+    this.chartBox = h("div", "th-chart");
+    this.zoomBox = h("div", "th-zoom");
+    this.inspCard.append(inspTop, this.chartBox, this.zoomBox);
+
+    // Card 2: Heat Balance & Passive Fixes
+    this.analysisCard = h("div", "th-card th-analysis");
+    this.roomBox = h("div", "th-room");
+    this.fixBox = h("div", "th-fixes");
+    this.analysisCard.append(this.roomBox, this.fixBox);
+
+    right.append(this.inspCard, this.analysisCard);
     grid.append(left, right);
+
+    this.yearBox = h("div", "th-year");
     this.table = h("div", "th-card th-table");
     this.note = h("p", "th-note");
-    this.root.append(ctl, this.yearBox, this.head, grid, this.table, this.note);
+    this.root.append(ctl, this.head, grid, this.yearBox, this.table, this.note);
+    this.syncRightTab();
+  }
+
+  syncRightTab() {
+    const isIr = this.st.rightTab === "ir";
+    this.chartBox.hidden = isIr;
+    this.zoomBox.hidden = !isIr;
+    if (isIr && this.data) {
+      if (this.zoom?.r.id !== this.st.room) this.paintZoom();
+      else this.drawZoom();
+    }
   }
 
   async load() {
@@ -168,7 +226,7 @@ export class ThermalView {
     this.setupKey = new URLSearchParams(setup).toString();
     const my = ++this.req;
     this.root.classList.add("is-busy");
-    this.head.textContent = "Working out the temperatures…";
+    this.head.innerHTML = `<div class="th-stat"><span class="th-stat__k">Climate Solver</span><b>Running…</b><span class="th-stat__s">Solving calibrated 3-node thermal &amp; psychrometric balance</span></div>`;
     try {
       const r = await fetch(`${this.o.api}/plans/${this.o.planId}/thermal?${q}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -176,19 +234,21 @@ export class ThermalView {
       if (my !== this.req) return;
       this.data = d;
       const here = d.rooms.filter((x) => x.level === this.o.level);
-      if (!here.some((x) => x.id === st.room)) st.room = (here.find((x) => x.habitable && x.name === d.summary.hottest?.name) || here.find((x) => x.habitable) || here[0])?.id;
+      if (!here.some((x) => x.id === st.room)) {
+        st.room = (here.find((x) => x.habitable && x.name === d.summary.hottest?.name)
+          || here.find((x) => x.habitable) || here[0])?.id;
+      }
       this.fields = null;
       this.render();
       this.loadYear();
       this.loadFields(my);
     } catch (e) {
-      if (my === this.req) this.head.textContent = `The temperatures could not be worked out (${e.message}).`;
+      if (my === this.req) this.head.textContent = `Temperatures could not be solved (${e.message}).`;
     } finally {
       if (my === this.req) this.root.classList.remove("is-busy");
     }
   }
 
-  // Inside the rooms: the temperature across each floor, hour by hour.
   async loadFields(my) {
     try {
       const r = await fetch(`${this.o.api}/plans/${this.o.planId}/thermal/fields/${this.o.level}?${this.query}`);
@@ -204,10 +264,9 @@ export class ThermalView {
       this.fields = { cell: d.cell, rooms: map };
       if (this.cam) this.scaleCamera();
       this.paintHour();
-    } catch { /* the rooms keep their single temperature */ }
+    } catch { /* rooms keep uniform air temperature */ }
   }
 
-  // One room's field at a point (plan metres), or null outside it.
   fieldAt(f, x, y, hour) {
     const cell = this.fields.cell;
     const i = Math.floor((x - f.x0) / cell), j = Math.floor((y - f.y0) / cell);
@@ -216,18 +275,20 @@ export class ThermalView {
     return v === -32768 ? null : v / 10;
   }
 
-  // ── inside one room, up close ───────────────────────────────────────
   paintZoom() {
     const box = this.zoomBox, r = this.rooms().find((x) => x.id === this.st.room);
     const f = r && this.fields?.rooms.get(r.id);
     box.innerHTML = "";
-    box.append(h("span", "th-card__k", r ? `Inside the ${r.name.toLowerCase()}` : "Inside the room"));
-    if (!f) { box.append(h("p", "th-empty", this.fields ? "Pick a room on the plan." : "Mapping the heat inside the rooms…")); this.zoom = null; return; }
+    if (!f) {
+      box.append(h("p", "th-empty", this.fields ? "Select a room on the floor map." : "Mapping thermal gradients inside rooms…"));
+      this.zoom = null;
+      return;
+    }
     const cell = this.fields.cell, W = f.nx, H = f.ny;
     const stage = h("div", "th-zoom__stage");
     const small = document.createElement("canvas"); small.width = W; small.height = H;
     const big = document.createElement("canvas"); big.width = W * 6; big.height = H * 6; big.className = "th-zoom__img";
-    const x1 = f.x0 + W * cell, y1 = f.y0 + H * cell;
+    const y1 = f.y0 + H * cell;
     const svg = s("svg", { viewBox: `${f.x0} ${-y1} ${W * cell} ${H * cell}`, class: "th-zoom__svg", preserveAspectRatio: "none" });
     svg.append(s("polygon", { points: f.polygon.map((p) => `${p[0]},${-p[1]}`).join(" "), class: "th-z-room" }));
     for (const it of f.furniture) {
@@ -243,15 +304,15 @@ export class ThermalView {
     svg.append(labels);
     const probe = h("div", "th-probe"); probe.hidden = true;
     stage.style.aspectRatio = `${W} / ${H}`;
-    stage.style.maxWidth = `${Math.round(460 * W / H)}px`;
+    stage.style.maxWidth = `min(100%, ${Math.min(340, Math.round(230 * W / H))}px)`;
     stage.append(big, svg, probe);
-    // Ranged frame by frame, as a thermal camera does, so the differences
-    // across the room show at every hour; the numbers say what the colours span.
+
     const key = h("div", "th-key th-key--zoom");
     const kLo = h("span"), kHi = h("span");
     key.append(kLo, h("i", "th-key__ramp is-iron"), kHi);
     const note = h("p", "th-zoom__note");
     box.append(stage, key, note);
+
     svg.addEventListener("pointermove", (e) => {
       const pt = svg.createSVGPoint(); pt.x = e.clientX; pt.y = e.clientY;
       const m = pt.matrixTransform(svg.getScreenCTM().inverse());
@@ -261,7 +322,8 @@ export class ThermalView {
       const item = f.furniture.find((it) => m.x >= it.box[0] && m.x <= it.box[2] && -m.y >= it.box[1] && -m.y <= it.box[3]);
       probe.hidden = false;
       probe.textContent = `${v.toFixed(1)}°C${item ? ` · ${item.name}` : ""}`;
-      probe.style.left = `${Math.min(e.clientX - b.left + 12, b.width - 120)}px`; probe.style.top = `${e.clientY - b.top - 28}px`;
+      probe.style.left = `${Math.min(e.clientX - b.left + 12, b.width - 120)}px`;
+      probe.style.top = `${e.clientY - b.top - 28}px`;
     });
     svg.addEventListener("pointerleave", () => { probe.hidden = true; });
     this.zoom = { f, r, small, big, labels, note, kLo, kHi };
@@ -273,7 +335,10 @@ export class ThermalView {
     const { f, small, big, labels, note, r } = z, hour = this.st.hour, W = f.nx, H = f.ny;
     const ctx = small.getContext("2d"), img = ctx.createImageData(W, H), base = hour * W * H;
     let mn = Infinity, mx = -Infinity;
-    for (let k = base; k < base + W * H; k++) { const v = f.data[k]; if (v !== -32768) { if (v < mn) mn = v; if (v > mx) mx = v; } }
+    for (let k = base; k < base + W * H; k++) {
+      const v = f.data[k];
+      if (v !== -32768) { if (v < mn) mn = v; if (v > mx) mx = v; }
+    }
     mn /= 10; mx /= 10;
     const mid = (mn + mx) / 2, span = Math.max(4, mx - mn + 0.6);
     const lo = mid - span / 2, hi = mid + span / 2;
@@ -281,8 +346,7 @@ export class ThermalView {
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const v = f.data[base + j * W + i], k = (H - 1 - j) * W + i;
       if (v === -32768) { img.data[k * 4 + 3] = 0; continue; }
-      const t = v / 10;
-      const [cr, cg, cb] = iron((t - lo) / (hi - lo));
+      const [cr, cg, cb] = iron((v / 10 - lo) / (hi - lo));
       img.data[k * 4] = cr; img.data[k * 4 + 1] = cg; img.data[k * 4 + 2] = cb; img.data[k * 4 + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
@@ -291,11 +355,10 @@ export class ThermalView {
     g.filter = "blur(5px)"; g.imageSmoothingEnabled = true;
     g.drawImage(small, 0, 0, big.width, big.height);
     g.filter = "none";
-    // Keep the room's edge crisp: clip the blur back to the room.
     g.globalCompositeOperation = "destination-in";
     g.drawImage(small, 0, 0, big.width, big.height);
     g.globalCompositeOperation = "source-over";
-    // What is giving off heat at this hour.
+
     labels.innerHTML = "";
     const on = f.sources.filter((x) => x.hours.includes(hour));
     for (const x of on) {
@@ -303,26 +366,24 @@ export class ThermalView {
       const t = s("text", { x: x.x, y: -x.y - 0.22 }); t.textContent = x.name; labels.append(t);
     }
     const sunny = mx - mn > 3 && this.data.sun[hour].altitude > 0;
-    note.textContent = `${ampm(hour)}: ${mn.toFixed(1)}–${mx.toFixed(1)}°C across the room, air ${r.temps[hour]}°C`
-      + (on.length ? ` · giving off heat: ${on.map((x) => x.name.toLowerCase()).join(", ")}` : "")
-      + (sunny ? " · the brightest patch is sun on the floor" : "");
+    note.textContent = `${ampm(hour)}: ${mn.toFixed(1)}–${mx.toFixed(1)}°C floor gradient · air ${r.temps[hour]}°C`
+      + (on.length ? ` · active heat: ${on.map((x) => x.name.toLowerCase()).join(", ")}` : "")
+      + (sunny ? " · bright patch = direct solar beam" : "");
   }
 
-  // The camera's scale once the room fields are in: the floor's whole day.
   scaleCamera() {
     let lo = Infinity, hi = -Infinity;
     for (const f of this.fields.rooms.values()) { lo = Math.min(lo, f.lo); hi = Math.max(hi, f.hi); }
     if (Number.isFinite(lo)) { this.cam.lo = Math.floor(lo - 1); this.cam.hi = Math.ceil(hi + 1); }
   }
 
-  // The year under the same set-up: fetched once per set-up, after the day.
   async loadYear() {
     const key = this.setupKey, years = this.st.years;
     if (!years[key]) {
       try {
         const r = await fetch(`${this.o.api}/plans/${this.o.planId}/thermal/year?${key}`);
         if (r.ok) years[key] = await r.json();
-      } catch { /* the strip shows the city's averages alone */ }
+      } catch { /* fallback to monthly normals */ }
     }
     if (key === this.setupKey) this.paintYear();
   }
@@ -333,8 +394,11 @@ export class ThermalView {
     const year = this.st.years[this.setupKey]?.months;
     box.innerHTML = "";
     const head = h("div", "th-year__head");
-    head.append(h("span", "th-card__k", `${d.city} through the year`),
-      h("span", "th-year__hint", year ? "Bars: the month's average outdoor low to high · tick: the hottest room inside · tap a month" : "The month's average outdoor low to high · tap a month"));
+    const zone = d.climate?.ecbc_zone ? ` · ${d.climate.ecbc_zone} Zone` : "";
+    head.append(
+      h("span", "th-card__k", `${d.city}${zone} · Annual Climate`),
+      h("span", "th-year__hint", year ? "Outdoor range + indoor peak tick · click any month" : "Monthly IMD normals · click any month"),
+    );
     box.append(head);
     const all = d.normals.flatMap((m) => [m.min, m.max]).concat(year ? year.map((m) => m.indoor_peak) : []);
     const lo = Math.floor(Math.min(...all)) - 1, hi = Math.ceil(Math.max(...all)) + 1;
@@ -344,16 +408,25 @@ export class ThermalView {
       const y = year?.[m.month - 1];
       const b = h("button", "th-mo"); b.type = "button"; b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(m.month === d.month));
-      b.title = `${m.name}: ${m.min}–${m.max}°C outdoors, ${m.humidity}% humidity` + (y ? ` · hottest room ${y.indoor_peak}°C · comfortable ${y.comfort_hours} h a day` : "");
+      b.title = `${m.name}: ${m.min}–${m.max}°C outdoors, ${m.humidity}% RH`
+        + (y ? ` · indoor peak ${y.indoor_peak}°C · ${y.comfort_hours} h/d comfortable` : "");
       const col = h("span", "th-mo__col");
       const bar = h("i", "th-mo__bar");
       bar.style.bottom = `${pos(m.min)}%`; bar.style.height = `${pos(m.max) - pos(m.min)}%`;
       bar.style.background = `linear-gradient(0deg, ${heat(m.min)}, ${heat(m.max)})`;
       col.append(bar);
       if (y) { const t = h("i", "th-mo__in"); t.style.bottom = `${pos(y.indoor_peak)}%`; col.append(t); }
-      b.append(h("span", "th-mo__t", `${Math.round(m.max)}°`), col, h("span", "th-mo__n", m.name),
-        h("span", "th-mo__c", y ? `${y.comfort_hours} h` : ""));
-      b.addEventListener("click", () => { this.st.month = m.month; this.seasonChips?.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", "false")); this.load(); });
+      b.append(
+        h("span", "th-mo__t", `${Math.round(m.max)}°`),
+        col,
+        h("span", "th-mo__n", m.name),
+        h("span", "th-mo__c", y ? `${y.comfort_hours}h` : ""),
+      );
+      b.addEventListener("click", () => {
+        this.st.month = m.month;
+        this.seasonChips?.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", "false"));
+        this.load();
+      });
       row.append(b);
     }
     box.append(row);
@@ -363,33 +436,55 @@ export class ThermalView {
   val(r, hour) { return (this.st.feel ? r.feels : r.temps)[hour]; }
 
   render() {
-    const d = this.data, sm = d.summary;
+    const d = this.data, sm = d.summary, cl = d.climate;
     this.head.innerHTML = "";
-    const stat = (k, v, sub) => { const b = h("div", "th-stat"); b.append(h("span", "th-stat__k", k), h("b", null, v)); if (sub) b.append(h("span", "th-stat__s", sub)); return b; };
+    const stat = (k, v, sub) => {
+      const b = h("div", "th-stat");
+      b.append(h("span", "th-stat__k", k), h("b", null, v));
+      if (sub) b.append(h("span", "th-stat__s", sub));
+      return b;
+    };
+    const zoneTag = cl.ecbc_zone ? ` · ${cl.ecbc_zone}` : "";
+    const psychro = [
+      `${cl.humidity}% RH`,
+      cl.wet_bulb != null ? `WB ${cl.wet_bulb}°` : null,
+      cl.heat_index_peak != null ? `HI ${cl.heat_index_peak}°` : null,
+      `${cl.wind} ${cl.wind_10m ?? cl.wind_speed}m/s`,
+    ].filter(Boolean).join(" · ");
+
+    const acSub = sm.ac_tons
+      ? `${sm.sensible_kw ?? 0} kW sens · ${sm.latent_kw ?? 0} kW lat`
+      : "Comfortable without AC";
+
     this.head.append(
-      stat(`${d.city} · ${d.month_name} averages`, `${d.climate.min}–${d.climate.max}°C`, `outdoors · ${d.climate.humidity}% humidity · wind from ${d.climate.wind}`),
-      stat("Hottest room", sm.hottest ? `${sm.hottest.peak}°C` : "—", sm.hottest ? `${sm.hottest.name} at ${ampm(sm.hottest.hour)} · ${sm.indoor_over_outdoor >= 0 ? "+" : ""}${sm.indoor_over_outdoor}° on the outdoor high` : ""),
-      stat("Coolest room", sm.coolest ? `${sm.coolest.peak}°C` : "—", sm.coolest ? `${sm.coolest.name}, at its hottest` : ""),
-      stat("Comfortable", `${sm.comfort_hours} h`, `a day, average living room or bedroom · comfort ${d.comfort.low}–${d.comfort.high}°C`),
-      stat("Air-conditioning", sm.ac_tons ? `${sm.ac_tons} TR` : "—", "to hold 26°C, all rooms with AC"),
+      stat(`${d.city} · ${d.month_name}${zoneTag}`, `${cl.min}–${cl.max}°C`, psychro),
+      stat("Peak Indoor", sm.hottest ? `${sm.hottest.peak}°C` : "—",
+        sm.hottest ? `${sm.hottest.name} at ${ampm(sm.hottest.hour)} · HI ${sm.hottest.heat_index ?? sm.peak_heat_index ?? sm.hottest.peak}°C` : ""),
+      stat("Adaptive Comfort", `${sm.comfort_hours} h/d`,
+        `IMAC ${d.comfort.low}–${d.comfort.high}°C · ${this.st.fans ? "fans active" : "still air"}`),
+      stat("Cooling Load", sm.ac_tons ? `${sm.ac_tons} TR` : "0 TR", acSub),
     );
-    this.paintYear();
     this.paintPlan();
     this.paintHour();
     this.paintRoom();
     this.paintFixes();
+    this.paintYear();
     this.paintTable();
-    this.note.textContent = `${d.comfort.model}. Climate: ${d.city}'s monthly averages (IMD climatological normals, rounded); sun from the NOAA algorithm; air changes from the breeze solve. A concept-stage model: it ranks the rooms and sizes each fix, but it is not a full simulation.`;
+
+    const cal = d.calibration || {};
+    const calTxt = cal.cv_mae_c != null
+      ? `Calibrated 3-node ISO 13790 + RidgeCV across ${cal.cities || 38} Indian cities (CV MAE ${cal.cv_mae_c}°C)`
+      : "3-node RC thermal balance";
+    this.note.textContent = `${calTxt} · IMD 1991–2020 normals · ${d.comfort.model} · ABL wind + CIBSE AM10 airflow.`;
   }
 
-  // ── the floor as a heat map ─────────────────────────────────────────
   paintPlan() {
     const rooms = this.rooms();
     this.planBox.innerHTML = "";
     if (!rooms.length) { this.planBox.append(h("p", "th-empty", "No indoor rooms on this floor.")); return; }
     const pts = rooms.flatMap((r) => r.polygon);
     const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
-    const pad = 2.2;
+    const pad = 2.0;
     const x0 = Math.min(...xs) - pad, x1 = Math.max(...xs) + pad, y0 = Math.min(...ys) - pad, y1 = Math.max(...ys) + pad;
     const svg = s("svg", { viewBox: `${x0} ${-y1} ${x1 - x0} ${y1 - y0}`, class: "th-svg", preserveAspectRatio: "xMidYMid meet" });
     this.svgBox = { x0, x1, y0, y1 };
@@ -409,24 +504,22 @@ export class ThermalView {
       name.textContent = r.name.toUpperCase();
       const t = s("text", { x: r.centre[0], y: -r.centre[1] + fs * 0.75, "font-size": fs * 1.35, class: "th-rm__t" });
       g.append(poly, name, t);
-      const pick = () => { this.st.room = r.id; this.paintHour(); this.paintRoom(); };
+      const pick = () => { this.st.room = r.id; this.paintHour(); this.paintRoom(); this.paintTable(); };
       g.addEventListener("click", pick);
       g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
       svg.append(g);
       this.polys.set(r.id, { g, poly, t, r });
     }
-    // The sun: an arrow from its bearing toward the house, when it is up.
     this.sunG = s("g", { class: "th-sun" });
     svg.append(this.sunG);
-    // North.
-    const nx = x1 - 1.1, ny = -y1 + 1.2;
+    const nx = x1 - 1.0, ny = -y1 + 1.1;
     const north = s("g", { class: "th-north" });
-    north.append(s("path", { d: `M ${nx} ${ny - 0.6} L ${nx + 0.32} ${ny + 0.35} L ${nx} ${ny + 0.15} L ${nx - 0.32} ${ny + 0.35} Z` }));
-    const nt = s("text", { x: nx, y: ny + 1.05, "font-size": 0.42 }); nt.textContent = "N";
+    north.append(s("path", { d: `M ${nx} ${ny - 0.55} L ${nx + 0.3} ${ny + 0.32} L ${nx} ${ny + 0.14} L ${nx - 0.3} ${ny + 0.32} Z` }));
+    const nt = s("text", { x: nx, y: ny + 1.0, "font-size": 0.4 }); nt.textContent = "N";
     north.append(nt);
     svg.append(north);
     this.planBox.append(svg);
-    // A probe: point anywhere for the temperature there.
+
     this.probe = h("div", "th-probe"); this.probe.hidden = true;
     this.planBox.append(this.probe);
     svg.addEventListener("pointermove", (e) => {
@@ -444,13 +537,6 @@ export class ThermalView {
     svg.addEventListener("pointerleave", () => { this.probe.hidden = true; });
   }
 
-  // ── the thermal camera ──────────────────────────────────────────────
-  // The floor seen as an infrared camera would: each room's air, warmed or
-  // cooled toward its walls by their inside surface temperature, glowing at
-  // the windows the sun comes through, lifted by a hot roof slab overhead;
-  // the walls themselves at their surface temperature; and the open ground
-  // round the house. Weights are worked out once per floor, then each hour
-  // is a weighted sum.
   prepCamera() {
     const rooms = this.rooms(), { x0, x1, y0, y1 } = this.svgBox;
     const cell = Math.max(0.06, Math.min(0.12, (x1 - x0) / 220));
@@ -464,10 +550,8 @@ export class ThermalView {
         if (inPoly(x0 + (i + 0.5) * cell, y0 + (j + 0.5) * cell, r.polygon)) owner[j * W + i] = ri;
       }
     });
-    // Every outside wall face and window on the floor.
     const faces = [];
     rooms.forEach((r, ri) => (r.faces || []).forEach((f) => faces.push({ ri, f })));
-    // Per pixel: [kind, face index, weight] - kind 0 inside surface, 1 glass, 2 outside skin.
     const terms = new Array(W * H);
     for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
       const k = j * W + i, px = x0 + (i + 0.5) * cell, py = y0 + (j + 0.5) * cell, own = owner[k];
@@ -486,12 +570,7 @@ export class ThermalView {
       terms[k] = list;
     }
     this.cam = { x0, y0, cell, W, H, owner, terms, faces, rooms };
-    // The image covers exactly the sampled grid.
     for (const [k, v] of Object.entries({ x: x0, y: -(y0 + H * cell), width: W * cell, height: H * cell })) this.camImg.setAttribute(k, v);
-    // One scale for the whole day, so scrubbing the hours compares like with
-    // like; exposed, as a camera aimed at a home would be, for the inside -
-    // the rooms, their walls, glass and ceilings - so a sunbaked yard or
-    // wall skin simply reads white-hot.
     const vals = [];
     for (const r of rooms) {
       vals.push(...r.temps);
@@ -535,14 +614,12 @@ export class ThermalView {
         acc += w * (t - base); sw += w;
       }
       const v = base + (sw > 1 ? acc / sw : acc);
-      // Canvas rows run top-down; plan y runs up.
       const kk = (H - 1 - j) * W + i;
       field[kk] = v;
       const [r, g, b] = iron((v - lo) / (hi - lo));
       img.data[kk * 4] = r; img.data[kk * 4 + 1] = g; img.data[kk * 4 + 2] = b; img.data[kk * 4 + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-    // Smooth it as a camera's optics would.
     const big = c.big.getContext("2d");
     big.filter = "blur(2.5px)";
     big.imageSmoothingEnabled = true;
@@ -556,14 +633,17 @@ export class ThermalView {
     const hour = this.st.hour, d = this.data;
     this.slider.value = String(hour);
     const sun = d.sun[hour];
-    this.clock.textContent = `${ampm(hour)} · outdoors ${d.outdoor[hour]}°C${sun.altitude > 0 ? ` · sun ${Math.round(sun.altitude)}° up in the ${compass(sun.azimuth)}` : " · night"}`;
+    const rhNow = d.outdoor_rh ? ` · ${d.outdoor_rh[hour]}% RH` : "";
+    this.clock.textContent = `${ampm(hour)} · Out ${d.outdoor[hour]}°C${rhNow}${sun.altitude > 0 ? ` · Sun ${Math.round(sun.altitude)}° ${compass(sun.azimuth)}` : " · Night"}`;
     const cam = this.st.look === "camera" && this.cam;
     if (cam && this.fields && !this.cam.scaled) { this.scaleCamera(); this.cam.scaled = true; }
     if (cam) this.drawCamera(hour);
-    if (this.zoom?.r.id !== this.st.room) this.paintZoom(); else this.drawZoom();
+    if (this.st.rightTab === "ir") {
+      if (this.zoom?.r.id !== this.st.room) this.paintZoom(); else this.drawZoom();
+    }
     this.keyRamp.classList.toggle("is-iron", !!cam);
-    this.keyLo.textContent = cam ? `${this.cam.lo}°` : "Cooler";
-    this.keyHi.textContent = cam ? `${this.cam.hi}°` : "Hotter";
+    this.keyLo.textContent = cam ? `${this.cam.lo}°C` : "Cooler";
+    this.keyHi.textContent = cam ? `${this.cam.hi}°C` : "Hotter";
     for (const { poly, t, r, g } of this.polys?.values() || []) {
       const v = this.val(r, hour);
       poly.setAttribute("fill", cam ? "transparent" : heat(v));
@@ -571,7 +651,6 @@ export class ThermalView {
       g.classList.toggle("is-on", r.id === this.st.room);
     }
     this.planBox.setAttribute("aria-label", `Room temperatures at ${ampm(hour)}`);
-    // Sun arrow: plan +Y is the site's north; bearings come in true degrees.
     this.sunG.innerHTML = "";
     if (sun.altitude > 0 && this.svgBox) {
       const { x0, x1, y0, y1 } = this.svgBox;
@@ -579,21 +658,27 @@ export class ThermalView {
       const a = (sun.azimuth - (d.north_angle || 0)) * Math.PI / 180;
       const R = Math.min(x1 - x0, y1 - y0) / 2 - 0.5;
       const sx = cx + Math.sin(a) * R, sy = cy + Math.cos(a) * R;
-      const disc = s("circle", { cx: sx, cy: -sy, r: 0.45 });
-      const ray = s("line", { x1: sx, y1: -sy, x2: sx - Math.sin(a) * 1.4, y2: -(sy - Math.cos(a) * 1.4) });
+      const disc = s("circle", { cx: sx, cy: -sy, r: 0.42 });
+      const ray = s("line", { x1: sx, y1: -sy, x2: sx - Math.sin(a) * 1.35, y2: -(sy - Math.cos(a) * 1.35) });
       this.sunG.append(ray, disc);
     }
     this.paintChartCursor();
   }
 
-  // ── one room: its day, its heat, its AC ─────────────────────────────
   paintRoom() {
     const d = this.data; if (!d) return;
     const r = this.rooms().find((x) => x.id === this.st.room) || this.rooms()[0];
     this.chartBox.innerHTML = ""; this.roomBox.innerHTML = "";
     if (!r) return;
-    // The chart: outdoor, comfort band, every room faint, this one bold.
-    const W = 360, H = 170, L = 30, B = 22, T = 10;
+
+    this.inspTitle.innerHTML = "";
+    this.inspTitle.append(
+      h("b", null, r.name),
+      h("span", null, `${r.peak}°C peak · ${r.low}°C low · HI ${r.peak_heat_index ?? r.peak}°C · ${r.comfort_hours}h comfy`),
+    );
+
+    // 24-hour temperature curve
+    const W = 380, H = 178, L = 32, B = 22, T = 10;
     const all = this.rooms().flatMap((x) => (this.st.feel ? x.feels : x.temps)).concat(d.outdoor, [d.comfort.low, d.comfort.high]);
     const lo = Math.floor(Math.min(...all) - 1), hi = Math.ceil(Math.max(...all) + 1);
     const X = (i) => L + (i / 23) * (W - L - 8), Y = (v) => T + (1 - (v - lo) / (hi - lo)) * (H - T - B);
@@ -603,7 +688,9 @@ export class ThermalView {
       svg.append(s("line", { x1: L, x2: W - 8, y1: Y(v), y2: Y(v), class: "th-gridl" }));
       const tx = s("text", { x: L - 5, y: Y(v) + 3, class: "th-axis", "text-anchor": "end" }); tx.textContent = `${v}°`; svg.append(tx);
     }
-    for (const i of [0, 6, 12, 18, 23]) { const tx = s("text", { x: X(i), y: H - 6, class: "th-axis", "text-anchor": "middle" }); tx.textContent = hr(i).slice(0, 2); svg.append(tx); }
+    for (const i of [0, 6, 12, 18, 23]) {
+      const tx = s("text", { x: X(i), y: H - 6, class: "th-axis", "text-anchor": "middle" }); tx.textContent = hr(i).slice(0, 2); svg.append(tx);
+    }
     const line = (vals, cls) => s("polyline", { points: vals.map((v, i) => `${X(i)},${Y(v)}`).join(" "), class: cls });
     for (const x of this.rooms()) if (x.id !== r.id) svg.append(line(this.st.feel ? x.feels : x.temps, "th-l th-l--other"));
     svg.append(line(d.outdoor, "th-l th-l--out"));
@@ -612,7 +699,7 @@ export class ThermalView {
     this.dot = s("circle", { r: 3.5, class: "th-dot" });
     svg.append(this.cursor, this.dot);
     this.chartX = X; this.chartY = Y; this.chartRoom = r;
-    // Scrub the day on the chart too.
+
     svg.addEventListener("pointermove", (e) => {
       if (!(e.buttons & 1)) return;
       const b = svg.getBoundingClientRect();
@@ -620,33 +707,39 @@ export class ThermalView {
       this.st.hour = Math.max(0, Math.min(23, i)); this.stop(); this.paintHour();
     });
     const legend = h("div", "th-legend");
-    legend.append(h("span", "th-lg th-lg--me", r.name), h("span", "th-lg th-lg--out", "Outdoors"), h("span", "th-lg th-lg--band", "Comfortable"));
-    this.chartBox.append(h("span", "th-card__k", this.st.feel ? "Through the day, as it feels" : "Through the day"), svg, legend);
+    legend.append(
+      h("span", "th-lg th-lg--me", `${r.name}${this.st.feel ? " (feels)" : ""}`),
+      h("span", "th-lg th-lg--out", "Outdoors"),
+      h("span", "th-lg th-lg--band", `IMAC ${d.comfort.low}–${d.comfort.high}°`),
+    );
+    this.chartBox.append(svg, legend);
     this.paintChartCursor();
+    if (this.st.rightTab === "ir") this.paintZoom();
 
-    // What heats it at its hottest hour.
-    const parts = PARTS.map(([k, name]) => [name, r.at_peak[k] || 0]);
-    const top = Math.max(1, ...parts.map(([, v]) => Math.abs(v)));
+    // Heat balance at peak hour (filter zero rows for cleanliness)
+    const parts = PARTS
+      .map(([k, name]) => [k, name, r.at_peak[k] || 0])
+      .filter(([k, , v]) => Math.abs(v) >= 10 || (k !== "ground" && k !== "roof") || (k === "roof" && r.roof_exposed));
+    const top = Math.max(100, ...parts.map(([, , v]) => Math.abs(v)));
     const card = this.roomBox;
-    const t = h("div", "th-room__head");
-    t.append(h("b", null, r.name), h("span", null, `${r.peak}°C at ${ampm(r.peak_hour)} · ${r.low}°C at its coolest · comfortable ${r.comfort_hours} h`));
-    card.append(t);
-    card.append(h("span", "th-card__k", `What heats it at ${ampm(r.peak_hour)}`));
-    for (const [name, v] of parts) {
+    card.append(h("span", "th-card__k", `Heat balance at ${ampm(r.peak_hour)} (${r.name})`));
+    for (const [, name, v] of parts) {
       const row = h("div", `th-bar${v < 0 ? " is-cool" : ""}`);
       const bar = h("i"); bar.style.setProperty("--f", (Math.abs(v) / top).toFixed(3));
       row.append(h("span", null, name), bar, h("span", "th-bar__n", `${v > 0 ? "+" : ""}${(v / 1000).toFixed(2)} kW`));
       card.append(row);
     }
-    const facts = h("ul", "th-facts");
-    const vent = { cross: "cross-ventilated", single: "air from one side only", borrowed: "air only through other rooms", sealed: "no through-air" }[r.ventilation] || r.ventilation;
-    facts.append(
-      h("li", null, `Air: ${r.ach} changes an hour with windows open, ${vent}${r.breeze ? `, breeze ${r.breeze} m/s` : ""}`),
-      h("li", null, r.roof_exposed ? "Under the roof slab: takes the sun all day" : "A floor above shields it from the roof"),
-      h("li", null, r.facing.length ? `Windows face ${r.facing.join(", ")}` : "No outside windows"),
+
+    // Compact telemetry line
+    const meta = h("div", "th-meta");
+    const vent = { cross: "Cross-vent", single: "Single-sided", borrowed: "Borrowed air", sealed: "Sealed" }[r.ventilation] || r.ventilation;
+    meta.append(
+      h("span", null, `${r.ach} ACH · ${vent}`),
+      h("span", null, r.facing.length ? `Glass ${r.facing.join("/")}` : "Interior room"),
+      h("span", null, r.roof_exposed ? "Top slab exposed" : "Floor above"),
+      h("span", r.ac_tons ? "is-ac" : null, r.ac_tons ? `AC ${r.ac_tons} TR (${(r.cooling_w / 1000).toFixed(1)} kW)` : "No AC needed"),
     );
-    if (r.ac_tons) facts.append(h("li", "th-facts__ac", `AC to hold 26°C: ${r.ac_tons} TR (${(r.cooling_w / 1000).toFixed(1)} kW peak)`));
-    card.append(facts);
+    card.append(meta);
   }
 
   paintChartCursor() {
@@ -659,36 +752,52 @@ export class ThermalView {
   paintFixes() {
     const d = this.data, box = this.fixBox;
     box.innerHTML = "";
-    box.append(h("span", "th-card__k", "What would help"));
-    if (!d.fixes.length) { box.append(h("p", "th-empty", "Nothing the model tried improves on this set-up.")); return; }
+    box.append(h("span", "th-card__k", "Measured Passive Upgrades"));
+    if (!d.fixes.length) {
+      box.append(h("p", "th-empty", "Envelope and ventilation are already near passive optimum for this season."));
+      return;
+    }
+    const list = h("div", "th-fixes__list");
     for (const f of d.fixes) {
       const b = h("button", "th-fix"); b.type = "button";
-      const n = [f.peak_drop > 0 && `${f.peak_drop}°C cooler at the peak`, f.comfort_gain > 0 && `+${f.comfort_gain} h comfortable`].filter(Boolean).join(" · ");
-      b.append(h("span", null, f.label), h("b", null, n));
-      b.title = "Apply it";
+      const delta = [
+        f.peak_drop > 0 && `−${f.peak_drop}°C peak`,
+        f.comfort_gain > 0 && `+${f.comfort_gain}h comfy`,
+      ].filter(Boolean).join(" · ");
+      b.append(h("span", null, f.label), h("b", null, delta));
+      b.title = "Apply this upgrade and re-simulate";
       b.addEventListener("click", () => {
-        // Apply it: the controls redraw to show the change, and the day reloads.
         Object.assign(this.st, f.change);
         this.stop(); this.root.innerHTML = ""; this.build(); this.load();
       });
-      box.append(b);
+      list.append(b);
     }
+    box.append(list);
   }
 
   paintTable() {
-    const d = this.data, box = this.table;
+    const box = this.table;
     box.innerHTML = "";
-    box.append(h("span", "th-card__k", "Every room on this floor"));
+    box.append(h("span", "th-card__k", "Floor Room Schedule"));
     const t = h("table", "th-tbl");
     const head = h("tr");
-    for (const c of ["Room", "Hottest", "When", "Coolest", "Comfortable", "Air changes", "AC"]) head.append(h("th", null, c));
+    for (const c of ["Room", "Peak", "Heat Index", "Low", "Comfort", "Ventilation", "AC"]) head.append(h("th", null, c));
     t.append(head);
     for (const r of [...this.rooms()].sort((a, b) => b.peak - a.peak)) {
       const tr = h("tr", r.id === this.st.room ? "is-on" : null);
       const sw = h("i", "th-sw"); sw.style.background = heat(r.peak);
       const name = h("td"); name.append(sw, document.createTextNode(r.name));
-      tr.append(name, h("td", null, `${r.peak}°`), h("td", null, ampm(r.peak_hour)), h("td", null, `${r.low}°`),
-        h("td", null, `${r.comfort_hours} h`), h("td", null, `${r.ach}/h`), h("td", null, r.ac_tons ? `${r.ac_tons} TR` : "—"));
+      const acCell = h("td", null, r.ac_tons ? `${r.ac_tons} TR` : "—");
+      if (r.ac_tons) acCell.title = `Sensible ${(r.cooling_sensible_w / 1000).toFixed(2)} kW · Latent ${(r.cooling_latent_w / 1000).toFixed(2)} kW`;
+      tr.append(
+        name,
+        h("td", null, `${r.peak}° · ${ampm(r.peak_hour)}`),
+        h("td", null, `${r.peak_heat_index ?? r.peak}°`),
+        h("td", null, `${r.low}°`),
+        h("td", null, `${r.comfort_hours} h`),
+        h("td", null, `${r.ach} ACH`),
+        acCell,
+      );
       tr.addEventListener("click", () => { this.st.room = r.id; this.paintHour(); this.paintRoom(); this.paintTable(); });
       t.append(tr);
     }
@@ -702,7 +811,9 @@ export class ThermalView {
     this.timer = setInterval(() => { this.st.hour = (this.st.hour + 1) % 24; this.paintHour(); }, 650);
   }
 
-  stop() { clearInterval(this.timer); this.timer = 0; this.playBtn.textContent = "Play the day"; }
+  stop() { clearInterval(this.timer); this.timer = 0; this.playBtn.textContent = "Play"; }
 }
 
-function compass(b) { return ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"][Math.round(((b % 360) + 360) % 360 / 45) % 8]; }
+function compass(b) {
+  return ["N", "NE", "E", "SE", "S", "SW", "W", "NW"][Math.round(((b % 360) + 360) % 360 / 45) % 8];
+}

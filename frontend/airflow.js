@@ -253,8 +253,11 @@ export class AirflowView {
       const maxW = Math.max(32, along - 8);
       const w = Math.min(maxW, Math.max(g.measureText(t1).width, g.measureText(t2).width * 0.92) + 12);
       const h = Math.min(across - 4, fs * 2.6);
-      g.fillStyle = "rgba(11,10,9,0.78)";
+      g.fillStyle = "rgba(12,11,10,0.84)";
       g.fillRect(-w / 2, -h / 2, w, h);
+      g.strokeStyle = r.verdict === "poor" ? "rgba(217,120,100,0.45)" : "rgba(237,230,220,0.16)";
+      g.lineWidth = 0.8;
+      g.strokeRect(-w / 2, -h / 2, w, h);
       g.fillStyle = r.verdict === "poor" ? "#e2836f" : "#ede6dc";
       g.fillText(t1, 0, -fs * 0.5, maxW - 6);
       g.font = `500 ${fs * 0.85}px Geist, system-ui, sans-serif`;
@@ -262,19 +265,23 @@ export class AirflowView {
       g.fillText(t2, 0, fs * 0.6, maxW - 6);
       g.restore();
     }
-    // Wind arrow in the corner, pointing the way the air travels.
+    // Wind compass in the corner, styled in matte brass & cream.
     const [wx, wy] = this.d.wind.vector;
-    const cx = this.W - 54, cy = 54;
-    g.strokeStyle = "rgba(237,230,220,0.3)"; g.lineWidth = 1;
-    g.beginPath(); g.arc(cx, cy, 30, 0, Math.PI * 2); g.stroke();
+    const cx = this.W - 58, cy = 58;
+    g.fillStyle = "rgba(12,11,10,0.72)";
+    g.beginPath(); g.arc(cx, cy, 32, 0, Math.PI * 2); g.fill();
+    g.strokeStyle = "rgba(237,230,220,0.22)"; g.lineWidth = 1;
+    g.beginPath(); g.arc(cx, cy, 32, 0, Math.PI * 2); g.stroke();
     g.save(); g.translate(cx, cy); g.rotate(Math.atan2(-wy, wx));
-    g.strokeStyle = "#ede6dc"; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(-22, 0); g.lineTo(18, 0); g.stroke();
-    g.beginPath(); g.moveTo(22, 0); g.lineTo(12, -6); g.lineTo(12, 6); g.closePath(); g.fillStyle = "#ede6dc"; g.fill();
+    g.strokeStyle = "#c5a268"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(-20, 0); g.lineTo(16, 0); g.stroke();
+    g.beginPath(); g.moveTo(21, 0); g.lineTo(11, -5.5); g.lineTo(11, 5.5); g.closePath();
+    g.fillStyle = "#c5a268"; g.fill();
     g.restore();
-    g.font = "600 10px Geist, system-ui, sans-serif"; g.fillStyle = "rgba(237,230,220,0.6)";
-    g.fillText(`FROM ${this.d.wind.label}`, cx, cy + 44);
-    g.fillText("N", cx, cy - 38);
+    g.font = "600 9.5px Geist, system-ui, sans-serif"; g.fillStyle = "rgba(237,230,220,0.78)";
+    g.fillText(`${this.d.wind.label} · ${this.d.wind.speed} m/s`, cx, cy + 45);
+    g.fillStyle = "rgba(237,230,220,0.5)";
+    g.fillText("N", cx, cy - 39);
   }
 
   // Bilinear velocity at a model-space point, metres per second.

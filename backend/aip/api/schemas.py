@@ -230,6 +230,15 @@ class SimpleBriefRequest(BaseModel):
         sb = auto_setbacks(self.plot_width * self.plot_depth,
                            (self.setback_front, self.setback_rear, self.setback_left, self.setback_right),
                            min(self.plot_width, self.plot_depth))
+        # Auto-resolve real Indian city coordinates when locality is named and
+        # the caller left the default Chennai coordinates untouched.
+        lat, lon = self.latitude, self.longitude
+        if abs(lat - 13.0827) < 1e-3 and abs(lon - 80.2707) < 1e-3 and self.locality:
+            from aip.engines.architecture.climate_data import city_coordinates
+            coords = city_coordinates(self.locality)
+            if coords is not None:
+                lat, lon = coords
+
         site = Site(
             boundary=[
                 Vec2(0.0, 0.0),
@@ -238,8 +247,8 @@ class SimpleBriefRequest(BaseModel):
                 Vec2(0.0, self.plot_depth),
             ],
             north_angle=self.north_angle,
-            latitude=self.latitude,
-            longitude=self.longitude,
+            latitude=lat,
+            longitude=lon,
             locality=self.locality,
             road_directions=[self.road_direction],
             setback_front=sb[0],

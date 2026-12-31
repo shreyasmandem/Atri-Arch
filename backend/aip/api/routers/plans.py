@@ -427,7 +427,7 @@ async def get_airflow_field(
     level_index: int,
     principal: Principal = Depends(get_principal),
     wind: str | None = Query(default=None, description="Compass point the wind blows from, or a bearing in degrees"),
-    speed: float = Query(default=2.0, gt=0, le=15),
+    speed: float | None = Query(default=None, gt=0, le=15, description="Optional override wind speed at window height (m/s); auto-resolved from city & floor height when omitted"),
     doors_open: bool = Query(default=True),
     rank: bool = Query(default=False, description="Also score the floor for each of the eight winds"),
 ) -> dict[str, Any]:

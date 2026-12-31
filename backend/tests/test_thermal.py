@@ -100,3 +100,41 @@ def test_inside_each_room_the_sun_patch_and_the_people_show(plan):
             if 0 <= j < r["ny"] and 0 <= i < r["nx"] and a[2, j, i] > np.nanmedian(a[2]):
                 slept = True
     assert lit and slept
+
+
+def test_calibrated_38_city_psychrometrics_and_comfort_ordering(plan):
+    assert len(CITIES) >= 35
+    # Expanded Indian cities resolve accurately instead of silently falling back to Chennai.
+    assert nearest_city(13.08, 80.27, "Indore, Madhya Pradesh") == "Indore"
+    assert nearest_city(13.08, 80.27, "Bhubaneswar, Odisha") == "Bhubaneswar"
+    assert nearest_city(13.08, 80.27, "Shimla, Himachal Pradesh") == "Shimla"
+    assert nearest_city(13.08, 80.27, "Vijayawada") == "Vijayawada"
+
+    def run_city(name: str):
+        lat, lon = CITIES[name][:2]
+        p = plan.model_copy(update={"site": plan.site.model_copy(update={"locality": name, "latitude": lat, "longitude": lon})})
+        return thermal(p, Options(season="summer"), with_fixes=False)
+
+    blr = run_city("Bengaluru")
+    che = run_city("Chennai")
+    koc = run_city("Kochi")
+    del_ = run_city("Delhi")
+    shm = run_city("Shimla")
+
+    # Trained climate_model.json must be active with tight cross-validation MAE.
+    assert blr["calibration"]["cv_mae_c"] is not None
+    assert blr["calibration"]["cv_mae_c"] < 0.15
+
+    # Temperate Bengaluru is more comfortable in summer than muggy Kochi/Chennai or scorching Delhi.
+    assert blr["summary"]["comfort_hours"] > koc["summary"]["comfort_hours"]
+    assert blr["summary"]["comfort_hours"] > che["summary"]["comfort_hours"]
+    assert del_["summary"]["peak"] > blr["summary"]["peak"] + 4.0
+
+    # Cool hill station Shimla (24.5C max) needs minimal or zero summer AC tonnage.
+    assert shm["summary"]["ac_tons"] <= 1.5
+    # Coastal humid cities have substantial latent AC load vs dry Delhi.
+    assert che["summary"]["latent_kw"] > 0.5
+    assert che["climate"]["wet_bulb"] > blr["climate"]["wet_bulb"]
+    # Realistic ACH bounds (no 100+ ACH explosion).
+    assert all(r["ach"] <= 22.0 for r in blr["rooms"])
+
