@@ -1858,7 +1858,6 @@ function sheetSets() {
     ["Sections", [["section_aa", "A–A"], ["section_bb", "B–B"]]],
     ["Roof", [["roof_plan", "Roof"]]],
     ["Site", [["site_plan", "Site"]]],
-    ["Airflow", levels.map((lv) => [`airflow_level_${lv.index}`, floorName(lv.index)])],
   ];
 }
 
