@@ -226,7 +226,7 @@ export class ThermalView {
     this.setupKey = new URLSearchParams(setup).toString();
     const my = ++this.req;
     this.root.classList.add("is-busy");
-    this.head.innerHTML = `<div class="th-stat"><span class="th-stat__k">Climate Solver</span><b>Running…</b><span class="th-stat__s">Solving calibrated 3-node thermal &amp; psychrometric balance</span></div>`;
+    this.head.innerHTML = `<div class="th-stat"><span class="th-stat__k">Climate</span><b>Solving…</b><span class="th-stat__s">Hourly thermal &amp; psychrometric balance</span></div>`;
     try {
       const r = await fetch(`${this.o.api}/plans/${this.o.planId}/thermal?${q}`);
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
@@ -470,12 +470,7 @@ export class ThermalView {
     this.paintFixes();
     this.paintYear();
     this.paintTable();
-
-    const cal = d.calibration || {};
-    const calTxt = cal.cv_mae_c != null
-      ? `Calibrated 3-node ISO 13790 + RidgeCV across ${cal.cities || 38} Indian cities (CV MAE ${cal.cv_mae_c}°C)`
-      : "3-node RC thermal balance";
-    this.note.textContent = `${calTxt} · IMD 1991–2020 normals · ${d.comfort.model} · ABL wind + CIBSE AM10 airflow.`;
+    this.note.hidden = true;
   }
 
   paintPlan() {

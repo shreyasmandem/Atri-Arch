@@ -1120,6 +1120,231 @@ def build_timber_louver_screen() -> None:
     export_asset("timber_louver_screen", normalize=True, normalize_xy=True)
 
 
+def build_wardrobe_luxe() -> None:
+    """Full-height bespoke architectural wardrobe with shadow-gap doors & long brass pulls."""
+    clear_scene()
+    # Recessed dark metal toe-kick plinth + beveled carcass + crown cap
+    add_rounded_box("metal", (0.0, -0.02, 0.038), (1.74, 0.52, 0.076), bevel=0.008, segments=2)
+    add_rounded_box("joinery", (0.0, -0.025, 1.08), (1.80, 0.55, 2.02), bevel=0.014, segments=2)
+    add_rounded_box("joinery", (0.0, 0.0, 2.11), (1.82, 0.60, 0.042), bevel=0.010, segments=2)
+    # 3 crisp beveled full-height door leaves with thin dark shadow reveals + slim brass handles
+    for k in range(3):
+        ux = -0.59 + k * 0.59
+        add_rounded_box("joinery", (ux, 0.275, 1.08), (0.574, 0.034, 1.98), bevel=0.009, segments=2)
+        # Subtle recessed architectural frame groove
+        add_rounded_box("timber", (ux, 0.289, 1.08), (0.49, 0.008, 1.84), bevel=0.004, segments=1)
+        pull_x = ux + (0.22 if k != 1 else -0.22)
+        add_rounded_box("brass", (pull_x, 0.305, 1.02), (0.018, 0.026, 0.56), bevel=0.006, segments=2)
+        for z_pin in (0.80, 1.24):
+            add_cylinder("brass", (pull_x, 0.292, z_pin), 0.007, 0.007, 0.018, segs=8, rot=(math.pi / 2, 0.0, 0.0))
+    export_asset("wardrobe_luxe")
+
+
+def build_wardrobe_glass() -> None:
+    """Luxury bronze-framed smoked-glass boutique wardrobe with backlit shelves & hanging rail."""
+    clear_scene()
+    add_rounded_box("metal", (0.0, -0.02, 0.038), (1.76, 0.54, 0.076), bevel=0.008, segments=2)
+    # Back, sides & top carcass in dark warm timber
+    add_rounded_box("joinery", (0.0, -0.27, 1.08), (1.80, 0.04, 2.02), bevel=0.008, segments=1)
+    for sx in (-0.88, 0.88):
+        add_rounded_box("joinery", (sx, -0.01, 1.08), (0.04, 0.56, 2.02), bevel=0.008, segments=1)
+    add_rounded_box("joinery", (0.0, 0.0, 2.10), (1.82, 0.60, 0.048), bevel=0.010, segments=2)
+    add_rounded_box("joinery", (0.0, -0.02, 1.08), (0.032, 0.52, 1.98), bevel=0.006, segments=1)
+    # Right bay: illuminated shelving + neatly folded linen stacks
+    for sh_z in (0.48, 0.86, 1.24, 1.62):
+        add_rounded_box("joinery", (0.44, -0.03, sh_z), (0.84, 0.48, 0.030), bevel=0.006, segments=2)
+        add_rounded_box("light", (0.44, -0.21, sh_z - 0.020), (0.76, 0.022, 0.012), bevel=0.003, segments=1)
+        if sh_z < 1.50:
+            add_pillow("linen", (0.26, -0.02, sh_z + 0.065), (0.28, 0.30, 0.09), puff=0.14, subdiv=1)
+            add_pillow("uph", (0.62, -0.02, sh_z + 0.055), (0.26, 0.28, 0.075), puff=0.14, subdiv=1)
+    # Left bay: brass hanging rail + sleek lower drawers
+    add_rounded_box("joinery", (-0.44, -0.03, 0.34), (0.84, 0.48, 0.50), bevel=0.008, segments=2)
+    add_rounded_box("brass", (-0.44, 0.215, 0.48), (0.24, 0.016, 0.016), bevel=0.004, segments=2)
+    add_rounded_box("brass", (-0.44, 0.215, 0.24), (0.24, 0.016, 0.016), bevel=0.004, segments=2)
+    add_cylinder("brass", (-0.84, -0.02, 1.72), 0.014, 0.014, 0.80, segs=12, rot=(0.0, math.pi / 2, 0.0))
+    add_rounded_box("light", (-0.84, -0.20, 1.15), (0.018, 0.018, 1.68), bevel=0.003, segments=1)
+    add_rounded_box("light", (0.84, -0.20, 1.15), (0.018, 0.018, 1.68), bevel=0.003, segments=1)
+    # Smoked glass double doors with slender dark-metal perimeter mullions & long brass pulls
+    for sx in (-0.445, 0.445):
+        add_rounded_box("glass", (sx, 0.272, 1.08), (0.84, 0.014, 1.92), bevel=0.003, segments=1)
+        add_rounded_box("metal", (sx - 0.425, 0.275, 1.08), (0.026, 0.028, 1.98), bevel=0.004, segments=1)
+        add_rounded_box("metal", (sx + 0.425, 0.275, 1.08), (0.026, 0.028, 1.98), bevel=0.004, segments=1)
+        add_rounded_box("metal", (sx, 0.275, 0.10), (0.87, 0.028, 0.026), bevel=0.004, segments=1)
+        add_rounded_box("metal", (sx, 0.275, 2.06), (0.87, 0.028, 0.026), bevel=0.004, segments=1)
+    for px in (-0.06, 0.06):
+        add_rounded_box("brass", (px, 0.302, 1.05), (0.016, 0.024, 0.54), bevel=0.005, segments=2)
+    export_asset("wardrobe_glass")
+
+
+def build_bookshelf_arch() -> None:
+    """Architectural timber & brass open display bookcase with books & sculpted ceramic vessels."""
+    clear_scene()
+    # Slender metal side ladders + beveled timber shelves + warm back spine
+    add_rounded_box("joinery", (0.0, -0.155, 0.98), (1.16, 0.022, 1.92), bevel=0.006, segments=1)
+    for sx in (-0.58, 0.58):
+        for sy in (-0.14, 0.14):
+            add_cylinder("metal", (sx, sy, 0.0), 0.015, 0.015, 1.98, segs=10)
+    shelf_zs = [0.10, 0.48, 0.86, 1.24, 1.62, 1.96]
+    for idx, sz in enumerate(shelf_zs):
+        add_rounded_box("joinery", (0.0, 0.0, sz), (1.20, 0.34, 0.032), bevel=0.008, segments=2)
+        if idx < len(shelf_zs) - 1:
+            # Styled architectural books & lathe-turned ceramics alternating across tiers
+            bx_base = -0.34 if idx % 2 == 0 else 0.18
+            for bi, (bw, bh, bm) in enumerate([(0.042, 0.24, "accent"), (0.036, 0.21, "linen"), (0.048, 0.26, "uph"), (0.034, 0.19, "timber")]):
+                add_rounded_box(bm, (bx_base + bi * 0.046, 0.01, sz + 0.016 + bh / 2), (bw, 0.20, bh), bevel=0.005, segments=1)
+            vx = 0.26 if idx % 2 == 0 else -0.28
+            add_lathe(
+                "ceramic" if idx % 2 == 0 else "brass",
+                [(0.045, sz + 0.016), (0.075, sz + 0.09), (0.068, sz + 0.17), (0.032, sz + 0.22), (0.038, sz + 0.25)],
+                (vx, 0.02, 0.0),
+                segs=16,
+            )
+    export_asset("bookshelf_arch")
+
+
+def build_dresser_mirror() -> None:
+    """Floating walnut vanity dresser with brass legs, beveled drawers & backlit pill mirror."""
+    clear_scene()
+    # Tapered brass legs + floating beveled console body + dual drawer fronts + pulls
+    for sx in (-0.46, 0.46):
+        for sy in (-0.17, 0.17):
+            add_tube("brass", [(sx * 1.04, sy * 1.04, 0.0), (sx, sy, 0.56)], [0.012, 0.016], segs=10)
+    add_rounded_box("joinery", (0.0, 0.0, 0.67), (1.06, 0.44, 0.22), bevel=0.016, segments=2)
+    add_rounded_box("counter", (0.0, 0.0, 0.79), (1.08, 0.46, 0.028), bevel=0.009, segments=2)
+    for sx in (-0.255, 0.255):
+        add_rounded_box("joinery", (sx, 0.222, 0.67), (0.48, 0.022, 0.175), bevel=0.007, segments=2)
+        add_rounded_box("brass", (sx, 0.240, 0.67), (0.14, 0.018, 0.016), bevel=0.004, segments=2)
+    # Styled tray & ceramic bottle on counter
+    add_rounded_box("brass", (0.28, 0.02, 0.812), (0.24, 0.16, 0.014), bevel=0.004, segments=2)
+    add_lathe("ceramic", [(0.032, 0.818), (0.048, 0.87), (0.038, 0.94), (0.018, 0.98)], (-0.30, -0.02, 0.0), segs=14)
+    # Backlit brushed-brass rounded pill mirror mounted above vanity
+    add_rounded_box("light", (0.0, -0.215, 1.38), (0.74, 0.018, 0.88), bevel=0.22, segments=4)
+    add_rounded_box("brass", (0.0, -0.200, 1.38), (0.70, 0.024, 0.84), bevel=0.20, segments=4)
+    add_rounded_box("glass", (0.0, -0.186, 1.38), (0.65, 0.014, 0.79), bevel=0.18, segments=4)
+    export_asset("dresser_mirror")
+
+
+def build_shower_enclosure() -> None:
+    """Spa walk-in glass shower enclosure with stone curb, brass rain-shower column & lit niche."""
+    clear_scene()
+    # Honed stone shower tray + recessed linear brass drain
+    add_rounded_box("counter", (0.0, 0.0, 0.032), (0.94, 0.94, 0.064), bevel=0.012, segments=2)
+    add_rounded_box("brass", (0.0, -0.34, 0.065), (0.66, 0.06, 0.008), bevel=0.002, segments=1)
+    # Frameless tempered-glass front screen + dark anodized top rail & wall channels + brass pull
+    add_rounded_box("glass", (0.0, 0.44, 1.09), (0.90, 0.016, 2.04), bevel=0.003, segments=1)
+    add_rounded_box("metal", (0.0, 0.44, 2.11), (0.94, 0.032, 0.032), bevel=0.006, segments=2)
+    for sx in (-0.455, 0.455):
+        add_rounded_box("metal", (sx, 0.44, 1.09), (0.024, 0.028, 2.06), bevel=0.004, segments=1)
+    add_tube("metal", [(0.0, -0.45, 2.11), (0.0, 0.44, 2.11)], 0.011, segs=10)
+    add_rounded_box("brass", (0.30, 0.465, 1.04), (0.018, 0.044, 0.34), bevel=0.005, segments=2)
+    # Thermostatic brass rainfall shower riser column + slim disc showerhead + mixer dials
+    add_rounded_box("brass", (0.0, -0.42, 1.06), (0.24, 0.055, 0.055), bevel=0.014, segments=2)
+    add_tube(
+        "brass",
+        [(0.0, -0.42, 1.08), (0.0, -0.42, 2.02), (0.0, -0.36, 2.08), (0.0, -0.14, 2.08), (0.0, -0.14, 2.03)],
+        [0.014, 0.014, 0.013, 0.013, 0.013],
+        segs=10,
+    )
+    add_cylinder("brass", (0.0, -0.14, 2.01), 0.14, 0.135, 0.022, segs=22, bevel=0.006)
+    # Recessed warm backlit stone shampoo niche on back wall
+    add_rounded_box("light", (-0.28, -0.445, 1.24), (0.32, 0.022, 0.24), bevel=0.008, segments=1)
+    add_lathe("ceramic", [(0.024, 1.13), (0.028, 1.22), (0.012, 1.27)], (-0.33, -0.42, 0.0), segs=10)
+    add_lathe("accent", [(0.022, 1.13), (0.025, 1.20), (0.011, 1.24)], (-0.24, -0.42, 0.0), segs=10)
+    export_asset("shower_enclosure")
+
+
+def build_kitchen_chimney() -> None:
+    """Architectural matte-black & brushed-steel wall-mounted kitchen hood with warm task bar."""
+    clear_scene()
+    # Sleek tapered flue + beveled angled canopy + glass baffle strip + warm under-hood LED
+    add_rounded_box("appliance", (0.0, -0.10, 0.56), (0.28, 0.26, 0.58), bevel=0.012, segments=2)
+    add_rounded_box("appliance", (0.0, 0.0, 0.11), (0.76, 0.48, 0.11), bevel=0.014, segments=2)
+    add_rounded_box("glass", (0.0, 0.16, 0.21), (0.74, 0.24, 0.18), bevel=0.010, segments=2, rot=(math.radians(-26), 0.0, 0.0))
+    add_rounded_box("metal", (0.0, 0.02, 0.052), (0.64, 0.36, 0.014), bevel=0.004, segments=1)
+    add_rounded_box("light", (0.0, -0.14, 0.050), (0.58, 0.036, 0.012), bevel=0.003, segments=1)
+    export_asset("kitchen_chimney")
+
+
+def build_kitchen_hob() -> None:
+    """Flush black tempered-glass 4-burner hob with brass crowns & cast-iron grates."""
+    clear_scene()
+    add_rounded_box("screen", (0.0, 0.0, 0.014), (0.64, 0.50, 0.022), bevel=0.006, segments=2)
+    for bx in (-0.16, 0.16):
+        for by in (-0.09, 0.11):
+            r_b = 0.068 if (bx < 0 and by < 0) else 0.054
+            add_cylinder("brass", (bx, by, 0.024), r_b, r_b * 0.92, 0.016, segs=18)
+            add_cylinder("metal", (bx, by, 0.040), r_b * 0.85, r_b * 0.78, 0.008, segs=18)
+            # Cross cast-iron pan grate
+            add_rounded_box("metal", (bx, by, 0.034), (r_b * 2.4, 0.014, 0.018), bevel=0.003, segments=1)
+            add_rounded_box("metal", (bx, by, 0.034), (0.014, r_b * 2.4, 0.018), bevel=0.003, segments=1)
+    # 4 brushed-brass rotary control knobs along front edge
+    for k in range(4):
+        kx = -0.18 + k * 0.12
+        add_cylinder("brass", (kx, 0.21, 0.024), 0.018, 0.016, 0.020, segs=12)
+    export_asset("kitchen_hob")
+
+
+def build_washer_modern() -> None:
+    """Modern front-loading architectural washer with beveled cabinet & smoked glass drum door."""
+    clear_scene()
+    add_rounded_box("ceramic", (0.0, 0.0, 0.43), (0.60, 0.58, 0.84), bevel=0.018, segments=3)
+    # Dark control fascia + brushed rotary cycle dial + recessed detergent drawer
+    add_rounded_box("appliance", (0.0, 0.285, 0.77), (0.56, 0.020, 0.11), bevel=0.006, segments=2)
+    add_cylinder("metal", (0.0, 0.295, 0.77), 0.034, 0.032, 0.024, segs=18, rot=(math.pi / 2, 0.0, 0.0))
+    add_rounded_box("light", (0.16, 0.297, 0.77), (0.09, 0.008, 0.032), bevel=0.003, segments=1)
+    # Circular metallic porthole ring & smoked-glass drum window
+    add_cylinder("metal", (0.0, 0.278, 0.41), 0.21, 0.20, 0.042, segs=26, rot=(math.pi / 2, 0.0, 0.0))
+    add_cylinder("glass", (0.0, 0.292, 0.41), 0.165, 0.155, 0.030, segs=24, rot=(math.pi / 2, 0.0, 0.0))
+    add_cylinder("appliance", (0.0, 0.255, 0.41), 0.15, 0.15, 0.04, segs=22, rot=(math.pi / 2, 0.0, 0.0))
+    export_asset("washer_modern")
+
+
+def build_ac_split() -> None:
+    """Sleek curved-edge architectural wall-mounted split AC with recessed air-vane slot."""
+    clear_scene()
+    add_rounded_box("ceramic", (0.0, -0.01, 0.15), (0.94, 0.21, 0.27), bevel=0.034, segments=4)
+    # Dark recessed horizontal intake/outlet vane & thin metallic accent trim
+    add_rounded_box("appliance", (0.0, 0.092, 0.072), (0.82, 0.028, 0.042), bevel=0.006, segments=2)
+    add_rounded_box("metal", (0.0, 0.098, 0.145), (0.86, 0.010, 0.008), bevel=0.002, segments=1)
+    add_rounded_box("light", (0.34, 0.098, 0.19), (0.045, 0.008, 0.012), bevel=0.002, segments=1)
+    export_asset("ac_split")
+
+
+def build_crockery_luxe() -> None:
+    """Dining crockery display cabinet: fluted-glass upper vitrine with backlit vessels over sideboard."""
+    clear_scene()
+    # Lower beveled sideboard cabinet (0.0 -> 0.84 m)
+    add_rounded_box("metal", (0.0, -0.01, 0.055), (1.16, 0.40, 0.11), bevel=0.008, segments=2)
+    add_rounded_box("joinery", (0.0, -0.01, 0.47), (1.22, 0.45, 0.72), bevel=0.014, segments=2)
+    add_rounded_box("counter", (0.0, 0.0, 0.845), (1.26, 0.47, 0.034), bevel=0.010, segments=2)
+    for sx in (-0.295, 0.295):
+        add_rounded_box("joinery", (sx, 0.222, 0.47), (0.57, 0.024, 0.66), bevel=0.007, segments=2)
+        add_rounded_box("brass", (sx + (0.20 if sx < 0 else -0.20), 0.242, 0.56), (0.016, 0.022, 0.22), bevel=0.004, segments=2)
+    # Upper glass-fronted backlit vitrine (0.86 -> 1.92 m)
+    add_rounded_box("joinery", (0.0, -0.19, 1.39), (1.20, 0.035, 1.04), bevel=0.006, segments=1)
+    for sx in (-0.585, 0.585):
+        add_rounded_box("joinery", (sx, -0.02, 1.39), (0.035, 0.36, 1.04), bevel=0.006, segments=1)
+    add_rounded_box("joinery", (0.0, -0.02, 1.91), (1.24, 0.40, 0.042), bevel=0.010, segments=2)
+    for sh_z in (1.18, 1.54):
+        add_rounded_box("joinery", (0.0, -0.03, sh_z), (1.14, 0.32, 0.026), bevel=0.005, segments=1)
+        add_rounded_box("light", (0.0, -0.14, sh_z - 0.018), (1.06, 0.018, 0.012), bevel=0.003, segments=1)
+        for vx in (-0.34, 0.0, 0.34):
+            add_lathe(
+                "ceramic" if vx != 0.0 else "brass",
+                [(0.048, sh_z + 0.014), (0.072, sh_z + 0.08), (0.054, sh_z + 0.16), (0.038, sh_z + 0.21)],
+                (vx, -0.02, 0.0),
+                segs=14,
+            )
+    add_rounded_box("light", (0.0, -0.14, 1.875), (1.08, 0.020, 0.012), bevel=0.003, segments=1)
+    # Bronze-framed twin glass vitrine doors
+    for sx in (-0.295, 0.295):
+        add_rounded_box("glass", (sx, 0.162, 1.39), (0.54, 0.014, 0.96), bevel=0.003, segments=1)
+        add_rounded_box("metal", (sx - 0.275, 0.165, 1.39), (0.022, 0.024, 1.02), bevel=0.004, segments=1)
+        add_rounded_box("metal", (sx + 0.275, 0.165, 1.39), (0.022, 0.024, 1.02), bevel=0.004, segments=1)
+        add_rounded_box("brass", (sx + (0.21 if sx < 0 else -0.21), 0.184, 1.24), (0.014, 0.020, 0.24), bevel=0.004, segments=2)
+    export_asset("crockery_luxe")
+
+
 def build_all() -> None:
     builders = [
         build_tree_tropical,
@@ -1156,9 +1381,22 @@ def build_all() -> None:
         build_pendant_woven,
         build_wall_art_frame,
         build_timber_louver_screen,
+        build_wardrobe_luxe,
+        build_wardrobe_glass,
+        build_bookshelf_arch,
+        build_dresser_mirror,
+        build_shower_enclosure,
+        build_kitchen_chimney,
+        build_kitchen_hob,
+        build_washer_modern,
+        build_ac_split,
+        build_crockery_luxe,
     ]
     print(f"Building {len(builders)} Blender 3D ArchViz assets -> {OUT_DIR}")
+    only = set(sys.argv[sys.argv.index("--") + 1 :]) if "--" in sys.argv else set()
     for fn in builders:
+        if only and fn.__name__.replace("build_", "") not in only:
+            continue
         fn()
     print("DONE: All Blender assets exported successfully.")
 

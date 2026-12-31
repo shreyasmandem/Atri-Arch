@@ -5299,15 +5299,56 @@ class LayoutGenerator:
                 cost = a.centre.distance_to(b.centre)
 
                 if a.type.is_circulation or b.type.is_circulation:
-                    cost *= 0.16
+                    cost *= 0.12 if (a.type in (RoomType.CORRIDOR, RoomType.LOBBY) and b.type in _BEDROOMS) else 0.16
                 if b.metadata.get("enter_from") == a.id:
                     cost *= 0.02          # the door the plan was drawn for
+                # Dining <-> Kitchen and Foyer <-> Living are primary direct links:
+                # connect them FIRST so Dining never accumulates 3 other doors before Kitchen!
+                if {a.type, b.type} == {RoomType.DINING, RoomType.KITCHEN}:
+                    cost *= 0.04
+                elif {a.type, b.type} == {RoomType.FOYER, RoomType.LIVING}:
+                    cost *= 0.04
+                # When Stair hall / Corridor touches BOTH Living and Dining, prefer Living <-> Stair hall
+                # so Dining stays a calm 2-3 opening room (Living + Kitchen + optional Courtyard/Family)
+                # instead of turning into a 4-door crossroads!
+                if (
+                    a.type in (RoomType.CORRIDOR, RoomType.LOBBY)
+                    and b.type is RoomType.DINING
+                    and any(
+                        rooms[n].type is RoomType.LIVING and _shared_length(rooms[node], rooms[n]) >= 1.55
+                        for n in adjacency.get(node, set())
+                    )
+                ):
+                    cost *= 2.8
+                elif (
+                    a.type is RoomType.DINING
+                    and b.type in (RoomType.CORRIDOR, RoomType.LOBBY)
+                    and any(
+                        rooms[n].type is RoomType.LIVING and _shared_length(rooms[neighbour], rooms[n]) >= 1.55
+                        for n in adjacency.get(neighbour, set())
+                    )
+                ):
+                    cost *= 2.8
 
                 cost *= door_cost_factor(a.type, b.type, self.brief.kind)
                 if (
                     a.type in (RoomType.LIVING, RoomType.DINING, RoomType.FAMILY)
                     and not b.type.is_circulation
                     and b.type not in (RoomType.LIVING, RoomType.DINING, RoomType.KITCHEN, RoomType.FAMILY)
+                ):
+                    # Strongly keep bedrooms, studies, and terraces off public Family / Living / Dining
+                    # whenever Lobby / Corridor / Upper Gallery can serve them!
+                    if a.type is RoomType.FAMILY and b.type in _BEDROOMS:
+                        cost *= 6.5
+                    elif a.type is RoomType.FAMILY and b.type in (RoomType.TERRACE, RoomType.BALCONY, RoomType.STUDY, RoomType.HOME_OFFICE, RoomType.HOME_THEATRE):
+                        cost *= 4.5
+                    else:
+                        cost *= 4.0
+                if (
+                    level.index > 0
+                    and a.type is RoomType.FAMILY
+                    and b.type is RoomType.COURTYARD
+                    and any(rooms[n].type is RoomType.VERANDAH for n in adjacency.get(neighbour, set()))
                 ):
                     cost *= 4.0
                 if b.type is RoomType.STAIRCASE and a.type in (RoomType.DINING, RoomType.KITCHEN, RoomType.FAMILY):
@@ -5328,7 +5369,12 @@ class LayoutGenerator:
                     continue
                 hosts = PRIVATE_HOST.get(rooms[neighbour].type, ())
                 if rooms[node].type in hosts:
-                    frontier.append((0.3 if rooms[neighbour].type.is_outdoor else 0.05, node, neighbour))
+                    if rooms[neighbour].type.is_outdoor:
+                        # Prefer Lobby / Corridor / Family reaching outdoor terraces & balconies
+                        # ahead of a Bedroom taking a 3rd door!
+                        frontier.append((2.4 if rooms[node].type in _BEDROOMS else 0.3, node, neighbour))
+                    else:
+                        frontier.append((0.05, node, neighbour))
                 elif (
                     rooms[neighbour].type is RoomType.BATHROOM
                     and rooms[node].type in _BEDROOMS
@@ -5397,8 +5443,11 @@ class LayoutGenerator:
                         connects=(source, target),
                     )
                 )
-            doors[source] = doors.get(source, 0) + 1
-            doors[target] = doors.get(target, 0) + 1
+            # Walk-in Wardrobe/Dressing is a private alcove inside its bedroom, not a room door
+            if not (rooms[source].type in _BEDROOMS and rooms[target].type is RoomType.WARDROBE):
+                doors[source] = doors.get(source, 0) + 1
+            if not (rooms[target].type in _BEDROOMS and rooms[source].type is RoomType.WARDROBE):
+                doors[target] = doors.get(target, 0) + 1
 
         push(root)
         held: list[tuple[float, str, str]] = []
@@ -5424,7 +5473,22 @@ class LayoutGenerator:
             if capped and rooms[source].type in _BEDROOMS and doors.get(source, 0) >= 2:
                 held.append((_cost, source, target))
                 continue
-            # A living or dining room that already has three doors is a hall with
+            # Reserve Dining's Kitchen opening before allowing a 3rd non-Kitchen door on Dining,
+            # so Dining NEVER finishes with 4 doors once Kitchen is unconditionally linked below!
+            if (
+                rooms[source].type is RoomType.DINING
+                and rooms[target].type is not RoomType.KITCHEN
+                and doors.get(source, 0) >= 2
+                and any(
+                    rooms[n].type is RoomType.KITCHEN and n not in connected
+                    for n in adjacency.get(source, set())
+                )
+                and (source, target) not in deferred
+            ):
+                deferred.add((source, target))
+                frontier.append((_cost * 22.0, source, target))
+                continue
+            # A living, dining, or family lounge that already has three doors is a hall with
             # furniture in it. Another door off it waits its turn behind every
             # route that does not use it; it is cut only if nothing else gets
             # there first.
@@ -5433,7 +5497,7 @@ class LayoutGenerator:
                 and (source, target) not in deferred
             ):
                 deferred.add((source, target))
-                frontier.append((_cost * 16.0, source, target))
+                frontier.append((_cost * 24.0, source, target))
                 continue
             cut_door(source, target)
             connected.add(target)

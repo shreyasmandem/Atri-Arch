@@ -8,7 +8,7 @@
 import { icon } from "./icons.js?v=i2";
 import { swatch as texSwatch } from "./materials.js?v=m11";
 import { roomThumb } from "./thumbs.js?v=p6";
-import { Viewer3D } from "./viewer3d.js?v=p30";
+import { Viewer3D } from "./viewer3d.js?v=p31";
 import { solveFurniturePhysics } from "./physics3d.js?v=ph4";
 
 const el = (t, c, x) => {
@@ -353,8 +353,9 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     const editor = el("div", "exw-edit in-edit"); editor.hidden = true;
     const tags = el("div", "exw-tags"); tags.hidden = true; tags.setAttribute("aria-hidden", "true");
     const list = el("div", "exw-list"); list.hidden = true;
-    const hint = el("p", "exw-hint", "Drag to look 360° around this room · scroll to zoom · click any surface to edit");
+    const hint = el("p", "exw-hint", "Drag to look · Scroll to zoom · Click surface");
     host.append(tags, tip, editor, list, hint);
+    canvas.addEventListener("pointerdown", () => hint.classList.add("is-gone"), { once: true });
 
     let editing = null, down = null, raf = 0;
     const light = (k) => viewer.highlight(k || editing);
@@ -1713,7 +1714,6 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
 
       if (open) {
         const ctrl = el("div", "in-item__ctrl");
-        ctrl.append(el("p", "in-item__hint", "Use the 360° Wheel & Move Pad above to position or spin this piece."));
 
         // Market Sizes if available in catalogue
         const catMatch = rm.catalogue.flatMap((g) => g.items).find((c) => c.id === it.item_id);
@@ -1883,17 +1883,16 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
     panel.append(catSec);
   };
 
-  // ── TAB 5: ASK AI (Natural-Language Interior Designer) ───────────────
+  // ── TAB 5: DESCRIBE (Natural-Language Interior Editor) ───────────────
   const renderChatTab = (panel) => {
     const rm = activeRoom();
-    const targetName = rm ? rm.label : "the whole house";
-    panel.append(el("p", "ex__hint",
-      `Describe any interior change for ${targetName} (or name any other room). Themes, wall treatments, flooring, paints, lighting moods, curtains, and furniture all update live in 3D.`));
+    const targetName = rm ? rm.label : "the house";
+    panel.append(el("p", "ex__hint", `Describe style, finish, lighting, or furniture changes for ${targetName}.`));
 
     const logBox = el("div", "exc-log");
     logBox.setAttribute("role", "log");
     logBox.setAttribute("aria-live", "polite");
-    if (!ui.chat.length) logBox.append(el("p", "exc-empty", "Try asking:"));
+    if (!ui.chat.length) logBox.append(el("p", "exc-empty", "Examples:"));
     for (const m of ui.chat) {
       const b = el("div", `exc-msg exc-msg--${m.role}`);
       b.append(el("p", null, m.text));
@@ -1902,7 +1901,6 @@ export async function mountInteriorStudio(pane, { api, planId, plan, palette, on
         for (const c of m.changed) ul.append(el("li", null, c));
         b.append(ul);
       }
-      if (m.by) b.append(el("small", null, m.by === "rules" ? "answered offline (instant rules)" : `answered by ${m.by}`));
       logBox.append(b);
     }
     if (ui.chatBusy) logBox.append(el("div", "exc-msg exc-msg--assistant is-busy", "Redesigning your interior…"));

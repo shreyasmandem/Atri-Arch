@@ -2144,66 +2144,33 @@ def _furniture(
         part("joinery", 0, 0.04, 0.22, w, d - 0.04, 0.34)
         part("screen", 0, 0.06, 0.92, min(1.5, w * 0.68), 0.04, 0.85)
     elif iid == "wardrobe_glass":
-        # Luxury tinted-glass boutique wardrobe with internal shelves, vertical LED wash & bronze mullions
+        if stamp("wardrobe_glass", w, h, d):
+            return
+        # Fallback procedural boutique wardrobe
         part("metal", 0, 0.04, 0.0, w - 0.04, d - 0.06, 0.07)
         part("joinery", 0, 0, 0.07, w, d - 0.05, h - 0.14)
-        for sh_y in (0.48, 0.92, 1.36, 1.82):
-            if sh_y < h - 0.25:
-                part("joinery", 0, 0.08, sh_y, w - 0.08, d - 0.14, 0.03)
-        # Warm vertical interior LED strips
-        for s_x in (-w / 2 + 0.06, w / 2 - 0.06):
-            part("light", s_x, d - 0.14, 0.16, 0.022, 0.02, h - 0.34)
         part("glass", 0, d - 0.03, 0.08, w - 0.06, 0.018, h - 0.16)
-        n = max(2, int(w / 0.62))
-        for k in range(n + 1):
-            part("metal", -w / 2 + w * k / n, d - 0.032, 0.07, 0.026, 0.03, h - 0.14)
-            if 0 < k < n:
-                part("brass", -w / 2 + w * k / n + 0.04, d - 0.012, h * 0.44, 0.016, 0.026, 0.46)
-        part("joinery", 0, 0, h - 0.07, w + 0.02, d, 0.07)
     elif iid.startswith(("wardrobe", "tall_unit", "crockery", "storage", "shoe", "bookshelf",
                          "bookwall", "shelving", "sideboard", "bar_cabinet", "chest_drawers", "bath_cabinet")):
         if iid.startswith(("bookshelf", "bookwall", "shelving")):
-            # Open architectural display bookcase with staggered styled shelves, books & ceramic accents
+            if stamp("bookshelf_arch", w, h, d):
+                return
             part("joinery", 0, 0, 0.0, w, d, 0.08)
             part("joinery", 0, 0, 0.08, w, 0.03, h - 0.08)
-            for sx in (-w / 2 + 0.02, w / 2 - 0.02):
-                part("joinery", sx, 0, 0.08, 0.04, d, h - 0.08)
-            tiers = max(3, int(h / 0.38))
-            for k in range(1, tiers + 1):
-                sy = 0.08 + k * ((h - 0.12) / tiers)
-                part("joinery", 0, 0, sy, w, d, 0.035)
-                if k < tiers:
-                    # Books & sculpted vessel props on alternating bays
-                    bx = -w * 0.24 if k % 2 == 0 else w * 0.22
-                    part("accent", bx, 0.08, sy + 0.035, min(0.26, w * 0.22), d * 0.65, 0.24)
-                    part("linen", bx + 0.12, 0.09, sy + 0.035, 0.05, d * 0.58, 0.20)
-                    cyl("ceramic", -bx * 0.8, d * 0.52, sy + 0.035, 0.055, 0.18, 10)
+        elif iid in ("bar_cabinet", "crockery_x") or iid.startswith("crockery"):
+            if stamp("crockery_luxe", w, max(h, 1.88), d):
+                return
+            part("joinery", 0, 0, 0.07, w, d - 0.03, h - 0.12)
+        elif iid in ("sideboard", "chest_drawers"):
+            if stamp("console_sideboard", w, max(h, 1.15), d):
+                return
+            part("joinery", 0, 0, 0.07, w, d - 0.03, h - 0.12)
         else:
-            # Recessed toe-kick plinth + framed shaker doors + brass pulls + crown fascia
+            if stamp("wardrobe_luxe", w, h, d):
+                return
             plinth_h = 0.07
             part("metal", 0, 0.04, 0.0, w - 0.06, d - 0.07, plinth_h)
             part("joinery", 0, 0, plinth_h, w, d - 0.03, h - plinth_h - 0.05)
-            part("joinery", 0, 0, h - 0.05, w + 0.02, d, 0.05)
-            n = max(1, int(w / 0.56))
-            dw_ = (w - 0.04) / n
-            for k in range(n):
-                uc = -w / 2 + 0.02 + (k + 0.5) * dw_
-                part("joinery", uc, d - 0.032, plinth_h + 0.02, dw_ - 0.022, 0.028, h - plinth_h - 0.09)
-                # Subtle recessed border moulding & slim vertical brass handle
-                pull_u = uc + (dw_ * 0.36 if k % 2 == 0 else -dw_ * 0.36)
-                part("brass", pull_u, d - 0.008, min(h * 0.45, 0.96), 0.015, 0.024, min(0.36, h * 0.32))
-            if iid in ("bar_cabinet", "crockery_x"):
-                part("glass", 0, d - 0.022, h * 0.44, w - 0.12, 0.018, h * 0.44)
-                part("light", 0, d - 0.10, h * 0.86, w - 0.14, 0.025, 0.02)
-                for bu in (-w * 0.24, 0.0, w * 0.24):
-                    cyl("brass", bu, d * 0.48, h * 0.46, 0.04, 0.24, 10)
-            elif iid in ("sideboard", "chest_drawers"):
-                if stamp("console_sideboard", w, max(h, 1.15), d):
-                    return
-                # Fallback styled ceramic vase + tray on top surface
-                part("brass", -w * 0.22, d * 0.34, h, min(0.30, w * 0.28), d * 0.42, 0.02)
-                cyl("ceramic", -w * 0.22, d * 0.54, h + 0.02, 0.07, 0.24, 12)
-                cyl("leaf", -w * 0.22, d * 0.54, h + 0.26, 0.12, 0.18, 10)
     elif iid == "counter_l":
         # Bespoke modular L-kitchen: plinth, dado marble backsplash, under-cabinet LED glow,
         # recessed sink + Blender gooseneck brass faucet, 4-burner hob & angled chimney hood
@@ -2239,19 +2206,20 @@ def _furniture(
         if hob_span is not None and (hob_span[1] - hob_span[0]) >= 0.64:
             hob_u = (hob_span[0] + hob_span[1]) / 2 if win_spans else w / 5
             hob_u = max(hob_span[0] + 0.33, min(hob_span[1] - 0.33, hob_u))
-            part("appliance", hob_u, 0.12, 0.905, 0.58, 0.44, 0.018)
-            for bx in (-0.14, 0.14):
-                for bz in (0.24, 0.42):
-                    cyl("brass", hob_u + bx, bz, 0.924, 0.065, 0.014, 12)
-            part("appliance", hob_u, 0.02, 1.62, min(0.66, hob_span[1] - hob_span[0] - 0.02), 0.44, 0.08)
-            part("appliance", hob_u, 0.02, 1.70, 0.24, 0.24, 0.56)
+            if not stamp("kitchen_hob", 0.62, 0.055, 0.48, u=hob_u, v=0.32, y0=0.905):
+                part("appliance", hob_u, 0.12, 0.905, 0.58, 0.44, 0.018)
+                for bx in (-0.14, 0.14):
+                    for bz in (0.24, 0.42):
+                        cyl("brass", hob_u + bx, bz, 0.924, 0.065, 0.014, 12)
+            chim_w = min(0.74, hob_span[1] - hob_span[0] - 0.02)
+            if not stamp("kitchen_chimney", chim_w, 0.72, 0.46, u=hob_u, v=0.25, y0=1.58):
+                part("appliance", hob_u, 0.02, 1.62, chim_w, 0.44, 0.08)
+                part("appliance", hob_u, 0.02, 1.70, 0.24, 0.24, 0.56)
         else:
             # All-window wall: put induction hob on side opposite sink, omit wall chimney so window stays clear
             hob_u = max(-w / 2 + 0.35, min(w / 2 - 0.35, w / 4 if sink_u <= 0 else -w / 4))
-            part("appliance", hob_u, 0.12, 0.905, 0.54, 0.42, 0.018)
-            for bx in (-0.12, 0.12):
-                for bz in (0.24, 0.40):
-                    cyl("brass", hob_u + bx, bz, 0.924, 0.06, 0.014, 12)
+            if not stamp("kitchen_hob", 0.56, 0.055, 0.44, u=hob_u, v=0.32, y0=0.905):
+                part("appliance", hob_u, 0.12, 0.905, 0.54, 0.42, 0.018)
         # Lived-in countertop props (backyard-pov KITCHEN/PROPS): oak chopping board, espresso unit & spice jars
         part("joinery", 0.02, 0.16, 0.905, 0.34, 0.24, 0.024)
         part("metal", w / 2 - 0.34, 0.72, 0.905, 0.24, 0.28, 0.30)
@@ -2288,18 +2256,19 @@ def _furniture(
         if hob_span is not None and (hob_span[1] - hob_span[0]) >= 0.64:
             hob_u = (hob_span[0] + hob_span[1]) / 2 if win_spans else w / 4
             hob_u = max(hob_span[0] + 0.33, min(hob_span[1] - 0.33, hob_u))
-            part("appliance", hob_u, 0.12, 0.905, 0.58, 0.44, 0.018)
-            for bx in (-0.14, 0.14):
-                for bz in (0.24, 0.42):
-                    cyl("brass", hob_u + bx, bz, 0.924, 0.065, 0.014, 12)
-            part("appliance", hob_u, 0.02, 1.62, min(0.66, hob_span[1] - hob_span[0] - 0.02), 0.44, 0.08)
-            part("appliance", hob_u, 0.02, 1.70, 0.24, 0.24, 0.56)
+            if not stamp("kitchen_hob", 0.62, 0.055, 0.48, u=hob_u, v=0.32, y0=0.905):
+                part("appliance", hob_u, 0.12, 0.905, 0.58, 0.44, 0.018)
+                for bx in (-0.14, 0.14):
+                    for bz in (0.24, 0.42):
+                        cyl("brass", hob_u + bx, bz, 0.924, 0.065, 0.014, 12)
+            chim_w = min(0.74, hob_span[1] - hob_span[0] - 0.02)
+            if not stamp("kitchen_chimney", chim_w, 0.72, 0.46, u=hob_u, v=0.25, y0=1.58):
+                part("appliance", hob_u, 0.02, 1.62, chim_w, 0.44, 0.08)
+                part("appliance", hob_u, 0.02, 1.70, 0.24, 0.24, 0.56)
         else:
             hob_u = max(-w / 2 + 0.34, min(w / 2 - 0.34, w / 4 if sink_u <= 0 else -w / 4))
-            part("appliance", hob_u, 0.12, 0.905, 0.54, 0.42, 0.018)
-            for bx in (-0.12, 0.12):
-                for bz in (0.24, 0.40):
-                    cyl("brass", hob_u + bx, bz, 0.924, 0.06, 0.014, 12)
+            if not stamp("kitchen_hob", 0.56, 0.055, 0.44, u=hob_u, v=0.32, y0=0.905):
+                part("appliance", hob_u, 0.12, 0.905, 0.54, 0.42, 0.018)
     elif iid == "bar_counter":
         # Sculptural waterfall stone island + warm under-counter LED strip + collision-checked barstools
         part("joinery", 0, 0.02, 0.0, w - 0.08, d * 0.72, 0.94)
@@ -2334,6 +2303,9 @@ def _furniture(
                 return
         elif iid == "console":
             if stamp("console_sideboard", w, 1.15, d):
+                return
+        elif iid.startswith(("dresser", "dressing", "mirror_console")):
+            if stamp("dresser_mirror", w, max(h, 1.82), d):
                 return
         part("joinery", 0, 0, 0.72, w, d, 0.04)
         part("joinery", -w / 2 + 0.22, 0, 0.0, 0.40, d, 0.72)
@@ -2404,10 +2376,14 @@ def _furniture(
     elif iid == "wall_shelf":
         part("joinery", 0, 0.0, 1.45, w, d, 0.045)
     elif iid == "ac_split":
+        if stamp("ac_split", w, h, d, y0=2.25):
+            return
         part("ceramic", 0, 0.0, 2.25, w, d, h)
     elif iid == "tv_wall":
         part("screen", 0, 0.0, 1.22, w, 0.05, h)
     elif iid == "chimney":
+        if stamp("kitchen_chimney", w, 0.72, d, y0=1.62):
+            return
         part("appliance", 0, 0.0, 1.65, w, d, 0.18)
         part("appliance", 0, 0.0, 1.83, 0.30, 0.28, 0.55)
     elif iid == "urli":
@@ -2437,18 +2413,19 @@ def _furniture(
             return
         part("joinery", 0, 0, 0.36, w, d - 0.02, 0.46)
     elif iid.startswith("shower"):
-        # Raised stone tray + rain shower column + glass screen + lit niche (trimmed beneath high ventilators!)
+        # Sculpted Blender walk-in glass shower enclosure (trimmed safely beneath high ventilators!)
         win_sill = _back_window_min_sill(2.40)
         screen_top = min(2.13, max(1.70, win_sill - 0.05)) if (win_sill is not None and win_sill >= 1.65) else 2.13
+        if stamp("shower_enclosure", w, screen_top, d):
+            return
         glass_h = screen_top - 0.05
         part("counter", 0, 0, 0.0, w, d, 0.05)
         part("glass", 0, d - 0.02, 0.05, w, 0.018, glass_h)
-        part("metal", 0, d - 0.02, screen_top, w, 0.034, 0.034)
-        part("brass", w * 0.34, d - 0.01, 0.96, 0.022, 0.045, 0.30)
-        cyl("brass", 0, 0.06, 0.95, 0.018, max(0.70, screen_top - 1.03), 8)
-        cyl("brass", 0, 0.22, screen_top - 0.08, 0.12, 0.024, 14)
-        part("light", -w * 0.32, 0.015, 1.18, 0.34, 0.025, 0.24)
-    elif iid.startswith(("washer", "air_purifier")):
+    elif iid.startswith("washer"):
+        if stamp("washer_modern", w, h, d):
+            return
+        part("appliance", 0, 0, 0.0, w, d, h)
+    elif iid == "air_purifier":
         part("appliance", 0, 0, 0.0, w, d, h)
     elif iid.startswith("mandir"):
         if iid != "mandir_wall" and stamp("mandir_arch", w, max(h, 2.02), d):
@@ -2764,10 +2741,15 @@ def _room_architectural_details(
                         continue
                     if any(_hit(lfp, dz, tol=-0.02) for dz in door_boxes):
                         continue
-                    # Grounded base + continuous stem (0.04 -> 1.42 m) + linen shade (1.36 -> 1.70 m)
-                    b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.012, -ly), 0.15, 0.028, 14)
-                    b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.040, -ly), 0.015, 1.38, 10)
-                    b.cylinder(node_light, f"int_light_{tag}", (lx, base + 1.36, -ly), 0.19, 0.34, 16)
+                    from aip.engines.experience.blender_assets import stamp_asset as _stamp_fl
+                    ang_in = math.atan2(cy - ly, cx - lx) - math.pi / 2
+                    if not _stamp_fl(
+                        b, node_int, "floor_lamp_arc", (lx, base, -ly), (0.48, 1.78, 0.56), ang_in,
+                        lambda s: f"int_light_{tag}" if s == "light" else (f"int_metal_{tag}" if s in ("brass", "metal") else f"int_counter_{tag}"),
+                    ):
+                        b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.012, -ly), 0.15, 0.028, 14)
+                        b.cylinder(node_int, f"int_metal_{tag}", (lx, base + 0.040, -ly), 0.015, 1.38, 10)
+                        b.cylinder(node_light, f"int_light_{tag}", (lx, base + 1.36, -ly), 0.19, 0.34, 16)
                     extra_floor_obstacles.append(BoundingBox(lx - 0.30, ly - 0.30, lx + 0.30, ly + 0.30))
                     break
 
@@ -2787,8 +2769,14 @@ def _room_architectural_details(
                 s0, s1 = max(ac_spans, key=lambda sp: sp[1] - sp[0])
                 ac_u = (s0 + s1) / 2
                 ac_p = wall.start + unit * ac_u + n * (wall.thickness / 2 + 0.105)
-                b.box(node_int, f"int_ceiling_{tag}", (ac_p.x, base + h_room - 0.34, -ac_p.y), (0.92, 0.26, 0.20), yaw)
-                b.box(node_int, f"int_metal_{tag}", (ac_p.x + n.x * 0.10, base + h_room - 0.42, -(ac_p.y + n.y * 0.10)), (0.80, 0.042, 0.014), yaw)
+                from aip.engines.experience.blender_assets import stamp_asset as _stamp_ac
+                ac_rot = math.atan2(n.y, n.x) - math.pi / 2
+                if not _stamp_ac(
+                    b, node_int, "ac_split", (ac_p.x, base + h_room - 0.46, -ac_p.y), (0.94, 0.27, 0.21), ac_rot,
+                    lambda s: f"int_light_{tag}" if s == "light" else (f"int_metal_{tag}" if s == "metal" else ("ceramic" if s == "ceramic" else "appliance")),
+                ):
+                    b.box(node_int, f"int_ceiling_{tag}", (ac_p.x, base + h_room - 0.34, -ac_p.y), (0.92, 0.26, 0.20), yaw)
+                    b.box(node_int, f"int_metal_{tag}", (ac_p.x + n.x * 0.10, base + h_room - 0.42, -(ac_p.y + n.y * 0.10)), (0.80, 0.042, 0.014), yaw)
                 break
 
         # Slim brushed wall switchplate at 1.18 m strictly beside a door jamb on a solid wall strip!

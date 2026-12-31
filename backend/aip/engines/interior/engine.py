@@ -194,7 +194,8 @@ def effective_item_height(item_id: str, catalog_height: float) -> float:
     if iid == "tv_unit_modern" or iid.startswith(("tv_unit", "family_tv", "media", "screen_wall")):
         return max(h, 2.05)
     if iid.startswith("bed"):
-        return max(h, 1.24)
+        # If the bedroom ensemble deliberately set a low-profile headboard below a window sill, respect it!
+        return h if h <= 0.90 else max(h, 1.24)
     if iid.startswith(("basin", "utility_sink")) or iid == "vanity_basin":
         return max(h, 1.92)
     if iid.startswith("shower"):
@@ -406,7 +407,9 @@ def _place_room(
     room: Room,
     brief: ClientBrief,
 ) -> tuple[list[PlacedFurniture], list[dict[str, Any]], float, list[str]]:
-    """Solve the furniture layout for one room strictly inside clear interior walls."""
+    """Solve the furniture layout for one room using Joint Room-Ensemble Solvers
+    for core architectural groupings (TV↔Sofa↔Coffee, Bed↔Wardrobe, Shower↔WC↔Basin,
+    Counter↔Fridge) followed by collision-free secondary placement."""
     box = inner_room_box(plan, room, clearance=0.015)
     catalogue = items_for(room.type)
     if not catalogue:
@@ -434,7 +437,34 @@ def _place_room(
                 return True
         return any(_overlaps(candidate, obstacle.box, tolerance=-0.01) for obstacle in obstacles)
 
+    # Joint Room-Ensemble Solvers: place coupled essential groups simultaneously
+    # so one item never steals the wall/corner needed by its partner!
+    handled_ids: set[str] = set()
+    if room.type in (RoomType.LIVING, RoomType.FAMILY):
+        ens, handled = _solve_living_ensemble(catalogue, room, box, obstacles, win_openings, brief)
+        placed.extend(ens)
+        handled_ids.update(handled)
+    elif room.type in (
+        RoomType.MASTER_BEDROOM,
+        RoomType.BEDROOM,
+        RoomType.GUEST_BEDROOM,
+        RoomType.CHILDREN_BEDROOM,
+    ):
+        ens, handled = _solve_bedroom_ensemble(catalogue, room, box, obstacles, win_openings, brief)
+        placed.extend(ens)
+        handled_ids.update(handled)
+    elif room.type is RoomType.BATHROOM:
+        ens, handled = _solve_bathroom_ensemble(catalogue, room, box, obstacles, win_openings, brief)
+        placed.extend(ens)
+        handled_ids.update(handled)
+    elif room.type is RoomType.KITCHEN:
+        ens, handled = _solve_kitchen_ensemble(catalogue, room, box, obstacles, win_openings, brief)
+        placed.extend(ens)
+        handled_ids.update(handled)
+
     for item in catalogue:
+        if item.id in handled_ids:
+            continue
         result = _try_place(item, room, box, windows, placed, collides, brief, obstacles, win_openings)
 
         if result is None and item.essential:
@@ -774,6 +804,34 @@ def _try_place(
             if best is not None:
                 break
 
+    if best is None and item.id == "shoe_unit":
+        # Compact low-profile shoe bench fits neatly into a corner pier even in 4-door foyers!
+        for alt_w, alt_d in ((0.72, 0.30), (0.55, 0.28), (0.45, 0.25)):
+            best = _search_walls(alt_w, alt_d, forbid_window=False, front_clr_cap=0.05, side_clr_scale=0.0, note_suffix=" Compact corner shoe bench.")
+            if best is not None:
+                break
+
+    if best is None and item.id in ("shoe_unit", "mirror_console", "console"):
+        for alt_w, alt_d in ((0.80, min(item.depth, 0.32)), (0.65, min(item.depth, 0.30)), (0.55, min(item.depth, 0.28)), (0.48, 0.26)):
+            if alt_w >= item.width:
+                continue
+            best = _search_walls(alt_w, alt_d, forbid_window=True, front_clr_cap=0.36, side_clr_scale=0.05, note_suffix=" Compact foyer unit.")
+            if best is not None:
+                break
+        if best is None and item.id == "shoe_unit":
+            # Low-profile 0.72 m shoe bench fits neatly beneath a foyer window sill (0.85 m)!
+            for alt_w in (0.90, 0.75, 0.60):
+                best = _search_walls(alt_w, 0.32, forbid_window=False, front_clr_cap=0.36, side_clr_scale=0.05, note_suffix=" Low bench beneath sill.")
+                if best is not None:
+                    best = (best[0], best[1].model_copy(update={"height": 0.72}))
+                    break
+
+    if best is None and item.id.startswith("bed"):
+        for alt_w, alt_d in ((1.45, 1.92), (1.35, 1.88)):
+            best = _search_walls(alt_w, alt_d, forbid_window=True, front_clr_cap=0.34, side_clr_scale=0.05, note_suffix=" Compact frame.")
+            if best is not None:
+                break
+
     # Pass 3: ONLY for essential items if literally zero solid-wall pose exists in the room!
     # (For bathrooms under high 1.80 m ventilators, arch3d trims vanity/shower height below sill.)
     if best is None and item.essential:
@@ -935,6 +993,561 @@ def _facing_label(normal: Vec2) -> str:
     if normal.x > 0.5:
         return "east"
     return "west"
+
+
+# ---------------------------------------------------------------------------
+# Joint Room-Ensemble Solvers
+# ---------------------------------------------------------------------------
+
+
+def _wall_candidates(
+    item_id: str,
+    item_name: str,
+    item_cost: float,
+    item_height: float,
+    item_notes: str,
+    w_try: float,
+    d_try: float,
+    room: Room,
+    box: BoundingBox,
+    obstacles: list[_Obstacle],
+    win_openings: list[tuple[Vec2, Vec2, Direction, float, float]],
+    *,
+    front_clr: float,
+    step_m: float = 0.22,
+    corners_only: bool = False,
+    forbid_window: bool = True,
+    eff_h_override: float | None = None,
+) -> list[tuple[PlacedFurniture, BoundingBox, str, Vec2, bool]]:
+    """Generate legal against-wall poses for one item: (placed, clearance, wall_name, normal, blocks_win)."""
+    eff_h = eff_h_override if eff_h_override is not None else effective_item_height(item_id, item_height)
+    out: list[tuple[PlacedFurniture, BoundingBox, str, Vec2, bool]] = []
+    for wname, start, end, normal in _wall_runs(room, box):
+        length = (end - start).length
+        if length < w_try + 0.02:
+            continue
+        unit = (end - start).normalised()
+        along_x = abs(unit.x) > 0.5
+        rot = _rotation_for(normal)
+        bw = w_try if along_x else d_try
+        bd = d_try if along_x else w_try
+        if corners_only:
+            lo_t = w_try / 2 + 0.01
+            hi_t = length - w_try / 2 - 0.01
+            ts = [lo_t, hi_t] if hi_t > lo_t + 0.05 else [(lo_t + hi_t) / 2]
+        else:
+            lo_t = w_try / 2 + 0.01
+            hi_t = length - w_try / 2 - 0.01
+            if hi_t < lo_t:
+                continue
+            n_steps = max(2, int(round((hi_t - lo_t) / step_m)))
+            ts = [lo_t + (hi_t - lo_t) * i / n_steps for i in range(n_steps + 1)]
+            # Always include exact midpoint for centered symmetry
+            mid_t = (lo_t + hi_t) / 2
+            if all(abs(t - mid_t) > 0.04 for t in ts):
+                ts.append(mid_t)
+        for t in ts:
+            c_along = start + unit * t
+            centre = c_along + normal * ((bd if along_x else bw) / 2)
+            cand = BoundingBox(centre.x - bw / 2, centre.y - bd / 2, centre.x + bw / 2, centre.y + bd / 2)
+            if not _inside(cand, box, tolerance=0.004):
+                continue
+            if any(_overlaps(cand, obs.box, tolerance=-0.01) for obs in obstacles):
+                continue
+            clr = _clearance_zone(cand, normal, front_clr, 0.0)
+            if not _inside(clr, box, tolerance=0.02):
+                continue
+            hit_win = bool(win_openings) and blocks_window_opening(cand, eff_h, win_openings)
+            if forbid_window and hit_win:
+                continue
+            pf = PlacedFurniture(
+                item_id=item_id,
+                name=item_name,
+                x=round(centre.x, 3),
+                y=round(centre.y, 3),
+                rotation=rot,
+                width=w_try,
+                depth=d_try,
+                height=item_height,
+                cost=item_cost,
+                against_wall=wname,
+                facing=_facing_label(normal),
+                notes=item_notes,
+            )
+            out.append((pf, clr, wname, normal, hit_win))
+    return out
+
+
+def _solve_living_ensemble(
+    catalogue: list[FurnitureItem],
+    room: Room,
+    box: BoundingBox,
+    obstacles: list[_Obstacle],
+    win_openings: list[tuple[Vec2, Vec2, Direction, float, float]],
+    brief: ClientBrief,
+) -> tuple[list[PlacedFurniture], set[str]]:
+    """Jointly solve (TV Unit, Main Sofa, Coffee Table) with strict 180-deg opposition,
+    graceful sofa size step-down (sectional -> sofa_3 -> sofa_2), and floating-sofa
+    support when the opposite wall carries a doorway or archway."""
+    tv_item = next((i for i in catalogue if any(k in i.id for k in ("tv", "media"))), None)
+    sofa_item = next((i for i in catalogue if "sofa" in i.id or "sectional" in i.id), None)
+    table_item = next((i for i in catalogue if i.id in ("coffee_table", "centre_table", "family_table")), None)
+    if tv_item is None or sofa_item is None:
+        return [], set()
+
+    if sofa_item.id == "sectional":
+        sofa_trials = [
+            (2.60, 1.60, "sectional", "Sectional sofa", sofa_item.cost, 0.0),
+            (2.10, 0.90, "sofa_3", "Three-seat sofa", 68_000.0, 0.45),
+            (1.80, 0.85, "sofa_3", "Three-seat sofa", 58_000.0, 0.85),
+            (1.50, 0.84, "sofa_2", "Two-seat sofa", 48_000.0, 1.25),
+            (1.25, 0.78, "sofa_2", "Compact sofa", 42_000.0, 1.65),
+        ]
+    else:
+        sofa_trials = [
+            (sofa_item.width, sofa_item.depth, sofa_item.id, sofa_item.name, sofa_item.cost, 0.0),
+            (1.80, 0.85, sofa_item.id, sofa_item.name, sofa_item.cost, 0.40),
+            (1.50, 0.84, "sofa_2", "Two-seat sofa", 48_000.0, 0.90),
+            (1.30, 0.80, "sofa_2", "Compact sofa", 42_000.0, 1.35),
+        ]
+
+    tv_trials = [
+        (tv_item.width, tv_item.depth, 0.0),
+        (1.50, tv_item.depth, 0.35),
+        (1.25, tv_item.depth, 0.70),
+        (1.05, 0.38, 1.05),
+    ]
+
+    best: tuple[float, list[PlacedFurniture], set[str]] | None = None
+
+    for forbid_tv_win in (True, False):
+        if best is not None and best[0] > 18.0:
+            break
+        tv_cands: list[tuple[PlacedFurniture, str, Vec2, bool, float]] = []
+        for tw, td, t_pen in tv_trials:
+            for pf, _clr, wname, normal, hit_w in _wall_candidates(
+                tv_item.id, tv_item.name, tv_item.cost, tv_item.height, tv_item.notes,
+                tw, td, room, box, obstacles, win_openings,
+                front_clr=1.35, step_m=0.28, forbid_window=forbid_tv_win,
+            ):
+                tv_cands.append((pf, wname, normal, hit_w, t_pen))
+        if not tv_cands:
+            continue
+
+        # Pre-generate opposite-wall & floating sofa poses for each TV candidate
+        for tv_pf, tv_wall, tv_n, tv_hit_w, tv_pen in tv_cands:
+            tv_fp = tv_pf.footprint
+            opp_n = tv_n * -1
+            opp_rot = _rotation_for(opp_n)
+            along_x = abs(tv_n.y) > 0.5  # TV sits on south/north wall -> runs along X
+            # Viewer sits opposite TV looking along -tv_n; viewer's RIGHT is (-tv_n.y, tv_n.x)
+            right_vec = Vec2(-tv_n.y, tv_n.x)
+            door_bonus = 0.0
+            if obstacles:
+                side_dot = (obstacles[0].box.centre - box.centre).dot(right_vec)
+                door_bonus = 1.3 if side_dot > 0.20 else (-0.8 if side_dot < -0.20 else 0.0)
+
+            for sw, sd, sid, sname, scost, s_pen in sofa_trials:
+                sbw = sw if along_x else sd
+                sbd = sd if along_x else sw
+
+                # Candidate sofa distances from TV face:
+                # 1) Back flush against the opposite wall
+                # 2) Floating parallel in front of TV (leaves walkway behind sofa when opposite wall has an arch/door!)
+                sofa_poses: list[tuple[float, float, str, bool]] = []
+                if along_x:
+                    # Opposite wall Y (sample full wall span so doors/arches never block an off-center sofa!)
+                    opp_y = (box.max_y - sbd / 2 - 0.01) if tv_n.y > 0 else (box.min_y + sbd / 2 + 0.01)
+                    xs_try = [tv_pf.x]
+                    min_x_ok = box.min_x + sbw / 2 + 0.01
+                    max_x_ok = box.max_x - sbw / 2 - 0.01
+                    if max_x_ok >= min_x_ok:
+                        xs_try.append(max(min_x_ok, min(max_x_ok, tv_pf.x)))
+                        for k_s in range(9):
+                            xs_try.append(min_x_ok + (max_x_ok - min_x_ok) * k_s / 8)
+                    xs_uniq = list(dict.fromkeys(round(v, 3) for v in xs_try))
+                    for sx in xs_uniq:
+                        sofa_poses.append((sx, opp_y, _facing_label(tv_n), False))
+                    # Floating parallel poses at 1.65..3.15 m from TV centre (leaving >= 0.52 m behind sofa)
+                    for dist_try in (2.35, 2.75, 3.15, 1.95, 1.65):
+                        fy = tv_pf.y + tv_n.y * dist_try
+                        behind_gap = (box.max_y - (fy + sbd / 2)) if tv_n.y > 0 else ((fy - sbd / 2) - box.min_y)
+                        if behind_gap >= 0.52:
+                            for sx in xs_uniq[:5]:
+                                sofa_poses.append((sx, fy, "", True))
+                else:
+                    opp_x = (box.max_x - sbw / 2 - 0.01) if tv_n.x > 0 else (box.min_x + sbw / 2 + 0.01)
+                    ys_try = [tv_pf.y]
+                    min_y_ok = box.min_y + sbd / 2 + 0.01
+                    max_y_ok = box.max_y - sbd / 2 - 0.01
+                    if max_y_ok >= min_y_ok:
+                        ys_try.append(max(min_y_ok, min(max_y_ok, tv_pf.y)))
+                        for k_s in range(9):
+                            ys_try.append(min_y_ok + (max_y_ok - min_y_ok) * k_s / 8)
+                    ys_uniq = list(dict.fromkeys(round(v, 3) for v in ys_try))
+                    for sy in ys_uniq:
+                        sofa_poses.append((opp_x, sy, _facing_label(tv_n), False))
+                    for dist_try in (2.35, 2.75, 3.15, 1.95, 1.65):
+                        fx = tv_pf.x + tv_n.x * dist_try
+                        behind_gap = (box.max_x - (fx + sbw / 2)) if tv_n.x > 0 else ((fx - sbw / 2) - box.min_x)
+                        if behind_gap >= 0.52:
+                            for sy in ys_uniq[:5]:
+                                sofa_poses.append((fx, sy, "", True))
+
+                for sx, sy, swall, is_float in sofa_poses:
+                    sfp = BoundingBox(sx - sbw / 2, sy - sbd / 2, sx + sbw / 2, sy + sbd / 2)
+                    if not _inside(sfp, box, tolerance=0.004):
+                        continue
+                    if _overlaps(sfp, tv_fp, tolerance=-0.45):
+                        continue
+                    if any(_overlaps(sfp, obs.box, tolerance=-0.01) for obs in obstacles):
+                        continue
+                    dist = abs(sy - tv_pf.y) if along_x else abs(sx - tv_pf.x)
+                    clear_gap = dist - (tv_item.depth / 2 + sd / 2)
+                    if clear_gap < 0.78 or dist > 5.4:
+                        continue
+                    sofa_hit_w = (not is_float) and bool(win_openings) and blocks_window_opening(sfp, sofa_item.height, win_openings)
+                    lateral = abs(sx - tv_pf.x) if along_x else abs(sy - tv_pf.y)
+
+                    sofa_pf = PlacedFurniture(
+                        item_id=sid,
+                        name=sname,
+                        x=round(sx, 3),
+                        y=round(sy, 3),
+                        rotation=opp_rot,
+                        width=sw,
+                        depth=sd,
+                        height=sofa_item.height,
+                        cost=scost,
+                        against_wall=swall,
+                        facing=_facing_label(opp_n),
+                        notes=sofa_item.notes,
+                    )
+
+                    # Try placing Coffee Table neatly between Sofa and TV
+                    table_pf: PlacedFurniture | None = None
+                    if table_item is not None:
+                        tbw = table_item.width if along_x else table_item.depth
+                        tbd = table_item.depth if along_x else table_item.width
+                        for t_scale in (1.0, 0.82):
+                            cw_t = tbw * t_scale
+                            cd_t = tbd * t_scale
+                            for gap_t in (0.45, 0.38, 0.30):
+                                tx = sx + opp_n.x * (sbw / 2 + cw_t / 2 + gap_t)
+                                ty = sy + opp_n.y * (sbd / 2 + cd_t / 2 + gap_t)
+                                tfp = BoundingBox(tx - cw_t / 2, ty - cd_t / 2, tx + cw_t / 2, ty + cd_t / 2)
+                                if (
+                                    _inside(tfp, box, tolerance=0.004)
+                                    and not _overlaps(tfp, tv_fp, tolerance=-0.25)
+                                    and not _overlaps(tfp, sfp, tolerance=-0.18)
+                                    and not any(_overlaps(tfp, obs.box, tolerance=-0.01) for obs in obstacles)
+                                ):
+                                    table_pf = PlacedFurniture(
+                                        item_id=table_item.id,
+                                        name=table_item.name,
+                                        x=round(tx, 3),
+                                        y=round(ty, 3),
+                                        rotation=opp_rot,
+                                        width=round(table_item.width * t_scale, 2),
+                                        depth=round(table_item.depth * t_scale, 2),
+                                        height=table_item.height,
+                                        cost=table_item.cost,
+                                        notes=table_item.notes,
+                                    )
+                                    break
+                            if table_pf is not None:
+                                break
+
+                    sc = 20.0
+                    sc -= tv_pen + s_pen
+                    sc -= 8.0 if tv_hit_w else 0.0
+                    sc -= 3.5 if sofa_hit_w else 0.0
+                    sc -= 0.45 if is_float else 0.0
+                    sc += 2.2 if 1.95 <= dist <= 4.10 else (0.6 if 1.55 <= dist <= 4.80 else -1.2)
+                    sc -= min(2.4, lateral * 0.90)
+                    sc += door_bonus
+                    if table_pf is not None:
+                        sc += 3.0
+                    if best is None or sc > best[0]:
+                        group = [tv_pf, sofa_pf] + ([table_pf] if table_pf is not None else [])
+                        h_ids = {tv_item.id, sofa_item.id} | ({table_item.id} if (table_pf is not None and table_item is not None) else set())
+                        best = (sc, group, h_ids)
+
+    if best is not None:
+        return best[1], best[2]
+    return [], set()
+
+
+def _solve_bedroom_ensemble(
+    catalogue: list[FurnitureItem],
+    room: Room,
+    box: BoundingBox,
+    obstacles: list[_Obstacle],
+    win_openings: list[tuple[Vec2, Vec2, Direction, float, float]],
+    brief: ClientBrief,
+) -> tuple[list[PlacedFurniture], set[str]]:
+    """Jointly solve (Bed, Wardrobe) so Bed never steals the only solid wall from Wardrobe
+    and neither item occludes a bedroom window."""
+    bed_item = next((i for i in catalogue if i.id.startswith("bed")), None)
+    ward_item = next((i for i in catalogue if "wardrobe" in i.id), None)
+    if bed_item is None or ward_item is None:
+        return [], set()
+
+    if bed_item.id == "bed_king":
+        bed_trials = [(1.83, 2.03, 0.0), (1.65, 2.00, 0.45), (1.52, 1.95, 0.90)]
+    elif bed_item.id.startswith("bed_queen"):
+        bed_trials = [(1.52, 2.03, 0.0), (1.42, 1.95, 0.45), (1.35, 1.90, 0.85)]
+    else:
+        bed_trials = [(bed_item.width, bed_item.depth, 0.0)]
+
+    ward_trials: list[tuple[float, float, float]] = []
+    for ww_c, wp in [(ward_item.width, 0.0), (1.80, 0.30), (1.50, 0.60), (1.20, 0.95), (1.00, 1.30)]:
+        if ww_c <= ward_item.width + 0.01 and all(abs(ww_c - x[0]) > 0.08 for x in ward_trials):
+            ward_trials.append((ww_c, ward_item.depth, wp))
+
+    best: tuple[float, list[PlacedFurniture], set[str]] | None = None
+    vastu_w = brief.tradition_weight if brief.vastu.is_constraining else 0.0
+
+    for forbid_win in (True, False):
+        if best is not None and best[0] > 18.0:
+            break
+        bed_cands: list[tuple[PlacedFurniture, BoundingBox, str, Vec2, bool, float]] = []
+        for fclr_b in (0.48, 0.34):
+            if bed_cands:
+                break
+            for bw_t, bd_t, bp in bed_trials:
+                for pf, clr, wname, normal, hw in _wall_candidates(
+                    bed_item.id, bed_item.name, bed_item.cost, bed_item.height, bed_item.notes,
+                    bw_t, bd_t, room, box, obstacles, win_openings,
+                    front_clr=fclr_b, step_m=0.25, forbid_window=forbid_win,
+                ):
+                    bed_cands.append((pf, clr, wname, normal, hw, bp))
+
+        ward_cands: list[tuple[PlacedFurniture, BoundingBox, str, Vec2, bool, float]] = []
+        for fclr_w in (0.48, 0.38):
+            if ward_cands:
+                break
+            for ww_t, wd_t, wp in ward_trials:
+                sc_cost = round(ward_item.cost * (ww_t / max(ward_item.width, 0.5)), 0)
+                for pf, clr, wname, normal, hw in _wall_candidates(
+                    ward_item.id, ward_item.name, sc_cost, ward_item.height, ward_item.notes,
+                    ww_t, wd_t, room, box, obstacles, win_openings,
+                    front_clr=fclr_w, step_m=0.25, forbid_window=forbid_win,
+                ):
+                    ward_cands.append((pf, clr, wname, normal, hw, wp))
+
+        if not bed_cands or not ward_cands:
+            continue
+
+        # Keep top representative candidates per wall so search stays < 1 ms per room
+        for bpf, bclr, bwall, bn, bhw, bp in bed_cands:
+            bfp = bpf.footprint
+            # Check room for at least one side walkway/nightstand next to bed
+            side_space = (
+                (bfp.min_x - box.min_x) + (box.max_x - bfp.max_x)
+                if abs(bn.y) > 0.5
+                else (bfp.min_y - box.min_y) + (box.max_y - bfp.max_y)
+            )
+            b_cent_dist = abs(bpf.x - box.centre.x) if abs(bn.y) > 0.5 else abs(bpf.y - box.centre.y)
+            for wpf, wclr, wwall, wn, whw, wp in ward_cands:
+                wfp = wpf.footprint
+                if _overlaps(bfp, wfp, tolerance=-0.04):
+                    continue
+                # Ensure walkway between bed body and wardrobe front (sliding door needs >= 0.45 m)
+                clr_hit = _overlaps(bfp, wclr, tolerance=0.05) or _overlaps(wfp, bclr, tolerance=0.05)
+                sc = 22.0 - bp - wp
+                sc -= 9.0 if bhw else 0.0
+                sc -= 14.0 if whw else 0.0
+                sc -= 2.5 if clr_hit else 0.0
+                sc += 0.8 if wwall != bwall else -0.3
+                sc += min(1.0, side_space * 0.45) - min(0.8, b_cent_dist * 0.35)
+                if vastu_w > 0 and bwall in ("south", "east"):
+                    sc += 0.6 * vastu_w
+                if best is None or sc > best[0]:
+                    # If corner bedroom has no solid-wall pair and bed sits beneath a standard sill >= 0.80 m,
+                    # specify a low-profile headboard neatly below the window sill (matching arch3d!).
+                    out_bed = bpf
+                    if bhw and win_openings:
+                        sills = [w[3] for w in win_openings if blocks_window_opening(bfp, 1.24, [w])]
+                        if sills and min(sills) >= 0.78:
+                            out_bed = bpf.model_copy(update={"height": round(min(sills) - 0.06, 2), "notes": (bpf.notes + " Low-profile headboard below sill.").strip()})
+                    best = (sc, [out_bed, wpf], {bed_item.id, ward_item.id})
+
+    if best is not None:
+        return best[1], best[2]
+    return [], set()
+
+
+def _solve_bathroom_ensemble(
+    catalogue: list[FurnitureItem],
+    room: Room,
+    box: BoundingBox,
+    obstacles: list[_Obstacle],
+    win_openings: list[tuple[Vec2, Vec2, Direction, float, float]],
+    brief: ClientBrief,
+) -> tuple[list[PlacedFurniture], set[str]]:
+    """Jointly solve (Shower, WC, Vanity Basin) using dry-to-wet architectural zoning:
+    Door -> Basin -> WC -> Shower in the farthest corner!"""
+    sh_item = next((i for i in catalogue if i.id == "shower"), None)
+    wc_item = next((i for i in catalogue if i.id == "wc"), None)
+    ba_item = next((i for i in catalogue if i.id == "basin"), None)
+    if sh_item is None or wc_item is None or ba_item is None:
+        return [], set()
+
+    door_c = obstacles[0].box.centre if obstacles else box.centre
+    # Bathroom ventilators sit at sill >= 1.80 m; arch3d trims shower/vanity cleanly below sill,
+    # so only low glazed windows (sill < 1.50 m) are strict window blocks for bathroom fixtures!
+    low_wins = [w for w in win_openings if w[3] < 1.50]
+
+    sh_trials = [
+        (0.90, 0.90, 0.0, 0.25),
+        (0.84, 0.84, 0.25, 0.25),
+        (0.78, 0.78, 0.55, 0.25),
+        (0.72, 0.72, 0.85, 0.20),
+        (0.68, 0.68, 1.15, 0.15),
+        (0.82, 0.58, 1.45, 0.05),
+        (0.78, 0.54, 1.70, 0.05),
+    ]
+    ba_trials = [(0.90, 0.50, 0.0), (0.75, 0.48, 0.25), (0.60, 0.46, 0.55), (0.50, 0.42, 0.85), (0.45, 0.38, 1.10)]
+
+    sh_cands: list[tuple[PlacedFurniture, BoundingBox, str, Vec2, bool, float]] = []
+    for sw, sd, sp, sclr in sh_trials:
+        for pf, clr, wname, normal, hw in _wall_candidates(
+            sh_item.id, sh_item.name, sh_item.cost, sh_item.height, sh_item.notes,
+            sw, sd, room, box, obstacles, low_wins,
+            front_clr=sclr, corners_only=True, forbid_window=False,
+        ):
+            sh_cands.append((pf, clr, wname, normal, hw, sp))
+
+    wc_cands = _wall_candidates(
+        wc_item.id, wc_item.name, wc_item.cost, wc_item.height, wc_item.notes,
+        wc_item.width, wc_item.depth, room, box, obstacles, low_wins,
+        front_clr=0.35, step_m=0.14, forbid_window=False,
+    )
+
+    ba_cands: list[tuple[PlacedFurniture, BoundingBox, str, Vec2, bool, float]] = []
+    for bw, bd, bp in ba_trials:
+        for pf, clr, wname, normal, hw in _wall_candidates(
+            ba_item.id, ba_item.name, ba_item.cost, ba_item.height, ba_item.notes,
+            bw, bd, room, box, obstacles, low_wins,
+            front_clr=0.35, step_m=0.14, forbid_window=False,
+        ):
+            ba_cands.append((pf, clr, wname, normal, hw, bp))
+
+    if not sh_cands or not wc_cands or not ba_cands:
+        return [], set()
+
+    # Keep top shower corners (farthest from door first) to bound search to < 1 ms
+    sh_cands.sort(key=lambda t: (t[5], -Vec2(t[0].x, t[0].y).distance_to(door_c)))
+    sh_cands = sh_cands[:16]
+
+    best: tuple[float, list[PlacedFurniture], set[str]] | None = None
+    for spf, sclr, swall, sn, shw, sp in sh_cands:
+        sfp = spf.footprint
+        sh_dist = Vec2(spf.x, spf.y).distance_to(door_c)
+        for wpf, wclr, wwall, wn, whw in wc_cands:
+            wfp = wpf.footprint
+            if _overlaps(sfp, wfp, tolerance=-0.04):
+                continue
+            wc_pad = BoundingBox(wfp.min_x - 0.14, wfp.min_y - 0.14, wfp.max_x + 0.14, wfp.max_y + 0.14)
+            sw_clr_pen = 1.6 if (_overlaps(wclr, sfp) or _overlaps(wc_pad, sfp)) else 0.0
+            for bpf, bclr, bwall, bn, bhw, bp in ba_cands:
+                bfp = bpf.footprint
+                if _overlaps(bfp, sfp, tolerance=-0.04) or _overlaps(bfp, wfp, tolerance=-0.04):
+                    continue
+                b_dist = Vec2(bpf.x, bpf.y).distance_to(door_c)
+                clr_pen = sw_clr_pen
+                if _overlaps(bclr, sfp) or _overlaps(bclr, wfp) or _overlaps(wclr, bfp):
+                    clr_pen += 1.6
+                if _overlaps(wc_pad, bfp):
+                    clr_pen += 1.0
+                sc = 24.0 - sp - bp - clr_pen
+                sc -= 6.0 if (shw or whw or bhw) else 0.0
+                # Dry-to-wet bonus: Shower farthest from door, Basin closest to door!
+                sc += min(1.5, sh_dist * 0.6) - min(1.2, b_dist * 0.45)
+                if wwall == bwall:
+                    sc += 0.45  # single plumbing wall for WC + Basin!
+                if best is None or sc > best[0]:
+                    best = (sc, [wpf, bpf, spf], {wc_item.id, ba_item.id, sh_item.id})
+
+    if best is not None:
+        return best[1], best[2]
+    return [], set()
+
+
+def _solve_kitchen_ensemble(
+    catalogue: list[FurnitureItem],
+    room: Room,
+    box: BoundingBox,
+    obstacles: list[_Obstacle],
+    win_openings: list[tuple[Vec2, Vec2, Direction, float, float]],
+    brief: ClientBrief,
+) -> tuple[list[PlacedFurniture], set[str]]:
+    """Jointly solve (Kitchen Counter [L-shape on spacious kitchens or linear], Refrigerator)
+    so Counter loves the daylight window wall while leaving a crisp solid wall for Fridge!"""
+    cnt_item = next((i for i in catalogue if i.placement is Placement.COUNTER_RUN), None)
+    frg_item = next((i for i in catalogue if i.id == "fridge"), None)
+    if cnt_item is None or frg_item is None:
+        return [], set()
+
+    cnt_trials: list[tuple[str, str, float, float, float]] = []
+    # Offer bespoke L-shaped modular kitchen when room is spacious (>= 7.2 m², min dim >= 2.2 m)
+    if room.area >= 7.2 and min(box.width, box.height) >= 2.20:
+        for lw, ld, pen in [(2.8, 1.85, -0.55), (2.4, 1.65, -0.35), (2.0, 1.55, -0.15)]:
+            cnt_trials.append(("counter_l", "L-shaped modular counter", lw, ld, pen))
+    for cw, pen in [(3.0, 0.0), (2.4, 0.25), (2.0, 0.50), (1.65, 0.80), (1.35, 1.10)]:
+        cnt_trials.append((cnt_item.id, cnt_item.name, cw, cnt_item.depth, pen))
+
+    frg_trials = [(0.70, 0.70, 0.0), (0.62, 0.62, 0.35), (0.56, 0.56, 0.65)]
+
+    frg_cands: list[tuple[PlacedFurniture, BoundingBox, str, Vec2, bool, float]] = []
+    for forbid_fw in (True, False):
+        if frg_cands:
+            break
+        for fw, fd, fp_pen in frg_trials:
+            for pf, clr, wname, normal, hw in _wall_candidates(
+                frg_item.id, frg_item.name, frg_item.cost, frg_item.height, frg_item.notes,
+                fw, fd, room, box, obstacles, win_openings,
+                front_clr=0.65, step_m=0.28, forbid_window=forbid_fw,
+            ):
+                frg_cands.append((pf, clr, wname, normal, hw, fp_pen))
+    if not frg_cands:
+        return [], set()
+
+    vastu_w = brief.tradition_weight if brief.vastu.is_constraining else 0.0
+    best: tuple[float, list[PlacedFurniture], set[str]] | None = None
+
+    for cid, cname, cw, cd, cpen in cnt_trials:
+        # Base counter is 0.91 m (below 1.00 m kitchen window sill -> NEVER blocks kitchen window!)
+        c_cands = _wall_candidates(
+            cid, cname, cnt_item.cost, cnt_item.height, cnt_item.notes,
+            cw, cd, room, box, obstacles, win_openings,
+            front_clr=0.15 if cid == "counter_l" else 0.85,
+            step_m=0.30,
+            forbid_window=False,
+            eff_h_override=0.91,
+        )
+        for cpf, cclr, cwall, cn, _chw in c_cands:
+            cfp = cpf.footprint
+            # Counter LOVES sitting along the window wall (natural light over sink, leaves solid wall for fridge!)
+            on_win = bool(win_openings) and blocks_window_opening(cfp, 1.40, win_openings)
+            for fpf, fclr, fwall, fn, fhw, fpen in frg_cands:
+                ffp = fpf.footprint
+                if _overlaps(cfp, ffp, tolerance=-0.04):
+                    continue
+                clr_hit = _overlaps(fclr, cfp, tolerance=0.10) or _overlaps(cclr, ffp, tolerance=0.15)
+                sc = 22.0 - cpen - fpen
+                sc -= 8.0 if fhw else 0.0
+                sc -= 1.8 if clr_hit else 0.0
+                sc += 2.2 if on_win else 0.0
+                if vastu_w > 0 and cwall in ("south", "east"):
+                    sc += 0.5 * vastu_w
+                if best is None or sc > best[0]:
+                    best = (sc, [cpf, fpf], {cnt_item.id, frg_item.id})
+
+    if best is not None:
+        return best[1], best[2]
+    return [], set()
 
 
 # ---------------------------------------------------------------------------

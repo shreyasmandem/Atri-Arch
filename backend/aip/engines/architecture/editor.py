@@ -138,10 +138,6 @@ def _slide(
     new: dict[str, tuple[float, float, float, float]] = {}
     exterior = not (low and high)
     if exterior:
-        if delta < 0:
-            raise EditError(
-                f"The {_label(room)} cannot shrink from its outside wall without leaving a gap; "
-                f"it can give the depth to a room it shares a wall with.")
         movers = [room]
     else:
         lo_e, hi_e = extent(low), extent(high)
@@ -177,12 +173,31 @@ def _slide(
         for other in level_rooms:
             if other.id not in new and other.id != m.id and _overlap(new[m.id], _rect(other)) > 0.02:
                 raise EditError(f"That would run the {_label(m)} into the {_label(other)}.")
+    if exterior and delta < 0 and len(level_rooms) > 1:
+        rx0, ry0, rx1, ry1 = new[room.id]
+        touches = False
+        for other in level_rooms:
+            if other.id == room.id:
+                continue
+            ox0, oy0, ox1, oy1 = _rect(other)
+            if ((abs(rx1 - ox0) < TOL or abs(rx0 - ox1) < TOL) and min(ry1, oy1) - max(ry0, oy0) > TOL) or (
+                (abs(ry1 - oy0) < TOL or abs(ry0 - oy1) < TOL) and min(rx1, ox1) - max(rx0, ox0) > TOL
+            ):
+                touches = True
+                break
+        if not touches:
+            raise EditError(f"Shrinking the {_label(room)} from that outside wall would disconnect it from the house.")
     return new
 
 
 def _donor_cost(changes: dict[str, Any], room: Room, rooms: dict[str, Room]) -> float:
     """How much a slide takes from rooms that mind: low is a gentle edit."""
     cost = 0.0
+    if len(changes) == 1 and room.id in changes:
+        rx0, ry0, rx1, ry1 = _rect(room)
+        nx0, ny0, nx1, ny1 = changes[room.id]
+        if (nx1 - nx0) * (ny1 - ny0) < (rx1 - rx0) * (ry1 - ry0) - 1e-4:
+            cost += 50.0  # prefer sliding an interior shared wall before recessing an outside wall
     for rid, new in changes.items():
         if rid == room.id:
             continue

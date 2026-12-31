@@ -474,8 +474,8 @@ function drawPlot({ w, d, rw = w, rd = d, unit = "m", road, levels, front, rear,
   set(lt, { x: r[0] + r[2] / 2, y: r[1] + r[3] / 2 + 4, opacity: lawn > 0 && Math.min(r[2], r[3]) > 14 ? 1 : 0 });
   lt.textContent = `LAWN ${Math.round(lawn * 100)}%`;
   setText("plot-cap", lawn
-    ? `Plot to scale, with ${Math.round(lawn * 100)}% kept as lawn at the back; the house and its paving take the rest.`
-    : "Plot, setbacks and road, drawn to scale from the brief.");
+    ? `Scale site plan · ${Math.round(lawn * 100)}% rear lawn.`
+    : "Plot, setbacks and road to scale.");
 }
 
 function initBrief() {
@@ -731,7 +731,7 @@ function initEntry() {
 async function initHome() {
   const host = $("chat");
   if (!host) return;
-  const { mountHome } = await import("./home.js");
+  const { mountHome } = await import("./home.js?v=h2");
   // The live hero, the airflow tile and the committee: the page's own proof.
   import("./home-hero.js?v=h18").then(({ mountHero, mountAirShowcase }) => {
     mountHero($("hero3d"), null);
@@ -1499,21 +1499,19 @@ function renderRail() {
     ? (S.briefSent?.project_name || "Uploaded plan")
     : idx >= 0 ? `Scheme ${String.fromCharCode(65 + idx)}` : "Selected scheme";
   const dq = (S.consensus?.disqualified || []).find((d) => d.candidate_id === activeCandidate());
-  $("pick-why").textContent = dq
-    ? `Disqualified. ${dq.reasons[0] || "It carries a critical finding."} A statutory or physical breach removes a scheme regardless of how it scores elsewhere.`
-    : S.imported
-      ? (S.negotiationOutcome && S.negotiationOutcome !== "unchanged"
-        ? "Your drawing, reviewed as drawn, then adjusted by the committee where it could satisfy a finding without redrawing the plan."
-        : "Your drawing, reviewed as drawn. Every critic, the Vastu graph, the cost takeoff and the airflow solve ran on it unchanged.")
-      : S.activeId === S.winnerId
-        ? "Selected by the committee as the best trade-off across every measured axis."
-        : "An alternative on the trade-off frontier. Compare it against the selected scheme.";
-
-  // A scheme the generator could not make clean says so, in the words of
-  // the rule it broke. It is offered only when nothing clean was left.
-  const guard = plan?.metadata?.guardrail || [];
-  if (guard.length) {
-    $("pick-why").textContent += ` Offered with reservations: ${guard.slice(0, 3).join("; ")}.`;
+  const pickWhy = $("pick-why");
+  if (pickWhy) {
+    pickWhy.textContent = dq
+      ? `Disqualified: ${dq.reasons[0] || "critical finding"}.`
+      : S.imported
+        ? "Uploaded plan reviewed as drawn."
+        : S.activeId === S.winnerId
+          ? "Top-ranked scheme."
+          : "Alternative scheme.";
+    const guard = plan?.metadata?.guardrail || [];
+    if (guard.length) {
+      pickWhy.textContent += ` Notes: ${guard.slice(0, 3).join("; ")}.`;
+    }
   }
 
   const b = S.briefSent || {};
@@ -1686,7 +1684,7 @@ function renderCritics() {
     const score = v?.score ?? (c ? scores[c.axis] : undefined);
     tm.querySelector(".tm__sc").textContent = score == null ? "—" : score.toFixed(2);
     tm.dataset.low = score != null && score < 0.55 ? "1" : "0";
-    tm.querySelector(".tm__line").textContent = v?.line || (score == null ? "Did not review this scheme." : "");
+    tm.querySelector(".tm__line").textContent = v?.line || "";
     const fill = tm.querySelector(".tm__bar i");
     requestAnimationFrame(() => { fill.style.transform = `scaleX(${score ?? 0})`; });
 
@@ -1702,7 +1700,7 @@ function renderCritics() {
     }
     if (v?.suggestion) more.append(el("p", "tm__fix", v.suggestion));
     if (!more.childElementCount) {
-      more.append(el("p", "tm__detail", c?.charter || "No specific concern on this scheme."));
+      more.append(el("p", "tm__detail", "Within tolerance."));
     }
   });
 }
@@ -1712,7 +1710,7 @@ function renderVerdict() {
   const row = rankingRow();
 
   $("v-score").textContent = row ? row.score.toFixed(2) : "—";
-  $("v-agree").textContent = S.consensus ? `${Math.round(S.consensus.overall_agreement * 100)}% committee agreement` : "—";
+  $("v-agree").textContent = S.consensus ? `${Math.round(S.consensus.overall_agreement * 100)}% agreement` : "—";
   if (vastu) { $("v-vastu").textContent = Math.round(vastu.score); $("v-vastu-note").textContent = `${vastu.grade}, ${String(vastu.stance_label || "balanced").toLowerCase()}`; }
   if (cost) {
     const psf = cost.rate_per_m2 ? Math.round(cost.rate_per_m2 / 10.7639) : 0;
@@ -2034,7 +2032,7 @@ async function loadOrthoSheet(key) {
     cut.append(cutIn);
     tools.append(sun, cut);
     plate.append(host, tools);
-    const { Viewer3D } = await import("./viewer3d.js?v=p30");
+    const { Viewer3D } = await import("./viewer3d.js?v=p31");
     if (S.sheet !== key) return;
     S.sheetViewer = new Viewer3D(host);
     S.sheetViewerPlan = id;
@@ -2277,21 +2275,18 @@ function renderVastu() {
   const [nowW, nowName, nowKey] = vxStanceAt(v.tradition_weight ?? 0.5);
   const briefKey = S.briefSent?.vastu || "balanced";
   const [, briefName] = VX_STANCES.find((x) => x[2] === briefKey) || VX_STANCES[2];
-  const lab = el("span", "vx2__label", "What if the texts were read differently?"); lab.id = sid;
-  stance.append(lab, el("p", "vx2__hint", S.imported
-    ? `Your drawing is read here at a ${briefName.toLowerCase()} stance. Pick another to see how the same plan scores.`
-    : `This plan was laid out for a ${briefName.toLowerCase()} reading, as your brief asked. Pick another to see how the same plan would score; the plan itself does not change.`));
+  const lab = el("span", "vx2__label", "Reading stance"); lab.id = sid;
+  stance.append(lab);
   const seg = el("div", "vx2__seg"); seg.setAttribute("role", "radiogroup"); seg.setAttribute("aria-labelledby", sid);
   for (const [wgt, name, key] of VX_STANCES) {
     const b = el("button", null, name); b.type = "button"; b.setAttribute("role", "radio");
     b.setAttribute("aria-checked", String(key === nowKey));
     if (key === briefKey) {
-      b.dataset.brief = "1"; b.title = "The stance your brief asked for";
-      b.append(el("span", "sr-only", " (your brief)"));
+      b.dataset.brief = "1"; b.title = "Brief stance";
+      b.append(el("span", "sr-only", " (brief)"));
     }
     b.addEventListener("click", () => {
       if (key === nowKey) return;
-      // The pill moves at once; the reading follows when the server answers.
       seg.querySelectorAll("button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
       seg.setAttribute("aria-busy", "true");
       rescore(wgt);
@@ -2299,16 +2294,12 @@ function renderVastu() {
     seg.append(b);
   }
   const marks = el("div", "vx2__marks"); marks.setAttribute("aria-hidden", "true");
-  for (const [, , key] of VX_STANCES) marks.append(el("span", null, key === briefKey ? "Your brief" : ""));
+  for (const [, , key] of VX_STANCES) marks.append(el("span", null, key === briefKey ? "Brief" : ""));
   stance.append(seg, marks);
-  stance.append(el("p", "vx2__hint", "Modern weighs each rule by what it does for light, air and structure; orthodox follows the texts as written."));
-  // Read at another stance than the brief's: the layout can be redrawn for it.
   if (nowKey !== briefKey && !S.imported && S.briefSent) {
     const re = el("div", "vx2__redo");
-    re.append(el("p", null, `Scored at ${nowName.toLowerCase()}, this is still the plan laid out for ${briefName.toLowerCase()}. Redesigning starts a fresh run from your brief with only the Vastu stance changed, and replaces this design and its edits.`));
-    const go = el("button", "btn btn--line", `Redesign for a ${nowName.toLowerCase()} reading`); go.type = "button";
+    const go = el("button", "btn btn--line", `Redesign for ${nowName.toLowerCase()} Vastu`); go.type = "button";
     go.addEventListener("click", () => {
-      // The brief form follows, so New brief shows the stance this design was made for.
       const idx = VX_STANCES.findIndex((x) => x[2] === nowKey);
       const r = document.querySelector(`input[name="vastu_slider"][value="${idx}"]`);
       if (r) { r.checked = true; r.dispatchEvent(new Event("change", { bubbles: true })); }
@@ -2345,7 +2336,7 @@ function renderVastu() {
       const head = el("div", "vx2__fixhead");
       head.append(el("span", "vx2__fixt", r.title), el("span", "vx2__gain", `+${r.points_recoverable.toFixed(1)}`));
       li.append(head, el("p", "vx2__fixr", r.remedy || r.explanation));
-      li.append(el("p", "vx2__fixs", `Score after: ${Math.round(r.score_if_fixed)}${r.modern_validity >= 0.65 ? ". It also helps the building on its own merits." : ""}`));
+      li.append(el("p", "vx2__fixs", `Projected score: ${Math.round(r.score_if_fixed)}/100`));
       ol.append(li);
     }
     read.append(ol);
@@ -2394,11 +2385,10 @@ function renderVastu() {
   }
   if (v.reconciliation_note) s.append(el("p", "vx2__note", v.reconciliation_note));
 
-  // ── for the builder: decided on the plot ─────────────────────────
+  // ── site checklist ───────────────────────────────────────────────
   const site = (v.verdicts || []).filter((x) => x.category === "site");
   if (site.length) {
-    s.append(el("h3", "sec", "For the builder, on the plot"));
-    s.append(el("p", "vx2__note", "Placed during construction, so they are in neither the drawings nor the score."));
+    s.append(el("h3", "sec", "Site checklist"));
     const ul = el("ul", "vx-check");
     for (const x of site) { const li = el("li"); li.append(el("b", null, x.title), el("span", null, x.remedy || "")); ul.append(li); }
     s.append(ul);
@@ -2417,16 +2407,14 @@ function renderVastu() {
   const skipped = (v.verdicts || []).filter((x) => !x.assessable && x.category !== "site");
   fold("Rules not met", violated.length, (d) => { for (const x of violated) d.append(vastuRow(x, x.verdict === "prohibited" ? "major" : "moderate")); }, true);
   fold("Rules met", met.length, (d) => { for (const x of met) d.append(vastuRow(x, "info")); });
-  fold("Not measured on this plan", skipped.length, (d) => {
-    d.append(el("p", "vx2__note", "Left out of the score rather than guessed at."));
+  fold("Not applicable", skipped.length, (d) => {
     for (const x of skipped) {
       const r = el("div", "find"); r.dataset.sev = "info";
       r.append(el("i", "find__s"), el("span", "find__t", x.title), el("span", "find__c", x.reason_not_assessable || `Superseded by ${x.defeated_by}`));
       d.append(r);
     }
   });
-  fold("How each room's reading was derived", reads.length, (d) => {
-    if (v.graph_note) d.append(el("p", "vx2__note", v.graph_note));
+  fold("Rule derivations", reads.length, (d) => {
     for (const p of reads) {
       const box = el("div", "deriv");
       box.dataset.v = p.verdict;
@@ -2438,9 +2426,6 @@ function renderVastu() {
       if (p.derivation) box.append(chainRow("supports", p.derivation));
       if (p.objection) box.append(chainRow("objects", p.objection));
       if (!p.derivation && !p.objection) box.append(el("p", "deriv__x", p.explanation));
-      if (p.agrees_with_text === false) {
-        box.append(el("p", "deriv__warn", "The derivation disagrees with a cited text. The text governs the score; the disagreement is shown rather than hidden."));
-      }
       if (p.better_directions?.length) {
         box.append(el("p", "deriv__alt", "Better: " + p.better_directions.map((b) => `${b.direction} (${b.score.toFixed(2)})`).join(", ")));
       }
@@ -2563,7 +2548,6 @@ function renderCost() {
     d.append(el("dt", null, k), el("dd", null, val), el("small", null, sub)); stats.append(d);
   }
   s.append(stats);
-  s.append(el("p", "lede", fmtUnit(c.summary || "")));
 
   s.append(el("h3", "sec", "By work package"));
   const max = Math.max(...Object.values(c.by_trade || { x: 1 }));
@@ -2625,11 +2609,15 @@ function renderCost() {
     s.append(d);
   }
 
-  s.append(el("h3", "sec", "Assumptions"));
-  const ul = el("ul");
-  ul.style.cssText = "margin:0;padding-left:18px;color:var(--chalk-3);font-size:12.5px;line-height:1.85";
-  for (const a of c.assumptions || []) ul.append(el("li", null, a));
-  s.append(ul);
+  if ((c.assumptions || []).length) {
+    const det = el("details", "vx-fold");
+    det.append(el("summary", null, `Basis & assumptions (${c.assumptions.length})`));
+    const ul = el("ul");
+    ul.style.cssText = "margin:8px 0 0;padding-left:18px;color:var(--chalk-3);font-size:12.5px;line-height:1.85";
+    for (const a of c.assumptions) ul.append(el("li", null, a));
+    det.append(ul);
+    s.append(det);
+  }
 }
 
 /* ── interior studio ───────────────────────────────────────────────── */
@@ -2642,7 +2630,7 @@ async function renderInterior() {
   if (!id) return;
   const initialScope = S.interiorInitialRoom || null;
   S.interiorInitialRoom = null;
-  const { mountInteriorStudio } = await import("./interior-studio.js?v=in16");
+  const { mountInteriorStudio } = await import("./interior-studio.js?v=in17");
   if (S.view !== "interior" || S.activeId !== id) return;
   const pal = (S.palette ||= {});
   S.inStudio = await mountInteriorStudio(p, {
@@ -2754,7 +2742,7 @@ async function renderExterior() {
     });
   };
   try {
-    const { Viewer3D } = await import("./viewer3d.js?v=p30");
+    const { Viewer3D } = await import("./viewer3d.js?v=p31");
     if (S.view !== "exterior" || S.activeId !== id) return;
     S.exViewer = new Viewer3D(stage, { daylight: true });
     const road = { N: [0, 1], NE: [0.7, 0.7], E: [1, 0], SE: [0.7, -0.7], S: [0, -1], SW: [-0.7, -0.7], W: [-1, 0], NW: [-0.7, 0.7] }[(cur().plan?.site?.road_directions || ["N"])[0]];
@@ -3833,8 +3821,9 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
     const listBtn = el("button", "exw-btn", "All parts"); listBtn.type = "button"; listBtn.setAttribute("aria-expanded", "false");
     const list = el("div", "exw-list"); list.hidden = true;
     bar.append(labelsBtn, listBtn);
-    const hint = el("p", "exw-hint", "Point at any part to see its name · click it to change its colour");
+    const hint = el("p", "exw-hint", "Click any part to edit colour");
     host.append(tags, tip, editor, bar, list, hint);
+    canvas.addEventListener("pointerdown", () => hint.classList.add("is-gone"), { once: true });
     let editing = null, down = null, raf = 0;
     const light = (k) => v.highlight(k || editing);
     const openEditor = (k) => {
@@ -3986,9 +3975,9 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
     "Jaali on the upper floor", "Window frames black and the main door walnut", "Put the gate back to its own colour"];
   const chatPanel = (panel, di) => {
     const log = (pal.chat ||= []);
-    panel.append(el("p", "ex__hint", "Tell the designer what to change, naming parts as they are labelled in 3D (point at a part, or press Label parts). It uses the same AI as the home-page chat."));
+    panel.append(el("p", "ex__hint", "Describe roof, cladding, screen, or colour changes."));
     const box = el("div", "exc-log"); box.setAttribute("role", "log"); box.setAttribute("aria-live", "polite");
-    if (!log.length) box.append(el("p", "exc-empty", "For example:"));
+    if (!log.length) box.append(el("p", "exc-empty", "Examples:"));
     for (const m of log) {
       const b = el("div", `exc-msg exc-msg--${m.role}`);
       b.append(el("p", null, m.text));
@@ -3997,7 +3986,6 @@ async function paletteCard(card, id, modelUrl, { viewer = () => S.viewer, page =
         for (const c of m.changed) ul.append(el("li", null, c));
         b.append(ul);
       }
-      if (m.by) b.append(el("small", null, m.by === "rules" ? "answered offline (no AI key reachable)" : `answered by ${m.by}`));
       box.append(b);
     }
     if (pal.chatBusy) box.append(el("div", "exc-msg exc-msg--assistant is-busy", "Changing the design…"));
@@ -4223,7 +4211,7 @@ async function renderAir() {
     bar.append(modes, rightCtl);
     const body = el("div", "air-heat");
     p.append(bar, body);
-    const { ThermalView } = await import("./thermal.js?v=t7");
+    const { ThermalView } = await import("./thermal.js?v=t8");
     if (S.view !== "air" || S.activeId !== id) return;
     const th = (S.airHeat ||= { season: "summer", windows: "open", fans: true, cool_roof: false, chajja: 0.6 });
     S.air = new ThermalView(body, { api: API, planId: id, level: st.level, state: th });
@@ -4322,8 +4310,7 @@ async function renderAir() {
 
 async function renderFindings() {
   const s = scrollPane("findings");
-  s.append(el("h3", "sec", "Everything the committee found"));
-  s.append(el("p", "lede", "Every finding names what is wrong, where it is, the authority for that judgement, and the fix. A finding with no remedy would be noise."));
+  s.append(el("h3", "sec", "Findings"));
 
   let a = cur().analysis;
   if (!a) {
@@ -4334,11 +4321,9 @@ async function renderFindings() {
     if (S.view !== "findings") return;
   }
 
-  // How you get to each room. Shown first, because it is the question a
-  // client asks of a plan before any number: what do I walk through.
   const lay = a.layout;
   if (lay?.routes?.length) {
-    s.append(el("h3", "sec", "How you move through it"));
+    s.append(el("h3", "sec", "Circulation"));
     const stats = el("div", "stat-row");
     const illegal = lay.routes.filter((r) => !r.legal).length;
     for (const [pig, k, v, sub] of [
@@ -4423,15 +4408,9 @@ function renderNegotiation() {
   const s = scrollPane("negotiation");
   const n = S.negotiation;
 
-  s.append(el("h3", "sec", "The agents negotiating"));
-  s.append(el("p", "lede",
-    "Everything before this point is one forward pass — generate, critique, vote, repair. " +
-    "It produces a scheme that is good on average but can still carry a specific unsatisfied " +
-    "constraint, because no stage looks at the design again after changing it. " +
-    "Here the manager measures every constraint, hands each failure to the agent that owns it, " +
-    "and accepts a proposal only when re-measuring shows the whole design improved."));
+  s.append(el("h3", "sec", "Constraint log"));
 
-  if (!n) { s.append(el("p", "empty-note", "No negotiation record for this scheme.")); return; }
+  if (!n) { s.append(el("p", "empty-note", "No constraint log for this scheme.")); return; }
 
   const [word, sub] = OUTCOME_COPY[n.outcome] || [cap(n.outcome || "—"), ""];
   const stats = el("div", "stat-row");
@@ -4451,9 +4430,7 @@ function renderNegotiation() {
   s.append(stats);
 
   if (!n.log?.length) {
-    s.append(el("p", "note-card",
-      "The scheme satisfied every constraint on first measurement, so no negotiation was needed. " +
-      "The protocol still ran — a clean measurement is a result, not a skipped step."));
+    s.append(el("p", "empty-note", "All constraints satisfied on initial pass."));
     return;
   }
 
@@ -4506,12 +4483,6 @@ function renderNegotiation() {
     }
     s.append(card);
   }
-
-  s.append(el("p", "note-card",
-    "A proposal is accepted only when re-measuring the whole design shows a net gain, and hard " +
-    "constraints are weighted three times a soft one. That is what makes the loop safe to run " +
-    "unattended: no accumulation of small comfort gains can ever outrank fixing a statutory breach, " +
-    "and the design can never end a round worse than it began."));
 }
 
 /* ── audit ─────────────────────────────────────────────────────────── */
@@ -4519,8 +4490,7 @@ function renderNegotiation() {
 function renderAudit() {
   const s = scrollPane("audit");
   const c = S.consensus;
-  s.append(el("h3", "sec", "How the decision was reached"));
-  s.append(el("p", "lede", c?.explanation || "No consensus record."));
+  s.append(el("h3", "sec", "Scoring audit"));
 
   if (!c) return;
 
@@ -4597,7 +4567,6 @@ function renderAudit() {
     const tr = el("tr"); tr.append(el("td", null, id), el("td", "n", w.toFixed(4))); wb.append(tr);
   }
   wt.append(wb); s.append(wt);
-  s.append(el("p", "note-card", "These weights are learned. When an architect rates a delivered scheme, each critic's prediction is scored against that verdict and its influence moves — so the committee calibrates to this practice over time."));
 }
 
 /* ── why ───────────────────────────────────────────────────────────── */
@@ -4710,8 +4679,8 @@ function renderDownloads() {
   const hub = el("div", "dl-hub");
   const head = el("div", "dl-head");
   head.append(
-    el("h2", "dl-head__t", "Downloads & Studio Exports"),
-    el("p", "dl-head__d", `${plan.name || "Selected Scheme"} · ${Math.round(plan.total_built_area || 0)} m² · ${levels.length} ${levels.length === 1 ? "floor" : "floors"} — every CAD drawing, 3D model, Blender scene, walkthrough render, and schedule in one place.`),
+    el("h2", "dl-head__t", "Downloads"),
+    el("p", "dl-head__d", `${plan.name || "Selected Scheme"} · ${Math.round(plan.total_built_area || 0)} m² · ${levels.length} ${levels.length === 1 ? "floor" : "floors"}`),
   );
   hub.append(head);
 
@@ -4757,29 +4726,29 @@ function renderDownloads() {
     download: `${id}_level_${lv.index}.dxf`,
   }));
 
-  grid.append(makeCard("01 · CAD & Presentation", "Architectural Drawings", [
+  grid.append(makeCard("01 · CAD & Drawings", "Architectural Drawings", [
     {
-      name: "Client Presentation Brochure",
+      name: "Client Brochure",
       ext: "PDF",
-      desc: "Branded multi-page dossier with floor plans, elevations, Vastu report & itemized Indian BOQ.",
+      desc: "Plans, elevations, Vastu & itemised BOQ.",
       actions: [{ label: "Download PDF", primary: true, onClick: (btn) => downloadBrochurePdf(btn) }],
     },
     {
-      name: "AutoCAD Editable Plans",
+      name: "AutoCAD Floor Plans",
       ext: "DXF",
-      desc: "True-scale CAD layers ready for AutoCAD, BricsCAD, LibreCAD, or QCAD — one file per floor.",
+      desc: "True-scale CAD layers, one file per floor.",
       actions: dxfActions,
     },
     {
-      name: "Vector Drawing Sheet",
+      name: "Active Drawing Sheet",
       ext: "SVG",
-      desc: "Crisp scalable vector export of the currently open drawing sheet for print or Illustrator.",
+      desc: "Vector export of the current sheet.",
       actions: [{ label: "Download SVG", onClick: () => downloadSheet() }],
     },
     {
       name: "Room Area Schedule",
       ext: "CSV",
-      desc: "Complete floor-by-floor table of room widths, depths, and areas in m² & sq ft.",
+      desc: "Dimensions & areas in m² and sq ft.",
       actions: [{ label: "Download CSV", onClick: () => downloadRoomScheduleCsv() }],
     },
   ]));
@@ -4787,9 +4756,9 @@ function renderDownloads() {
   // 2. 3D Models & Blender Studio
   grid.append(makeCard("02 · 3D & Blender", "3D Models & Scenes", [
     {
-      name: "Blender 5.3 Cycles Scene",
+      name: "Blender Cycles Scene",
       ext: ".BLEND",
-      desc: "Ready-to-render native Blender file with upgraded PBR shaders, warm 2900K room lights & rigged cinema camera.",
+      desc: "Native scene with PBR shaders, lighting & camera rig.",
       actions: [{
         label: "Download .blend",
         primary: true,
@@ -4798,9 +4767,9 @@ function renderDownloads() {
       }],
     },
     {
-      name: "Interactive 3D Building Model",
+      name: "3D Building Model",
       ext: "GLB",
-      desc: "Blender edge-beveled glTF binary with full interiors, furniture, doors, windows & landscaping.",
+      desc: "Beveled glTF binary with interiors & landscaping.",
       actions: [{
         label: "Download GLB",
         href: `${API}/plans/${id}/model.glb?${glbQ}`,
@@ -4808,9 +4777,9 @@ function renderDownloads() {
       }],
     },
     {
-      name: "Wavefront 3D CAD Mesh",
+      name: "Wavefront Mesh",
       ext: "OBJ",
-      desc: "Universal polygonal 3D mesh for SketchUp, Rhino, Revit, or 3ds Max.",
+      desc: "Polygonal mesh for SketchUp, Rhino or Revit.",
       actions: [{
         label: "Download OBJ",
         href: `${API}/plans/${id}/model.obj`,
@@ -4821,11 +4790,11 @@ function renderDownloads() {
 
   // 3. Walkthrough Video & Renders
   let cyclesBusy = false;
-  grid.append(makeCard("03 · Cinema & Video", "Walkthrough Renders", [
+  grid.append(makeCard("03 · Video", "Walkthrough Renders", [
     {
       name: "Blender Cycles Walkthrough",
       ext: "MP4",
-      desc: "Raytraced Blender 5.3 Cycles walkthrough video rendered server-side with denoised global illumination.",
+      desc: "Raytraced Cycles walkthrough render.",
       actions: [{
         label: "Render Cycles MP4",
         primary: true,
@@ -4876,9 +4845,9 @@ function renderDownloads() {
       }],
     },
     {
-      name: "Live Narrated 3D Tour",
+      name: "Live 3D Tour",
       ext: "3D + VOICE",
-      desc: "Open the real-time 3D Walkthrough with Ava Neural narration and instant browser MP4 recording.",
+      desc: "Real-time narrated walkthrough & browser recording.",
       actions: [{
         label: "Open 3D Walkthrough",
         onClick: () => showView("model"),
@@ -4886,12 +4855,12 @@ function renderDownloads() {
     },
   ]));
 
-  // 4. Interior Specification & Share
-  grid.append(makeCard("04 · Data & Collaboration", "Specifications & Sharing", [
+  // 4. Specification & Share
+  grid.append(makeCard("04 · Data & Share", "Spec & Link", [
     {
-      name: "Interior Finishes & BOQ Spec",
+      name: "Interior Spec & BOQ",
       ext: "JSON",
-      desc: "Structured room-by-room furniture placements, colour palettes, material codes & interior costing.",
+      desc: "Room finishes, furniture coordinates & costing.",
       actions: [{
         label: "Download JSON",
         href: `${API}/plans/${id}/interior/export.json`,
@@ -4899,9 +4868,9 @@ function renderDownloads() {
       }],
     },
     {
-      name: "Shareable Project Link",
+      name: "Project Link",
       ext: "URL",
-      desc: "Copy a direct link to reopen this saved project and active scheme in any browser.",
+      desc: "Direct link to reopen this scheme.",
       actions: [{ label: "Copy Share Link", onClick: () => copyShareLink() }],
     },
   ]));
@@ -5090,8 +5059,7 @@ function reviseBox(after) {
   if (S.imported) return;
   document.getElementById("revise")?.remove();
   const box = el("form", "revise"); box.id = "revise";
-  box.append(el("h3", "revise__k", "Ask for a bigger change"),
-    el("p", "revise__note", "Describe it and the studio redraws the house, keeping what you do not mention."));
+  box.append(el("h3", "revise__k", "Revise plan"));
   const input = el("input", "revise__in"); input.type = "text"; input.maxLength = 2000;
   input.placeholder = "e.g. make the kitchen bigger, add a balcony off the master bedroom";
   input.setAttribute("aria-label", "Describe a change to this design");

@@ -128,7 +128,7 @@ def test_new_finishes_and_options_build(plan):
                   panel="slate", parapet="glass", deck="garden", lights="strips")
     assert Exterior.parse(ex.id) == ex
     names = {g.visual.material.name for g in build_scene(plan, include_furniture=False, design_id=ex.id).geometry.values()}
-    assert {"terracotta_tile", "facade_light", "lawn"} <= names
+    assert {"terracotta_tile", "facade_light", "roof_lawn"} <= names
     for parapet in ("plain", "grooved", "screen", "stepped"):
         build_scene(plan, include_furniture=False, design_id=Exterior(roof="flat", parapet=parapet, lights="washers").id)
     fitted, notes = Exterior(roof="gable", deck="garden", parapet="glass").fitted(one_floor=False)

@@ -370,7 +370,7 @@ export class MepView {
     cap.textContent = "Building 3D X-Ray MEP network…";
     this.stage.append(cap);
     try {
-      const { Viewer3D } = await import("./viewer3d.js?v=p26");
+      const { Viewer3D } = await import("./viewer3d.js?v=p31");
       const viewer = (this.viewer = new Viewer3D(this.stage, { showcase: false }));
       viewer.renderer.setClearColor(0x070b14, 1);
       viewer.scene.background = new THREE.Color(0x070b14);

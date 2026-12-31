@@ -47,9 +47,10 @@ export function mountHome({ host, api: API, setField, start, openManual, uploadF
 
   const log = el("div", "chat__log"); log.setAttribute("role", "log"); log.setAttribute("aria-live", "polite");
   const empty = el("div", "chat__empty");
-  empty.append(el("h2", "chat__hello", "What are we building?"),
-    el("p", "chat__lede", "Tell me about the plot and the home you have in mind - in any language, as much or as little as you like. I'll ask about whatever matters and leave the rest to sensible defaults."));
-  empty.append(el("p", "chat__tip", "Already have a plan? Drop the drawing here - DXF, SVG or a photo - and the studio will review it."));
+  empty.append(
+    el("h2", "chat__hello", "Describe the home"),
+    el("p", "chat__lede", "Plot size, road facing, floors, rooms — or drop a DXF, SVG or photo."),
+  );
   log.append(empty);
 
   const form = el("form", "composer");

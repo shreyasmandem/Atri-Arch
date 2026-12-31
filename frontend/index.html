@@ -10,7 +10,7 @@
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 <link rel="stylesheet" href="rabbit.css?v=r84">
-<link rel="stylesheet" href="atelier.css?v=a8">
+<link rel="stylesheet" href="atelier.css?v=a9">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -71,7 +71,7 @@
     <figure class="plotfig" aria-label="The plot, drawn to scale">
       <span class="plotfig__tag" aria-hidden="true">Site Plan · Scale</span>
       <svg id="plot-svg" viewBox="0 0 420 340" role="img" aria-labelledby="plot-cap"></svg>
-      <figcaption id="plot-cap">Plot, setbacks and road, drawn to scale from the brief.</figcaption>
+      <figcaption id="plot-cap">Plot, setbacks and road to scale.</figcaption>
     </figure>
   </div>
 
@@ -154,7 +154,6 @@
               <label class="dir-radio" data-val="W" style="--ang:270"><input type="radio" name="road_direction" value="W"><span>W</span></label>
               <label class="dir-radio" data-val="NW" style="--ang:315"><input type="radio" name="road_direction" value="NW"><span>NW</span></label>
             </div>
-            <span class="compass__capline" id="compass-note">North road entry · balanced light</span>
           </div>
         </div>
 
@@ -237,10 +236,9 @@
                 <span class="lawn-meter__ticks"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
                 <span class="lawn-meter__thumb" id="lawn-gem"><i></i></span>
               </div>
-              <input type="range" class="stance lawn-meter__input" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-label="Lawn percentage of plot (5% steps)" aria-describedby="lawn-words">
+              <input type="range" class="stance lawn-meter__input" name="lawn_share" id="inp-lawn" min="0" max="50" step="5" value="0" aria-label="Lawn percentage of plot (5% steps)">
             </div>
           </div>
-          <span class="row__note" id="lawn-words" aria-live="polite">0% — No lawn (clean paved setbacks and walks around the house)</span>
         </div>
         <div class="row">
           <span class="row__k">Pool</span>
@@ -285,18 +283,11 @@
             </div>
           </div>
           <div class="vf__foot">
-            <p class="row__note" id="stance-note">Classical rules and modern building science carry equal weight.</p>
             <div class="vf__bars" id="vastu-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
           </div>
         </div>
         <div class="row">
-          <div class="row__k row__k--info">
-            <label for="inp-styles">Style</label>
-            <span class="info-tip">
-              <button type="button" class="info-tip__btn" aria-label="Style architectural details" aria-expanded="false">i</button>
-              <span class="info-tip__pop" role="tooltip" id="style-note">Garden-side Living–Dining gallery, shaded front verandah, wide sliders &amp; 3.25 m ceilings with timber roof pergola.</span>
-            </span>
-          </div>
+          <label class="row__k" for="inp-styles">Style</label>
           <div class="row__v">
             <select name="styles" id="inp-styles">
               <option value="tropical_modern" selected>Tropical Modern</option>
@@ -308,13 +299,7 @@
           </div>
         </div>
         <div class="row">
-          <div class="row__k row__k--info">
-            <label for="inp-locality">City</label>
-            <span class="info-tip">
-              <button type="button" class="info-tip__btn" aria-label="City rate index &amp; climate details" aria-expanded="false">i</button>
-              <span class="info-tip__pop" role="tooltip" id="city-note">Bengaluru · 1.08× metro cost index (~₹2,300–2,500/sq ft Standard) · sets local climate &amp; BOQ rates.</span>
-            </span>
-          </div>
+          <label class="row__k" for="inp-locality">City</label>
           <div class="row__v">
             <input type="text" name="locality" id="inp-locality" list="indian-cities" value="Bengaluru, Karnataka" maxlength="120" class="text" placeholder="e.g. Bengaluru, Hyderabad, Mumbai, Chennai">
             <datalist id="indian-cities">
@@ -399,24 +384,23 @@
       </details>
 
       <div class="go">
-        <p class="go__sum" id="sum-line">216 m² plot · 3 bedrooms · ₹65 lakh · Vastu balanced</p>
+        <p class="go__sum" id="sum-line">2400 sq ft plot · 4 bed · no set budget · Vastu balanced</p>
         <button type="submit" class="btn btn--cream btn--go" id="convene">
           <span class="convene__title-text">Generate plans</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
         </button>
-        <p class="go__fine" id="convene-sub">3 floor-plan options · 2D CAD, 3D walkthrough & cost schedule</p>
       </div>
     </form>
 
     <!-- Review a plan you already have -->
     <form id="upload" class="spec" hidden novalidate>
       <section class="spec__group" aria-labelledby="g-file">
-        <h2 class="spec__h" id="g-file">The drawing</h2>
+        <h2 class="spec__h" id="g-file">Drawing</h2>
         <label class="dropzone" id="dropzone" for="inp-file">
           <input type="file" id="inp-file" name="file" accept=".dxf,.svg,.png,.jpg,.jpeg,.webp,.json,image/*,application/json">
           <svg class="dropzone__icon" viewBox="0 0 48 48" aria-hidden="true"><path d="M6 6h36v36H6zM6 24h18M24 6v18M24 24h18M24 24v18"/></svg>
-          <span class="dropzone__title" id="drop-title">Drop a plan here, or choose a file</span>
-          <span class="dropzone__sub" id="drop-sub">DXF and SVG are read exactly, room by room. A photo or scan is read by a vision model, and every room it finds is listed for you to check.</span>
+          <span class="dropzone__title" id="drop-title">Drop a plan, or choose a file</span>
+          <span class="dropzone__sub" id="drop-sub">DXF · SVG · PNG · JPG · JSON</span>
           <span class="dropzone__file" id="drop-file" hidden></span>
         </label>
       </section>
@@ -431,9 +415,8 @@
             <label class="num"><input type="number" id="up-plot-depth" name="plot_depth" placeholder="auto" min="3" max="200" step="0.5" aria-label="Plot depth in metres"><i>m deep</i></label>
           </div>
         </div>
-        <p class="row__note">Leave the plot blank for a DXF with real units. For an image or a unitless SVG, the plot size sets the scale.</p>
         <div class="row">
-          <label class="row__k" for="up-road">Road on the</label>
+          <label class="row__k" for="up-road">Road</label>
           <div class="row__v">
             <select name="road_direction" id="up-road">
               <option value="N">North</option><option value="NE">North-east</option>
@@ -461,14 +444,13 @@
         </div>
         <div class="row">
           <label class="row__k" for="up-name">Name</label>
-          <div class="row__v"><input type="text" id="up-name" name="name" maxlength="80" placeholder="from the file name" class="text"></div>
+          <div class="row__v"><input type="text" id="up-name" name="name" maxlength="80" placeholder="from file name" class="text"></div>
         </div>
       </section>
 
       <div class="import-report" id="import-report" hidden></div>
 
       <div class="go">
-        <p class="go__sum">Reads the rooms, adds doors and windows where none are drawn, then runs the whole committee on it.</p>
         <button type="submit" class="btn btn--cream btn--go" id="review-btn">
           <span>Review this plan</span>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>
@@ -477,43 +459,6 @@
     </form>
   </div>
   </div>
-  </div>
-
-  <div class="explain" aria-label="How it works">
-    <h2 class="explain__h">From plot dimensions to CAD drawings and 3D walkthrough</h2>
-    <ol class="steps">
-      <li class="step-card"><span class="step-card__n">01</span><b>Enter plot & programme</b><p>Set plot width, depth, road side, setbacks, floors, rooms, lawn share, and Vastu preference.</p><i class="viz viz--type" aria-hidden="true"><em></em></i></li>
-      <li class="step-card"><span class="step-card__n">02</span><b>Measured floor plans</b><p>Three code-checked schemes with proper room proportions, aligned staircases, and zero wasted corridors.</p><i class="viz viz--plan" aria-hidden="true"><em></em><em></em><em></em><em></em></i></li>
-      <li class="step-card"><span class="step-card__n">03</span><b>Engineering & Vastu</b><p>Verified against NBC 2016 room sizes, setbacks, daylight, cross-ventilation, Vastu zones, and itemised BOQ.</p><i class="viz viz--talk" aria-hidden="true"><em></em><em></em><em></em></i></li>
-      <li class="step-card"><span class="step-card__n">04</span><b>3D, interiors & CAD export</b><p>Slice sections, measure in 3D, customise every room in 360°, walk through with narration, and export DXF or GLB.</p><i class="viz viz--air" aria-hidden="true"><em></em><em></em><em></em></i></li>
-    </ol>
-
-    <div class="show">
-      <div class="show__head">
-        <h2 class="explain__h">Built for real residential planning</h2>
-        <p class="show__lede">Measured 2D drawings, live 3D section cuts, sun studies, room-by-room interiors, and itemised cost estimates.</p>
-      </div>
-      <div class="show__grid">
-        <figure class="tile tile--plan"><img src="demo/plan.svg" alt="Ground floor plan of the demo house" loading="lazy"><figcaption><b>CAD Drawings</b><span>Floor plans, elevations, sections, and site plan — exportable to DXF & SVG.</span></figcaption></figure>
-        <figure class="tile tile--air"><div class="tile__live" id="show-air"></div><figcaption><b>Daylight & Airflow</b><span>Cross-ventilation and seasonal sun-path analysis across every level.</span></figcaption></figure>
-        <figure class="tile tile--facts"><div class="facts">
-          <div><b>3</b><span>ranked architectural schemes per brief</span></div>
-          <div><b>360°</b><span>isolated room interior studio</span></div>
-          <div><b>DXF</b><span>AutoCAD & 3D GLB downloads</span></div>
-          <div><b>₹</b><span>itemised BOQ & area schedule</span></div>
-        </div><figcaption><b>Transparent specifications</b><span>Every room dimension, setback, and cost line computed from actual geometry.</span></figcaption></figure>
-      </div>
-    </div>
-
-    <div class="board" hidden>
-      <h2 class="explain__h">Specialists</h2>
-      <ol class="board__grid" id="board-grid"></ol>
-    </div>
-
-    <div class="cta">
-      <h2 class="cta__h">Start with your plot size.</h2>
-      <button type="button" class="btn btn--cream cta__go" id="cta-go">Create floor plan</button>
-    </div>
   </div>
 </section>
 
@@ -561,12 +506,10 @@
     <div class="pane" data-view="downloads" hidden></div>
   </div>
 
-  <aside class="side" aria-label="Verdict">
+  <aside class="side" aria-label="Summary">
     <div class="side__verdict">
       <p class="side__name" id="pick-name">Selected scheme</p>
       <p class="side__score"><b id="v-score">—</b><small id="v-agree"></small></p>
-      <p class="pick__why" id="pick-why"></p>
-      <button type="button" class="link" id="see-why">Why this scheme</button>
     </div>
     <dl class="stats">
       <div><dt>Estimate</dt><dd id="v-cost">—</dd><small id="v-cost-note"></small></div>
@@ -574,10 +517,10 @@
       <div><dt>Vastu</dt><dd id="v-vastu">—</dd><small id="v-vastu-note"></small></div>
       <div><dt>Findings</dt><dd id="v-find">—</dd><small id="v-find-note"></small></div>
     </dl>
-    <h2 class="side__h">Committee</h2>
+    <h2 class="side__h">Scores</h2>
     <ol class="critics" id="critics"></ol>
     <details class="side__brief">
-      <summary>The brief</summary>
+      <summary>Brief</summary>
       <dl class="kv" id="brief-recap"></dl>
     </details>
   </aside>
@@ -613,6 +556,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r122" type="module"></script>
+<script src="studio.js?v=r123" type="module"></script>
 </body>
 </html>

@@ -1052,6 +1052,9 @@ body[data-phase="review"] .bar {
 }
 .inw__foot { background: var(--coal); }
 .in-util { border-radius: var(--rad) !important; background: var(--brass-soft); color: var(--brass); }
+.exw-hint { transition: opacity 0.35s ease; }
+.exw-hint.is-gone { opacity: 0; pointer-events: none; }
+.vf__foot { justify-content: flex-end; min-height: 16px; }
 
 /* Interior 360° Dial Card — matte Dieter Rams precision instrument */
 .in-quickedit {

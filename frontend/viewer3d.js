@@ -1352,8 +1352,13 @@ export class Viewer3D {
       }
     }
     if (this._room360) {
-      this.roomLight.intensity = 3.2 + duskT * 3.4 + nightT * 3.8;
-      this.roomLight.distance = 16;
+      // Balanced architectural interior bounce: crisp key light + subtle floor fill so sculpted
+      // Blender timber/fabric bevels read richly without blowing out matte plaster walls.
+      this.roomLight.intensity = 3.6 + duskT * 3.0 + nightT * 3.4;
+      this.roomLight.distance = 14;
+      this.roomLight.decay = 1.35;
+      this.hemi.intensity = Math.max(this.hemi.intensity, 0.72 * (1 - nightT * 0.35) + 0.16);
+      this.scene.environmentIntensity = Math.max(this.scene.environmentIntensity, 0.62 - nightT * 0.20);
     } else {
       this.roomLight.intensity = isDark && this.mode === "interior" && !list.length ? 7.5 : 0;
     }

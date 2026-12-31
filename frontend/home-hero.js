@@ -570,7 +570,7 @@ export async function mountHero(host) {
   if (!host) return;
   host.innerHTML = "";
   let Viewer3D;
-  try { ({ Viewer3D } = await import("./viewer3d.js?v=p29")); } catch { return; }
+  try { ({ Viewer3D } = await import("./viewer3d.js?v=p31")); } catch { return; }
 
   const viewer = new Viewer3D(host, { showcase: true });
   viewer.controls.autoRotateSpeed = 0.55;
