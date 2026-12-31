@@ -2,7 +2,7 @@
 # when idle; set the API keys in the dashboard (never commit them).
 services:
   - type: web
-    name: atri-arch
+    name: atri-arch-studio
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile
@@ -10,11 +10,13 @@ services:
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: DEBUG
+        value: "false"
+      - key: PUBLIC_DEMO
+        value: "true"
       - key: SECRET_KEY
         generateValue: true
       - key: CORS_ORIGINS
-        value: https://atri-arch.onrender.com
-      - key: GROQ_API_KEY
-        sync: false
-      - key: GOOGLE_API_KEY
-        sync: false
+        value: https://atri-arch-studio.onrender.com,https://atri-arch.onrender.com,https://atri-arch.vercel.app
+      - key: CORS_ORIGIN_REGEX
+        value: https://[a-z0-9-]+\.(vercel\.app|onrender\.com)
