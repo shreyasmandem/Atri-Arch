@@ -14,7 +14,6 @@ COPY backend/aip backend/aip
 # setuptools will not read a readme outside the package directory.
 RUN sed -i "s#../README.md#README.md#" backend/pyproject.toml && pip install --no-cache-dir "./backend"
 COPY frontend frontend
-COPY embed embed
 
 # A writable place for the SQLite store and caches.
 RUN mkdir -p backend/var backend/data && chmod -R 777 backend/var backend/data
