@@ -752,6 +752,15 @@ async function initHome() {
     window.scrollTo({ top: 0, behavior: "smooth" });
     setEntry(document.body.dataset.entry || "form", { focus: true });
   });
+  const scrollBtn = $("hero-scroll");
+  if (scrollBtn) {
+    scrollBtn.addEventListener("click", () => {
+      $("monograph")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    const syncScrollCue = () => scrollBtn.classList.toggle("is-gone", window.scrollY > 40);
+    window.addEventListener("scroll", syncScrollCue, { passive: true });
+    syncScrollCue();
+  }
   mountHome({
     host, api: API, setField, openManual,
     // A drawing dropped into the chat goes through the plan-review route.

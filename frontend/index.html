@@ -10,7 +10,7 @@
 <link rel="preload" href="fonts/Geist-latin.woff2" as="font" type="font/woff2" crossorigin>
 <script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
 <link rel="stylesheet" href="rabbit.css?v=r84">
-<link rel="stylesheet" href="atelier.css?v=a9">
+<link rel="stylesheet" href="atelier.css?v=a11">
 <link rel="icon" href="logo_emblem.png" type="image/png">
 </head>
 <body data-phase="compose" data-mode="brief">
@@ -73,6 +73,9 @@
       <svg id="plot-svg" viewBox="0 0 420 340" role="img" aria-labelledby="plot-cap"></svg>
       <figcaption id="plot-cap">Plot, setbacks and road to scale.</figcaption>
     </figure>
+    <button type="button" class="hero-scroll" id="hero-scroll" aria-label="Scroll to architectural showcase">
+      <span>Explore</span><i>↓</i>
+    </button>
   </div>
 
   <!-- Three ways in, all in sight: the form first, then words, then a drawing. -->
@@ -460,6 +463,92 @@
   </div>
   </div>
   </div>
+
+  <div class="explain" id="monograph" aria-label="Architectural monograph showcase">
+    <div class="mono-band">
+      <div class="mono-head">
+        <p class="mono-eyebrow"><i></i>Plate 01 · Process</p>
+        <h2 class="explain__h">Plot to drawings &amp; 3D</h2>
+      </div>
+      <ol class="steps">
+        <li class="step-card">
+          <div class="step-card__top"><span class="step-card__n">01</span><span class="step-card__tag">Input</span></div>
+          <b>Brief</b>
+          <p>Plot size, facing, rooms, lawn &amp; Vastu.</p>
+          <i class="viz viz--type" aria-hidden="true"><em></em></i>
+        </li>
+        <li class="step-card">
+          <div class="step-card__top"><span class="step-card__n">02</span><span class="step-card__tag">Layout</span></div>
+          <b>Schemes</b>
+          <p>Three measured plans drawn to scale.</p>
+          <i class="viz viz--plan" aria-hidden="true"><em></em><em></em><em></em><em></em></i>
+        </li>
+        <li class="step-card">
+          <div class="step-card__top"><span class="step-card__n">03</span><span class="step-card__tag">Checks</span></div>
+          <b>Audit</b>
+          <p>NBC 2016, daylight, airflow &amp; Vastu.</p>
+          <i class="viz viz--talk" aria-hidden="true"><em></em><em></em><em></em></i>
+        </li>
+        <li class="step-card">
+          <div class="step-card__top"><span class="step-card__n">04</span><span class="step-card__tag">Studio</span></div>
+          <b>Revise &amp; 360°</b>
+          <p>Slide walls, style rooms &amp; export CAD.</p>
+          <i class="viz viz--air" aria-hidden="true"><em></em><em></em><em></em></i>
+        </li>
+      </ol>
+    </div>
+
+    <div class="show">
+      <div class="show__head">
+        <div>
+          <p class="mono-eyebrow"><i></i>Plate 02 · Deliverables</p>
+          <h2 class="explain__h">Built to scale</h2>
+        </div>
+        <div class="show__stamps" aria-hidden="true">
+          <span>NBC 2016</span>
+          <span>DXF · SVG · PDF</span>
+          <span>GLB · .BLEND</span>
+          <span>360° INTERIORS</span>
+        </div>
+      </div>
+      <div class="show__grid">
+        <figure class="tile tile--plan">
+          <div class="tile__bar"><span>SHEET A-01</span><em>DXF / SVG</em></div>
+          <div class="tile__well tile__well--grid"><img src="demo/plan.svg" alt="Ground floor architectural CAD plan" loading="lazy"></div>
+          <figcaption><b>CAD Drawings</b><span>Plans, elevations, sections &amp; site plan.</span></figcaption>
+        </figure>
+        <figure class="tile tile--air">
+          <div class="tile__bar"><span>SIM 02</span><em><i class="live-dot"></i>LIVE CFD</em></div>
+          <div class="tile__live" id="show-air"></div>
+          <figcaption><b>Airflow &amp; Sun</b><span>Cross-ventilation &amp; solar path across levels.</span></figcaption>
+        </figure>
+        <figure class="tile tile--facts">
+          <div class="tile__bar"><span>SPEC 03</span><em>GEOMETRY</em></div>
+          <div class="facts">
+            <div><b>3</b><span>Ranked schemes per brief</span></div>
+            <div><b>360°</b><span>Isolated room studio</span></div>
+            <div><b>DXF</b><span>AutoCAD &amp; Blender export</span></div>
+            <div><b>₹</b><span>Itemised BOQ &amp; schedule</span></div>
+          </div>
+          <figcaption><b>Measured Spec</b><span>Dimensions, setbacks &amp; costs from live geometry.</span></figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <div class="cta">
+      <div class="cta__left">
+        <p class="mono-eyebrow"><i></i>Drafting Table</p>
+        <h2 class="cta__h">Start with<br>your plot.</h2>
+      </div>
+      <div class="cta__right">
+        <button type="button" class="btn btn--cream cta__go" id="cta-go">
+          <span>Create floor plan</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+        </button>
+        <p class="cta__spec">20×30 FT TO 100×100 FT · G TO STILT+3</p>
+      </div>
+    </div>
+  </div>
 </section>
 
 <!-- ═══ RUN ═══ -->
@@ -556,6 +645,6 @@
 <div class="toast" id="toast" role="status" hidden></div>
 
 <script src="config.js"></script>
-<script src="studio.js?v=r123" type="module"></script>
+<script src="studio.js?v=r124" type="module"></script>
 </body>
 </html>
